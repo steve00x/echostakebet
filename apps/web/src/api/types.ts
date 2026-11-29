@@ -1,0 +1,182 @@
+export type { MatchDTO, MatchDetailDTO, MarketDTO, OutcomeDTO, OddsUpdate, MatchUpdate, CrashStateDTO } from '@shared/types';
+
+export interface User {
+  id: number;
+  phone: string;
+  role: 'user' | 'admin';
+  balance: number;
+  excludedUntil: number | null;
+  dailyDepositLimit: number | null;
+  createdAt: number;
+}
+
+export interface SportNode {
+  slug: string;
+  name: string;
+  liveCount: number;
+  upcomingCount: number;
+  topCompetitions: { slug: string; name: string; count: number }[];
+  categories: { name: string; competitions: { slug: string; name: string; count: number }[] }[];
+}
+
+export interface BetSelectionView {
+  id: number;
+  matchId: number;
+  home: string;
+  away: string;
+  startTime: number;
+  matchStatus: string;
+  minute: number;
+  homeScore: number;
+  awayScore: number;
+  market: string;
+  pick: string;
+  odds: number;
+  status: string;
+}
+
+export interface Bet {
+  id: number;
+  kind: 'sports' | 'jackpot';
+  stake: number;
+  excise: number;
+  totalOdds: number;
+  potentialWin: number;
+  status: 'open' | 'won' | 'lost' | 'void' | 'cashed_out';
+  payout: number;
+  wht: number;
+  createdAt: number;
+  settledAt: number | null;
+  selectionCount?: number;
+  selections?: BetSelectionView[];
+  jackpot?: {
+    id: number;
+    name: string;
+    picks: { matchId: number; home: string; away: string; pick: string; correct: number | null; matchStatus: string; homeScore: number; awayScore: number; startTime: number }[];
+  } | null;
+  cashout?: { gross: number; wht: number; payout: number } | null;
+}
+
+export interface Payment {
+  id: number;
+  direction: 'deposit' | 'withdrawal';
+  amount: number;
+  phone: string;
+  status: 'pending' | 'completed' | 'failed';
+  receipt: string | null;
+  failureReason: string | null;
+  createdAt: number;
+  completedAt: number | null;
+  checkoutRequestId?: string;
+}
+
+export interface Promotion {
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  ctaLabel: string;
+  ctaLink: string;
+  hue: number;
+}
+
+export interface JackpotView {
+  id: number;
+  name: string;
+  stake: number;
+  prize: number;
+  closesAt: number;
+  status: string;
+  settledAt: number | null;
+  entries: number;
+  bonuses: { correct: number; amount: number }[];
+  matches: {
+    id: number; home: string; away: string; startTime: number; status: string; competition: string;
+    homeScore: number; awayScore: number; result: '1' | 'X' | '2' | null;
+  }[];
+}
+
+export interface UserStats {
+  totals: {
+    bets: number;
+    openBets: number;
+    staked: number;
+    returned: number;
+    net: number;
+    winRate: number | null;
+    biggestWin: number;
+    crashRounds: number;
+    bestCrash: number | null;
+  };
+  daily: { day: string; staked: number; returned: number }[];
+}
+
+export interface PublicConfig {
+  tax: { excise: number; wht: number };
+  stake: { min: number; max: number; maxSelections: number; maxPayout: number };
+  payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean };
+  crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
+  features: { betting: boolean; crash: boolean; registrations: boolean };
+  announcement: { text: string; level: 'info' | 'warning' } | null;
+}
+
+export type FormResult = 'W' | 'D' | 'L';
+
+export interface FormEntry { matchId: number; result: FormResult; opponent: string; home: boolean; score: string; date: number }
+
+export interface StandingRow {
+  pos: number; team: string; slug: string | null; played: number; won: number; drawn: number; lost: number;
+  gf: number; ga: number; gd: number; pts: number; form: FormResult[];
+}
+
+export interface FootballSeason { possession: number; shots: number; onTarget: number; corners: number; fouls: number; yellow: number; red: number }
+
+export interface TeamSeason {
+  played: number; won: number; drawn: number; lost: number; gf: number; ga: number; cleanSheets: number;
+  winPct: number; goalsFor: number; goalsAgainst: number; football: FootballSeason | null;
+}
+
+export interface MatchStats {
+  possession: number; shots: [number, number]; onTarget: [number, number]; corners: [number, number];
+  fouls: [number, number]; yellow: [number, number]; red: [number, number];
+}
+
+export interface MatchEvent {
+  id: number; minute: number; type: 'goal' | 'yellow' | 'red' | 'period'; side: 'home' | 'away' | null;
+  player: string | null; playerId: number | null; assist: string | null; detail: string | null;
+}
+
+export interface H2H {
+  summary: { aWins: number; draws: number; bWins: number; aGoals: number; bGoals: number };
+  meetings: { matchId: number; home: string; away: string; homeScore: number; awayScore: number; date: number; competition: string }[];
+}
+
+export interface LineupPlayer { id: number; name: string; position: string; number: number }
+export interface Lineup { formation: string; starters: LineupPlayer[]; subs: LineupPlayer[] }
+
+export interface MatchCentre {
+  teams: { home: { id: number; slug: string } | null; away: { id: number; slug: string } | null };
+  competitionId: number;
+  events: MatchEvent[];
+  stats: MatchStats | null;
+  h2h: H2H;
+  form: { home: FormEntry[]; away: FormEntry[] };
+  season: { home: TeamSeason; away: TeamSeason };
+  table: StandingRow[];
+  lineups: { home: Lineup | null; away: Lineup | null } | null;
+  timelineSupported: boolean;
+}
+
+export interface PlayerStat {
+  id: number; name: string; position: string; number: number; team: string; teamSlug: string;
+  goals: number; assists: number; yellow: number; red: number; apps: number;
+}
+
+export interface Favorites {
+  teams: { id: number; name: string; slug: string; sport: string; competition: string }[];
+  competitions: { id: number; name: string; slug: string; sport: string; category: string }[];
+}
+
+export interface AppNotification {
+  id: number; kind: 'bet' | 'wallet' | 'match' | 'promo' | 'system'; title: string; body: string; link: string | null; read: boolean; createdAt: number;
+}

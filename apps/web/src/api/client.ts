@@ -1,0 +1,92 @@
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: unknown;
+  constructor(status: number, body: ApiErrorBody) {
+    super(body.message);
+    this.status = status;
+    this.code = body.code;
+    this.details = body.details;
+  }
+}
+
+let accessToken: string | null = null;
+let refreshing: Promise<boolean> | null = null;
+let onSessionLost: (() => void) | null = null;
+
+export const setAccessToken = (t: string | null) => {
+  accessToken = t;
+};
+export const hasAccessToken = () => accessToken !== null;
+export const getAccessToken = () => accessToken;
+export const onSessionExpired = (fn: () => void) => {
+  onSessionLost = fn;
+};
+
+const BASE = '/api/v1';
+
+async function raw(method: string, path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = { 'x-echostake': '1' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (accessToken) headers.authorization = `Bearer ${accessToken}`;
+  return fetch(BASE + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+}
+
+/** Exchanges the httpOnly refresh cookie for a new access token. Deduplicated. */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      const r = await fetch(`${BASE}/auth/refresh`, { method: 'POST', headers: { 'x-echostake': '1' }, credentials: 'same-origin' });
+      if (!r.ok || r.status === 204) return false;
+      const data = await r.json();
+      accessToken = data.accessToken;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setTimeout(() => (refreshing = null), 0);
+    }
+  })();
+  return refreshing;
+}
+
+export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await raw(method, path, body);
+  } catch {
+    throw new ApiError(0, { code: 'NETWORK', message: 'Network error. Check your connection.' });
+  }
+  if (res.status === 401 && accessToken) {
+    const ok = await refreshSession();
+    if (ok) res = await raw(method, path, body);
+    else {
+      accessToken = null;
+      onSessionLost?.();
+    }
+  }
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!res.ok) throw new ApiError(res.status, data.error ?? { code: 'ERROR', message: `Request failed (${res.status})` });
+  return data as T;
+}
+
+export const get = <T>(path: string) => api<T>('GET', path);
+export const post = <T>(path: string, body: unknown = {}) => api<T>('POST', path, body);
+export const put = <T>(path: string, body: unknown = {}) => api<T>('PUT', path, body);
+export const patch = <T>(path: string, body: unknown = {}) => api<T>('PATCH', path, body);
+export const del = <T>(path: string) => api<T>('DELETE', path);
+
+export const newIdempotencyKey = () =>
+  (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g, '');

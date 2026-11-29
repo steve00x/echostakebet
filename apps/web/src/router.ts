@@ -1,0 +1,85 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { useAuth } from './stores/auth';
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: 'Sports, live & jackpots' } },
+  { path: '/sports', name: 'sports', component: () => import('./views/SportsHubView.vue'), meta: { title: 'Sports' } },
+  { path: '/s/:sport', name: 'sport', component: () => import('./views/SportView.vue') },
+  { path: '/s/:sport/:competition', name: 'competition', component: () => import('./views/SportView.vue') },
+  { path: '/m/:id(\\d+)', name: 'match', component: () => import('./views/MatchView.vue') },
+  { path: '/live', name: 'live', component: () => import('./views/LiveView.vue'), meta: { title: 'Live' } },
+  { path: '/live/:sport', name: 'live-sport', component: () => import('./views/LiveView.vue'), meta: { title: 'Live' } },
+  // Sports Centre
+  { path: '/centre', name: 'centre', component: () => import('./views/centre/CentreView.vue'), meta: { title: 'Sports Centre' } },
+  { path: '/centre/league/:slug', name: 'league', component: () => import('./views/centre/LeagueView.vue'), meta: { title: 'League' } },
+  { path: '/centre/team/:slug', name: 'team', component: () => import('./views/centre/TeamView.vue'), meta: { title: 'Team' } },
+  { path: '/centre/player/:id(\\d+)', name: 'player', component: () => import('./views/centre/PlayerView.vue'), meta: { title: 'Player' } },
+  { path: '/centre/compare', name: 'compare', component: () => import('./views/centre/CompareView.vue'), meta: { title: 'Compare teams' } },
+  { path: '/centre/stats', name: 'stats', component: () => import('./views/centre/StatsView.vue'), meta: { title: 'Football statistics' } },
+  { path: '/notifications', name: 'notifications', component: () => import('./views/NotificationsView.vue'), meta: { title: 'Notifications', auth: true } },
+  { path: '/results', name: 'results', component: () => import('./views/ResultsView.vue'), meta: { title: 'Results' } },
+  { path: '/search', name: 'search', component: () => import('./views/SearchView.vue'), meta: { title: 'Search' } },
+  { path: '/betslip', name: 'betslip', component: () => import('./views/BetslipView.vue'), meta: { title: 'Betslip' } },
+  { path: '/share/:code', name: 'share', component: () => import('./views/ShareView.vue') },
+  { path: '/jackpots', name: 'jackpots', component: () => import('./views/JackpotsView.vue'), meta: { title: 'Jackpot' } },
+  { path: '/crash', name: 'crash', component: () => import('./views/CrashView.vue'), meta: { title: 'Crash' } },
+  { path: '/casino', name: 'casino', component: () => import('./views/ComingSoonView.vue'), meta: { title: 'Casino', product: 'Casino' } },
+  { path: '/virtuals', name: 'virtuals', component: () => import('./views/ComingSoonView.vue'), meta: { title: 'Virtuals', product: 'Virtual Sports' } },
+  { path: '/promotions', name: 'promotions', component: () => import('./views/PromotionsView.vue'), meta: { title: 'Promotions' } },
+  { path: '/promotions/:slug', name: 'promotion', component: () => import('./views/PromotionDetailView.vue') },
+  { path: '/login', name: 'login', component: () => import('./views/auth/LoginView.vue'), meta: { title: 'Log in', guest: true } },
+  { path: '/register', name: 'register', component: () => import('./views/auth/RegisterView.vue'), meta: { title: 'Join', guest: true } },
+  { path: '/forgot-password', name: 'forgot', component: () => import('./views/auth/ForgotPasswordView.vue'), meta: { title: 'Reset password', guest: true } },
+  { path: '/mybets', name: 'mybets', component: () => import('./views/MyBetsView.vue'), meta: { title: 'My bets', auth: true } },
+  { path: '/mybets/:id(\\d+)', name: 'bet', component: () => import('./views/BetDetailView.vue'), meta: { title: 'Bet details', auth: true } },
+
+  // Player dashboard
+  { path: '/account', name: 'account', component: () => import('./views/account/DashboardView.vue'), meta: { title: 'Dashboard', auth: true } },
+  { path: '/account/deposit', name: 'deposit', component: () => import('./views/account/DepositView.vue'), meta: { title: 'Deposit', auth: true } },
+  { path: '/account/withdraw', name: 'withdraw', component: () => import('./views/account/WithdrawView.vue'), meta: { title: 'Withdraw', auth: true } },
+  { path: '/account/transactions', name: 'transactions', component: () => import('./views/account/TransactionsView.vue'), meta: { title: 'Transactions', auth: true } },
+  { path: '/account/responsible-gaming', name: 'responsible', component: () => import('./views/account/ResponsibleView.vue'), meta: { title: 'Responsible gaming', auth: true } },
+  { path: '/account/security', name: 'security', component: () => import('./views/account/SecurityView.vue'), meta: { title: 'Security', auth: true } },
+  { path: '/profile/:rest(.*)*', redirect: (to) => `/account/${(to.params.rest as string[] | undefined)?.join('/') ?? ''}` },
+
+  // Back office
+  {
+    path: '/admin',
+    component: () => import('./views/admin/AdminLayout.vue'),
+    meta: { auth: true, admin: true, layout: 'admin' },
+    children: [
+      { path: '', name: 'admin', component: () => import('./views/admin/AdminOverview.vue'), meta: { title: 'Admin overview' } },
+      { path: 'users', name: 'admin-users', component: () => import('./views/admin/AdminUsers.vue'), meta: { title: 'Admin · Users' } },
+      { path: 'users/:id(\\d+)', name: 'admin-user', component: () => import('./views/admin/AdminUserDetail.vue'), meta: { title: 'Admin · User' } },
+      { path: 'bets', name: 'admin-bets', component: () => import('./views/admin/AdminBets.vue'), meta: { title: 'Admin · Bets' } },
+      { path: 'catalog', name: 'admin-catalog', component: () => import('./views/admin/AdminCatalog.vue'), meta: { title: 'Admin · Sports & leagues' } },
+      { path: 'matches', name: 'admin-matches', component: () => import('./views/admin/AdminMatches.vue'), meta: { title: 'Admin · Fixtures' } },
+      { path: 'payments', name: 'admin-payments', component: () => import('./views/admin/AdminPayments.vue'), meta: { title: 'Admin · Payments' } },
+      { path: 'notifications', name: 'admin-notifications', component: () => import('./views/admin/AdminNotifications.vue'), meta: { title: 'Admin · Notifications' } },
+      { path: 'settings', name: 'admin-settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'Admin · Settings' } },
+      { path: 'audit', name: 'admin-audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'Admin · Audit log' } },
+    ],
+  },
+
+  { path: '/legal/:page?', name: 'legal', component: () => import('./views/LegalView.vue'), meta: { title: 'Legal' } },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: 'Not found' } },
+];
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+});
+
+router.beforeEach(async (to) => {
+  const auth = useAuth();
+  if (!auth.ready) await auth.init();
+  if (to.meta.auth && !auth.loggedIn) return { name: 'login', query: { redirect: to.fullPath } };
+  if (to.meta.admin && auth.user?.role !== 'admin') return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
+  if (to.meta.guest && auth.loggedIn) return { path: (to.query.redirect as string) || '/' };
+});
+
+router.afterEach((to) => {
+  const t = to.meta.title as string | undefined;
+  document.title = t ? `${t} · EchoStake` : 'EchoStake';
+});

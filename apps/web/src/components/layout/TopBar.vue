@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+import BrandLogo from '../BrandLogo.vue';
+import AppIcon from '../AppIcon.vue';
+import NotificationBell from '../ui/NotificationBell.vue';
+import { useAuth } from '@/stores/auth';
+import { useUi } from '@/stores/ui';
+import { formatKES } from '@/utils/format';
+
+const auth = useAuth();
+const ui = useUi();
+const router = useRouter();
+const q = ref('');
+
+function search() {
+  router.push({ path: '/search', query: q.value.trim() ? { q: q.value.trim() } : {} });
+  q.value = '';
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <div class="inner">
+      <BrandLogo class="logo" />
+      <form class="search" role="search" @submit.prevent="search">
+        <AppIcon name="search" :size="18" />
+        <input v-model="q" type="search" placeholder="Search teams, players, leagues" aria-label="Search" maxlength="60" />
+      </form>
+      <div class="actions">
+        <RouterLink to="/search" class="icon-btn mobile-only" aria-label="Search"><AppIcon name="search" /></RouterLink>
+        <template v-if="auth.loggedIn && auth.user">
+          <NotificationBell />
+          <div class="wallet">
+            <RouterLink to="/account" class="bal" aria-label="Balance">
+              <span class="bal-label">Balance</span>
+              <span class="num">{{ formatKES(auth.user.balance) }}</span>
+            </RouterLink>
+            <RouterLink to="/account/deposit" class="topup" aria-label="Deposit"><AppIcon name="plus" :size="18" /><span>Deposit</span></RouterLink>
+          </div>
+        </template>
+        <template v-else-if="auth.ready">
+          <RouterLink to="/login" class="btn btn-ghost btn-sm">Log in</RouterLink>
+          <RouterLink to="/register" class="btn btn-primary btn-sm">Join</RouterLink>
+        </template>
+        <button class="icon-btn mobile-only" aria-label="Open menu" @click="ui.menuOpen = true"><AppIcon name="menu" /></button>
+      </div>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  height: var(--topbar-h);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.logo {
+  display: none;
+}
+.search {
+  flex: 1;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search:focus-within {
+  border-color: var(--coral);
+  box-shadow: 0 0 0 3px var(--coral-soft);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  outline: none;
+}
+.actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wallet {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.bal {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  padding-right: 8px;
+}
+.bal-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bal .num {
+  font-weight: 700;
+  font-size: 14px;
+}
+.topup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 14px 0 10px;
+  border-radius: var(--pill);
+  background: var(--coral);
+  color: var(--coral-ink);
+  font-weight: 800;
+  font-size: var(--fs-sm);
+}
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 1022px) {
+  .inner {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .logo {
+    display: inline-flex;
+  }
+  .search {
+    display: none;
+  }
+  .mobile-only {
+    display: inline-grid;
+  }
+}
+
+@media (max-width: 420px) {
+  .logo :deep(.word) {
+    display: none;
+  }
+  .topup span {
+    display: none;
+  }
+  .topup {
+    padding: 0 8px;
+  }
+  .bal-label {
+    display: none;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+</style>

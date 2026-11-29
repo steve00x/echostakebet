@@ -1,0 +1,216 @@
+// Back-office management: sports & leagues, teams, fixtures, notification
+// broadcasts and platform settings. Every route re-checks the admin role and
+// every change is audited.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../context.ts';
+import { all, one, run, tx } from '../db.ts';
+import { parse } from '../lib/validate.ts';
+import { badRequest, conflict, notFound } from '../lib/errors.ts';
+import { requireUser } from '../lib/http.ts';
+import { slugify } from '../lib/names.ts';
+import { audit, requireAdminUser } from '../services/users.ts';
+import { ensureTeam, clearWorldCaches } from '../services/world.ts';
+import { scheduleFixture } from '../services/engine.ts';
+import { broadcast, listBroadcasts } from '../services/notifications.ts';
+import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
+
+const idParam = z.object({ id: z.coerce.number().int().positive() });
+const name = z.string().trim().min(2).max(60);
+const TEAM_GAP_MS = 3 * 3600_000;
+
+export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db } = ctx;
+
+  async function admin(req: FastifyRequest) {
+    const id = await requireUser(req);
+    requireAdminUser(db, id);
+    return id;
+  }
+
+  // ---- Sports & leagues ----
+  app.get('/admin/catalog', async (req) => {
+    await admin(req);
+    const sports = all(db, 'SELECT * FROM sports ORDER BY sort');
+    const comps = all(
+      db,
+      `SELECT c.*, cat.name AS category,
+         (SELECT COUNT(*) FROM teams t WHERE t.competition_id = c.id) AS team_count,
+         (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status = 'upcoming') AS upcoming,
+         (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status = 'live') AS live
+       FROM competitions c JOIN categories cat ON cat.id = c.category_id ORDER BY c.sport_id, cat.name, c.name`,
+    );
+    return {
+      sports: sports.map((s) => ({
+        id: s.id, slug: s.slug, name: s.name, active: !!s.active,
+        competitions: comps.filter((c) => c.sport_id === s.id).map((c) => ({
+          id: c.id, slug: c.slug, name: c.name, category: c.category, featured: !!c.featured, active: !!c.active,
+          teams: JSON.parse(c.teams) as string[], teamCount: c.team_count, upcoming: c.upcoming, live: c.live,
+        })),
+      })),
+    };
+  });
+
+  app.patch('/admin/sports/:id', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const { active } = parse(z.object({ active: z.boolean() }), req.body);
+    if (!run(db, 'UPDATE sports SET active = ? WHERE id = ?', active ? 1 : 0, id).changes) throw notFound('Sport not found');
+    audit(db, adminId, active ? 'sport_enabled' : 'sport_disabled', { sportId: id }, req.ip);
+    return { ok: true };
+  });
+
+  app.post('/admin/competitions', async (req, reply) => {
+    const adminId = await admin(req);
+    const b = parse(
+      z.object({
+        sport: z.string().max(40),
+        category: name,
+        name,
+        featured: z.boolean().default(false),
+        teams: z.array(name).min(4, 'Add at least 4 teams').max(30),
+      }),
+      req.body,
+    );
+    const teams = [...new Set(b.teams)];
+    if (teams.length !== b.teams.length) throw badRequest('DUPLICATE_TEAMS', 'Team names must be unique');
+    const sport = one(db, 'SELECT id FROM sports WHERE slug = ?', b.sport);
+    if (!sport) throw notFound('Sport not found');
+    const slug = slugify(b.name);
+    if (!slug) throw badRequest('BAD_NAME', 'Name must contain letters or numbers');
+    if (one(db, 'SELECT 1 FROM competitions WHERE slug = ?', slug)) throw conflict('EXISTS', 'A competition with this name already exists');
+    const id = tx(db, () => {
+      run(db, 'INSERT OR IGNORE INTO categories (sport_id, name) VALUES (?, ?)', sport.id, b.category);
+      const cat = one(db, 'SELECT id FROM categories WHERE sport_id = ? AND name = ?', sport.id, b.category)!;
+      const { id } = run(db, 'INSERT INTO competitions (sport_id, category_id, slug, name, featured, teams) VALUES (?, ?, ?, ?, ?, ?)', sport.id, cat.id, slug, b.name, b.featured ? 1 : 0, JSON.stringify(teams));
+      for (const t of teams) ensureTeam(db, sport.id, id, t);
+      return id;
+    });
+    clearWorldCaches();
+    audit(db, adminId, 'competition_created', { competitionId: id, name: b.name }, req.ip);
+    reply.code(201);
+    return { id, slug };
+  });
+
+  app.patch('/admin/competitions/:id', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ name: name.optional(), featured: z.boolean().optional(), active: z.boolean().optional() }), req.body);
+    const c = one(db, 'SELECT * FROM competitions WHERE id = ?', id);
+    if (!c) throw notFound('Competition not found');
+    run(
+      db, 'UPDATE competitions SET name = ?, featured = ?, active = ? WHERE id = ?',
+      b.name ?? c.name, b.featured === undefined ? c.featured : b.featured ? 1 : 0, b.active === undefined ? c.active : b.active ? 1 : 0, id,
+    );
+    audit(db, adminId, 'competition_updated', { competitionId: id, ...b }, req.ip);
+    return { ok: true };
+  });
+
+  app.get('/admin/competitions/:id/teams', async (req) => {
+    await admin(req);
+    const { id } = parse(idParam, req.params);
+    const c = one(db, 'SELECT teams, sport_id FROM competitions WHERE id = ?', id);
+    if (!c) throw notFound('Competition not found');
+    const names = JSON.parse(c.teams) as string[];
+    return { teams: all(db, 'SELECT id, name, slug FROM teams WHERE sport_id = ? ORDER BY name', c.sport_id).filter((t) => names.includes(t.name)) };
+  });
+
+  app.post('/admin/competitions/:id/teams', async (req, reply) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ name }), req.body);
+    const c = one(db, 'SELECT * FROM competitions WHERE id = ?', id);
+    if (!c) throw notFound('Competition not found');
+    const teams = JSON.parse(c.teams) as string[];
+    if (teams.includes(b.name)) throw conflict('EXISTS', 'Team is already in this competition');
+    const teamId = tx(db, () => {
+      run(db, 'UPDATE competitions SET teams = ? WHERE id = ?', JSON.stringify([...teams, b.name]), id);
+      return ensureTeam(db, c.sport_id, id, b.name);
+    });
+    clearWorldCaches();
+    audit(db, adminId, 'team_added', { competitionId: id, team: b.name }, req.ip);
+    reply.code(201);
+    return { id: teamId };
+  });
+
+  // ---- Fixtures ----
+  app.post('/admin/fixtures', async (req, reply) => {
+    const adminId = await admin(req);
+    const b = parse(
+      z.object({ competitionId: z.number().int().positive(), home: name, away: name, startTime: z.number().int().positive() }),
+      req.body,
+    );
+    const c = one(db, 'SELECT * FROM competitions WHERE id = ?', b.competitionId);
+    if (!c) throw notFound('Competition not found');
+    const teams = JSON.parse(c.teams) as string[];
+    if (!teams.includes(b.home) || !teams.includes(b.away)) throw badRequest('UNKNOWN_TEAM', 'Both teams must belong to the competition');
+    if (b.home === b.away) throw badRequest('SAME_TEAM', 'Pick two different teams');
+    if (b.startTime < Date.now() + 60_000) throw badRequest('IN_PAST', 'Kick-off must be at least a minute from now');
+    const clash = one(
+      db, "SELECT id FROM matches WHERE status != 'finished' AND ABS(start_time - ?) < ? AND (home IN (?, ?) OR away IN (?, ?)) AND sport_id = ?",
+      b.startTime, TEAM_GAP_MS, b.home, b.away, b.home, b.away, c.sport_id,
+    );
+    if (clash) throw conflict('CLASH', 'One of these teams already plays within 3 hours of that time');
+    const id = tx(db, () => scheduleFixture(db, c, b.home, b.away, b.startTime, Math.random));
+    audit(db, adminId, 'fixture_created', { matchId: id, home: b.home, away: b.away, startTime: b.startTime }, req.ip);
+    reply.code(201);
+    return { id };
+  });
+
+  app.patch('/admin/fixtures/:id', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const { startTime } = parse(z.object({ startTime: z.number().int().positive() }), req.body);
+    const m = one(db, 'SELECT * FROM matches WHERE id = ?', id);
+    if (!m) throw notFound('Match not found');
+    if (m.status !== 'upcoming') throw conflict('NOT_UPCOMING', 'Only upcoming fixtures can be rescheduled');
+    if (startTime < Date.now() + 60_000) throw badRequest('IN_PAST', 'Kick-off must be at least a minute from now');
+    const inJackpot = one(db, "SELECT 1 FROM jackpot_matches jm JOIN jackpots j ON j.id = jm.jackpot_id WHERE jm.match_id = ? AND j.status = 'open'", id);
+    if (inJackpot) throw conflict('IN_JACKPOT', 'This fixture is part of an open jackpot');
+    run(db, 'UPDATE matches SET start_time = ? WHERE id = ?', startTime, id);
+    audit(db, adminId, 'fixture_rescheduled', { matchId: id, from: m.start_time, to: startTime }, req.ip);
+    return { ok: true };
+  });
+
+  // ---- Notifications ----
+  app.get('/admin/broadcasts', async (req) => {
+    await admin(req);
+    return { broadcasts: listBroadcasts(db) };
+  });
+
+  app.post('/admin/broadcasts', async (req, reply) => {
+    const adminId = await admin(req);
+    const b = parse(
+      z.object({
+        title: z.string().trim().min(3).max(80),
+        body: z.string().trim().min(3).max(300),
+        link: z.string().trim().regex(/^\/[A-Za-z0-9/_?=&.-]*$/, 'Link must be an internal path like /jackpots').max(120).nullable().optional(),
+        audience: z.enum(['all', 'depositors', 'bettors', 'team_followers']),
+        teamId: z.number().int().positive().nullable().optional(),
+      }),
+      req.body,
+    );
+    if (b.audience === 'team_followers' && !b.teamId) throw badRequest('TEAM_REQUIRED', 'Pick a team');
+    const r = broadcast(db, adminId, { title: b.title, body: b.body, link: b.link ?? null }, b.audience, b.teamId ?? null);
+    audit(db, adminId, 'broadcast_sent', { broadcastId: r.id, audience: b.audience, sent: r.sent }, req.ip);
+    reply.code(201);
+    return r;
+  });
+
+  // ---- Platform settings ----
+  app.get('/admin/settings', async (req) => {
+    await admin(req);
+    return { settings: getSettings(db) };
+  });
+
+  app.put('/admin/settings', async (req) => {
+    const adminId = await admin(req);
+    const patch = parse(settingsSchema.partial(), req.body);
+    if (!Object.keys(patch).length) throw badRequest('EMPTY', 'Nothing to update');
+    const merged = { ...getSettings(db), ...patch };
+    if (merged.minStakeKes > merged.maxStakeKes) throw badRequest('BAD_LIMITS', 'Minimum stake cannot exceed maximum stake');
+    const settings = updateSettings(db, patch);
+    audit(db, adminId, 'settings_updated', patch, req.ip);
+    return { settings };
+  });
+}

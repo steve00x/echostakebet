@@ -1,0 +1,185 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import AppIcon from './components/AppIcon.vue';
+import { useFavorites } from './stores/favorites';
+import { useNotifications } from './stores/notifications';
+import { useRoute } from 'vue-router';
+import AppRail from './components/layout/AppRail.vue';
+import TopBar from './components/layout/TopBar.vue';
+import BottomNav from './components/layout/BottomNav.vue';
+import MenuSheet from './components/layout/MenuSheet.vue';
+import AppFooter from './components/layout/AppFooter.vue';
+import BottomSheet from './components/BottomSheet.vue';
+import ToastStack from './components/ToastStack.vue';
+import BetslipPanel from './components/betslip/BetslipPanel.vue';
+import { useUi } from './stores/ui';
+import { useLive } from './stores/live';
+import { useAuth } from './stores/auth';
+
+const ui = useUi();
+const live = useLive();
+const auth = useAuth();
+const route = useRoute();
+
+const favorites = useFavorites();
+const notes = useNotifications();
+
+const isAdmin = computed(() => route.matched.some((r) => r.meta.layout === 'admin'));
+const showSlip = computed(() => !isAdmin.value && route.name !== 'betslip');
+const announcementHidden = ref(false);
+
+// Per-user data and the socket's private room follow the signed-in account.
+watch(
+  () => auth.user?.id ?? null,
+  (id, prev) => {
+    if (id === prev) return;
+    live.reauth();
+    if (id) {
+      favorites.load();
+      notes.load();
+    } else {
+      favorites.clear();
+      notes.clear();
+    }
+  },
+);
+
+const timers: ReturnType<typeof setInterval>[] = [];
+onMounted(() => {
+  ui.applyTheme();
+  ui.loadConfig();
+  ui.loadSports();
+  live.connect();
+  timers.push(setInterval(() => auth.refreshMe(), 30_000));
+  timers.push(setInterval(() => ui.loadSports(), 60_000));
+});
+onBeforeUnmount(() => timers.forEach(clearInterval));
+</script>
+
+<template>
+  <div class="shell">
+    <AppRail />
+    <div class="frame">
+      <TopBar />
+      <Transition name="fade">
+        <div v-if="ui.config.announcement && !announcementHidden" class="announce" :class="ui.config.announcement.level" role="status">
+          <AppIcon :name="ui.config.announcement.level === 'warning' ? 'info' : 'megaphone'" :size="16" />
+          <span>{{ ui.config.announcement.text }}</span>
+          <button aria-label="Dismiss announcement" @click="announcementHidden = true"><AppIcon name="close" :size="14" /></button>
+        </div>
+      </Transition>
+      <div v-if="!ui.config.features.betting && !isAdmin" class="announce warning" role="status">
+        <AppIcon name="lock" :size="16" /><span>Betting is temporarily paused. Scores and statistics remain available.</span>
+      </div>
+      <div class="layout" :class="{ wide: !showSlip }">
+        <main id="main" class="main">
+          <RouterView v-slot="{ Component }">
+            <Transition name="fade" mode="out-in">
+              <component :is="Component" :key="isAdmin ? 'admin' : route.fullPath.split('?')[0]" />
+            </Transition>
+          </RouterView>
+          <AppFooter v-if="!isAdmin" />
+        </main>
+        <aside v-if="showSlip" class="slip-col" aria-label="Betslip">
+          <div class="sticky"><BetslipPanel /></div>
+        </aside>
+      </div>
+    </div>
+
+    <BottomNav v-if="!isAdmin" />
+    <BottomSheet v-model:open="ui.slipOpen" title="Betslip">
+      <BetslipPanel embedded @placed="ui.slipOpen = false" />
+    </BottomSheet>
+    <MenuSheet />
+    <ToastStack />
+  </div>
+</template>
+
+<style scoped>
+.shell {
+  min-height: 100vh;
+  padding-left: var(--rail-w);
+}
+.frame {
+  min-width: 0;
+}
+.layout {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 20px;
+  padding: 6px 24px 24px;
+  align-items: start;
+}
+.layout.wide {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1440px;
+}
+.main {
+  min-width: 0;
+}
+.announce {
+  max-width: 1312px;
+  margin: 0 auto 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--r);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  background: var(--violet-soft);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--violet) 35%, transparent);
+}
+.announce.warning {
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+.announce span {
+  flex: 1;
+}
+.announce button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+@media (max-width: 1360px) {
+  .announce {
+    margin: 0 24px 8px;
+  }
+}
+@media (max-width: 1022px) {
+  .announce {
+    margin: 0 12px 8px;
+  }
+}
+.sticky {
+  position: sticky;
+  top: calc(var(--topbar-h) + 12px);
+}
+
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 312px;
+    padding: 6px 16px 24px;
+  }
+}
+
+@media (max-width: 1022px) {
+  .shell {
+    padding-left: 0;
+  }
+  .layout,
+  .layout.wide {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 4px 12px calc(var(--bottom-nav-h) + 28px + env(safe-area-inset-bottom));
+  }
+  .slip-col {
+    display: none;
+  }
+}
+</style>

@@ -1,0 +1,25 @@
+{
+  "name": "echostake",
+  "private": true,
+  "description": "EchoStake - original sports betting demo platform (simulated money)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"npm run dev -w @echostake/api\" \"npm run dev -w @echostake/web\"",
+    "build": "npm run build -w @echostake/web",
+    "start": "npm run start -w @echostake/api",
+    "seed": "npm run seed -w @echostake/api",
+    "test": "npm run test -w @echostake/api && npm run test -w @echostake/web",
+    "typecheck": "npm run typecheck -w @echostake/api && npm run typecheck -w @echostake/web",
+    "test:e2e": "playwright test",
+    "make-admin": "npm run make-admin -w @echostake/api --"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "concurrently": "^10.0.7"
+  }
+}

@@ -1,0 +1,564 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
+import OddsButton from '@/components/sports/OddsButton.vue';
+import TeamCrest from '@/components/sports/TeamCrest.vue';
+import AppIcon from '@/components/AppIcon.vue';
+import SegTabs from '@/components/ui/SegTabs.vue';
+import MatchTimeline from '@/components/ui/MatchTimeline.vue';
+import StatCompare from '@/components/ui/StatCompare.vue';
+import StandingsTable from '@/components/ui/StandingsTable.vue';
+import FormPills from '@/components/ui/FormPills.vue';
+import EmptyState from '@/components/ui/EmptyState.vue';
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue';
+import FavoriteButton from '@/components/ui/FavoriteButton.vue';
+import { get } from '@/api/client';
+import type { MarketDTO, MatchCentre, MatchDetailDTO, OutcomeDTO } from '@/api/types';
+import { useLive } from '@/stores/live';
+import { useBetslip } from '@/stores/betslip';
+import { useRecent } from '@/stores/recent';
+import { kickoff, dateTime } from '@/utils/format';
+
+type Tab = 'markets' | 'timeline' | 'stats' | 'h2h' | 'lineups' | 'table';
+
+const route = useRoute();
+const live = useLive();
+const slip = useBetslip();
+const recent = useRecent();
+const match = ref<MatchDetailDTO | null>(null);
+const centre = ref<MatchCentre | null>(null);
+const error = ref<string | null>(null);
+const tab = ref<Tab>('markets');
+const group = ref<'all' | 'main' | 'goals'>('all');
+
+const id = Number(route.params.id);
+
+// Markets render as soon as the match arrives; the heavier match-centre data
+// (timeline, stats, H2H, table) loads alongside without blocking them.
+async function load() {
+  const first = !match.value;
+  const centreReq = get<MatchCentre>(`/matches/${id}/centre`).catch(() => null);
+  try {
+    const mm = await get<{ match: MatchDetailDTO }>(`/matches/${id}`);
+    match.value = mm.match;
+    document.title = `${mm.match.home} v ${mm.match.away} · EchoStake`;
+    if (first) recent.add({ id, home: mm.match.home, away: mm.match.away, competition: mm.match.competition.name, sport: mm.match.sport, startTime: mm.match.startTime });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Match not found';
+    return;
+  }
+  const cc = await centreReq;
+  if (cc) {
+    const firstCentre = !centre.value;
+    centre.value = cc;
+    if (firstCentre && match.value?.status === 'finished' && tab.value === 'markets') tab.value = cc.timelineSupported ? 'timeline' : 'table';
+  }
+}
+
+const m = computed(() => (match.value ? live.match(match.value) : null));
+const progress = computed(() => (m.value && match.value ? Math.min(100, (m.value.minute / match.value.duration) * 100) : 0));
+const MAIN = ['1X2', 'WIN', 'DC'];
+const markets = computed(() =>
+  (match.value?.markets ?? []).filter((mk) => group.value === 'all' || (group.value === 'main') === MAIN.includes(mk.code)),
+);
+const isFootball = computed(() => match.value?.sport === 'soccer');
+const goals = computed(() => (centre.value?.events ?? []).filter((e) => e.type === 'goal'));
+
+const tabs = computed(() => {
+  const c = centre.value;
+  return [
+    { value: 'markets' as Tab, label: 'Markets', icon: 'ticket', count: match.value?.markets.length ?? null },
+    ...(c?.timelineSupported ? [{ value: 'timeline' as Tab, label: 'Timeline', icon: 'history' }] : []),
+    ...(c?.stats ? [{ value: 'stats' as Tab, label: 'Stats', icon: 'chart' }] : []),
+    { value: 'h2h' as Tab, label: 'Form & H2H', icon: 'compare' },
+    ...(c?.lineups?.home ? [{ value: 'lineups' as Tab, label: 'Line-ups', icon: 'users' }] : []),
+    { value: 'table' as Tab, label: 'Table', icon: 'table' },
+  ];
+});
+
+const statRows = computed(() => {
+  const s = centre.value?.stats;
+  if (!s) return [];
+  return [
+    { label: 'Possession', home: s.possession, away: 100 - s.possession, suffix: '%' },
+    { label: 'Shots', home: s.shots[0], away: s.shots[1] },
+    { label: 'Shots on target', home: s.onTarget[0], away: s.onTarget[1] },
+    { label: 'Corners', home: s.corners[0], away: s.corners[1] },
+    { label: 'Fouls', home: s.fouls[0], away: s.fouls[1], lowerIsBetter: true },
+    { label: 'Yellow cards', home: s.yellow[0], away: s.yellow[1], lowerIsBetter: true },
+    { label: 'Red cards', home: s.red[0], away: s.red[1], lowerIsBetter: true },
+  ];
+});
+
+function select(market: MarketDTO, o: OutcomeDTO) {
+  if (!match.value) return;
+  slip.toggle({
+    outcomeId: o.id, matchId: match.value.id, home: match.value.home, away: match.value.away,
+    market: market.name, pick: o.label, odds: o.odds, startTime: match.value.startTime,
+  });
+}
+
+const labelFor = (market: MarketDTO, o: OutcomeDTO) => {
+  if (!match.value) return o.label;
+  const twoWay = market.code === '1X2' || market.code === 'WIN';
+  if (twoWay && o.code === '1') return match.value.home;
+  if (twoWay && o.code === '2') return match.value.away;
+  if (o.code === 'X') return 'Draw';
+  return o.label;
+};
+
+let timer: ReturnType<typeof setInterval>;
+onMounted(() => {
+  load();
+  timer = setInterval(load, 12_000);
+});
+onBeforeUnmount(() => clearInterval(timer));
+</script>
+
+<template>
+  <div class="page">
+    <div v-if="error" class="card">
+      <EmptyState icon="info" title="Match not found" :text="error"><RouterLink to="/" class="btn btn-sm">Back to home</RouterLink></EmptyState>
+    </div>
+    <template v-else-if="!match || !m">
+      <div class="skeleton" style="height: 240px; border-radius: var(--r-lg)" />
+      <SkeletonBlock :rows="4" :height="64" />
+    </template>
+    <template v-else>
+      <RouterLink :to="`/centre/league/${match.competition.slug}`" class="back small">
+        <AppIcon name="chevron-left" :size="16" /> {{ match.competition.category }} · {{ match.competition.name }}
+      </RouterLink>
+
+      <section class="board" :class="{ live: m.status === 'live' }">
+        <div class="ripples" aria-hidden="true"><i /><i /><i /></div>
+        <div class="state">
+          <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />LIVE {{ m.minute }}'</span>
+          <span v-else-if="m.status === 'finished'" class="status-pill">{{ match.voided ? 'Void' : 'Full time' }}</span>
+          <span v-else class="status-pill open" :title="dateTime(match.startTime)">{{ kickoff(match.startTime) }}</span>
+          <span v-if="m.suspended" class="status-pill suspended">Markets paused</span>
+        </div>
+        <div class="teams">
+          <div class="side">
+            <RouterLink :to="match.homeSlug ? `/centre/team/${match.homeSlug}` : ''" class="crest-link"><TeamCrest :name="match.home" :size="64" /></RouterLink>
+            <RouterLink :to="match.homeSlug ? `/centre/team/${match.homeSlug}` : ''" class="nm">{{ match.home }}</RouterLink>
+            <FavoriteButton v-if="centre?.teams.home" kind="team" :id="centre.teams.home.id" :label="match.home" compact />
+          </div>
+          <div class="score num" :class="{ dim: m.status === 'upcoming' }">
+            <template v-if="m.status === 'upcoming'">VS</template>
+            <template v-else>{{ m.homeScore }}<i>–</i>{{ m.awayScore }}</template>
+          </div>
+          <div class="side">
+            <RouterLink :to="match.awaySlug ? `/centre/team/${match.awaySlug}` : ''" class="crest-link"><TeamCrest :name="match.away" :size="64" /></RouterLink>
+            <RouterLink :to="match.awaySlug ? `/centre/team/${match.awaySlug}` : ''" class="nm">{{ match.away }}</RouterLink>
+            <FavoriteButton v-if="centre?.teams.away" kind="team" :id="centre.teams.away.id" :label="match.away" compact />
+          </div>
+        </div>
+        <div v-if="goals.length" class="scorers">
+          <span>
+            <template v-for="g in goals.filter((x) => x.side === 'home')" :key="g.id">{{ g.player ?? 'Goal' }} {{ g.minute }}'<br /></template>
+          </span>
+          <AppIcon name="soccer" :size="14" />
+          <span>
+            <template v-for="g in goals.filter((x) => x.side === 'away')" :key="g.id">{{ g.player ?? 'Goal' }} {{ g.minute }}'<br /></template>
+          </span>
+        </div>
+        <div v-if="m.status === 'live'" class="timeline">
+          <span class="num">0'</span>
+          <span class="track"><span :style="{ width: progress + '%' }" /></span>
+          <span class="num">{{ match.duration }}'</span>
+        </div>
+      </section>
+
+      <SegTabs v-model="tab" label="Match sections" :options="tabs" />
+
+      <!-- Markets -->
+      <template v-if="tab === 'markets'">
+        <div class="seg sub" role="tablist" aria-label="Market groups">
+          <button v-for="g in (['all', 'main', 'goals'] as const)" :key="g" role="tab" class="seg-btn" :class="{ active: group === g }" :aria-selected="group === g" @click="group = g">
+            {{ g === 'all' ? 'All' : g === 'main' ? 'Main' : isFootball || match.sport === 'ice-hockey' ? 'Goals' : 'Totals' }}
+          </button>
+        </div>
+        <section v-for="(market, i) in markets" :key="market.id" class="market card rise" :style="{ '--i': i }">
+          <h2 class="mk-title">{{ market.name }}</h2>
+          <div class="outcomes" :class="`n${market.outcomes.length}`">
+            <OddsButton
+              v-for="o in market.outcomes.map((x) => live.outcome(x))"
+              :key="o.id"
+              :odds="o.odds"
+              :status="m.status === 'finished' || m.suspended ? 'suspended' : o.status"
+              :selected="slip.isSelected(o.id)"
+              :label="labelFor(market, o)"
+              @select="select(market, o)"
+            />
+          </div>
+        </section>
+        <div v-if="!markets.length" class="card"><EmptyState compact icon="ticket" title="No markets" text="Betting markets aren't available for this match." /></div>
+      </template>
+
+      <!-- Timeline -->
+      <section v-else-if="tab === 'timeline'" class="card card-pad">
+        <MatchTimeline v-if="centre && centre.events.length" :events="centre.events" :home="match.home" :away="match.away" />
+        <EmptyState v-else compact icon="history" title="Nothing has happened yet" text="Goals, cards and key moments appear here once the match starts." />
+      </section>
+
+      <!-- Stats -->
+      <section v-else-if="tab === 'stats' && centre?.stats" class="card card-pad">
+        <StatCompare :home-label="match.home" :away-label="match.away" :rows="statRows" />
+      </section>
+
+      <!-- Form & H2H -->
+      <template v-else-if="tab === 'h2h' && centre">
+        <div class="two">
+          <section v-for="side in (['home', 'away'] as const)" :key="side" class="card card-pad">
+            <div class="fh"><TeamCrest :name="side === 'home' ? match.home : match.away" :size="26" /><strong>{{ side === 'home' ? match.home : match.away }}</strong></div>
+            <FormPills :form="centre.form[side]" />
+            <div class="kvs">
+              <div class="kv"><span>Played</span><strong>{{ centre.season[side].played }}</strong></div>
+              <div class="kv"><span>W-D-L</span><strong>{{ centre.season[side].won }}-{{ centre.season[side].drawn }}-{{ centre.season[side].lost }}</strong></div>
+              <div class="kv"><span>Scored / game</span><strong>{{ centre.season[side].goalsFor }}</strong></div>
+              <div class="kv"><span>Conceded / game</span><strong>{{ centre.season[side].goalsAgainst }}</strong></div>
+            </div>
+          </section>
+        </div>
+        <section class="card card-pad">
+          <h2 class="sec">Head to head</h2>
+          <div class="h2h">
+            <div><span class="big num">{{ centre.h2h.summary.aWins }}</span><span class="muted small">{{ match.home }}</span></div>
+            <div><span class="big num">{{ centre.h2h.summary.draws }}</span><span class="muted small">Draws</span></div>
+            <div><span class="big num">{{ centre.h2h.summary.bWins }}</span><span class="muted small">{{ match.away }}</span></div>
+          </div>
+          <EmptyState v-if="!centre.h2h.meetings.length" compact icon="history" title="First meeting" text="These teams haven't played each other yet." />
+          <RouterLink v-for="h in centre.h2h.meetings" :key="h.matchId" :to="`/m/${h.matchId}`" class="meet">
+            <span class="muted small">{{ dateTime(h.date) }} · {{ h.competition }}</span>
+            <span><strong>{{ h.home }}</strong> <span class="num sc">{{ h.homeScore }}-{{ h.awayScore }}</span> <strong>{{ h.away }}</strong></span>
+          </RouterLink>
+        </section>
+      </template>
+
+      <!-- Line-ups -->
+      <div v-else-if="tab === 'lineups' && centre?.lineups" class="two">
+        <section v-for="side in (['home', 'away'] as const)" :key="side" class="card">
+          <div class="fh pad"><TeamCrest :name="side === 'home' ? match.home : match.away" :size="26" /><strong>{{ side === 'home' ? match.home : match.away }}</strong><span class="muted small">{{ centre.lineups[side]?.formation }}</span></div>
+          <RouterLink v-for="p in centre.lineups[side]?.starters ?? []" :key="p.id" :to="`/centre/player/${p.id}`" class="lp">
+            <span class="no num">{{ p.number }}</span><span class="pn">{{ p.name }}</span><span class="pos">{{ p.position }}</span>
+          </RouterLink>
+          <div class="subs-h">Substitutes</div>
+          <RouterLink v-for="p in centre.lineups[side]?.subs ?? []" :key="p.id" :to="`/centre/player/${p.id}`" class="lp sub">
+            <span class="no num">{{ p.number }}</span><span class="pn">{{ p.name }}</span><span class="pos">{{ p.position }}</span>
+          </RouterLink>
+        </section>
+      </div>
+
+      <!-- Table -->
+      <section v-else-if="tab === 'table' && centre" class="card">
+        <StandingsTable :rows="centre.table" :highlight="[match.home, match.away]" :three-way="match.sport === 'soccer' || match.sport === 'ice-hockey'" />
+      </section>
+
+      <SkeletonBlock v-else :rows="4" :height="40" />
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.back:hover {
+  color: var(--coral);
+}
+.board {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 18px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(80% 120% at 50% 0%, var(--coral-soft), transparent 65%),
+    var(--surface);
+}
+.board.live {
+  background:
+    radial-gradient(80% 120% at 50% 0%, var(--violet-soft), transparent 65%),
+    var(--surface);
+}
+.ripples {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.ripples i {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  margin: -60px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--coral) 30%, transparent);
+}
+.live .ripples i {
+  border-color: color-mix(in srgb, var(--violet) 40%, transparent);
+  animation: ring 3s ease-out infinite;
+}
+.ripples i:nth-child(2) {
+  width: 220px;
+  height: 220px;
+  margin: -110px;
+  animation-delay: 1s;
+}
+.ripples i:nth-child(3) {
+  width: 320px;
+  height: 320px;
+  margin: -160px;
+  animation-delay: 2s;
+}
+@keyframes ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+.state {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.teams {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  gap: 12px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.crest-link {
+  transition: transform 0.2s var(--ease);
+}
+.crest-link:hover {
+  transform: scale(1.05);
+}
+.nm {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: var(--fs-lg);
+  text-align: center;
+}
+a.nm:hover {
+  color: var(--coral);
+}
+.score {
+  align-self: center;
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.score i {
+  font-style: normal;
+  color: var(--faint);
+  margin: 0 8px;
+}
+.live .score {
+  color: var(--violet);
+}
+.score.dim {
+  font-size: 20px;
+  color: var(--faint);
+}
+.scorers {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.scorers > span:first-child {
+  text-align: right;
+}
+.scorers svg {
+  color: var(--faint);
+  margin-top: 2px;
+}
+.timeline {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.track {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.track span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--violet), var(--coral));
+  transition: width 1s linear;
+}
+.seg.sub {
+  align-self: flex-start;
+}
+.market {
+  padding: 14px;
+}
+.mk-title {
+  font-size: var(--fs-md);
+  margin-bottom: 10px;
+}
+.outcomes {
+  display: grid;
+  gap: 8px;
+}
+.outcomes.n3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.outcomes.n2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.outcomes :deep(.odds) {
+  min-height: 48px;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.fh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.fh.pad {
+  padding: 14px 14px 4px;
+}
+.fh strong {
+  font-family: var(--display);
+}
+.kvs {
+  margin-top: 12px;
+}
+.sec {
+  font-size: var(--fs-md);
+  margin-bottom: 12px;
+}
+.h2h {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.h2h div {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.big {
+  font-size: 26px;
+  font-weight: 700;
+}
+.meet {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  flex-wrap: wrap;
+}
+.meet:hover strong {
+  color: var(--coral);
+}
+.sc {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-weight: 700;
+}
+.lp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.lp:hover {
+  background: var(--surface-2);
+}
+.lp.sub {
+  color: var(--muted);
+}
+.no {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-weight: 700;
+  font-size: 12px;
+}
+.pn {
+  flex: 1;
+  font-weight: 600;
+}
+.pos {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  color: var(--faint);
+}
+.subs-h {
+  padding: 10px 14px 6px;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 700px) {
+  .two {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .nm {
+    font-size: var(--fs-md);
+  }
+  .score {
+    font-size: 34px;
+  }
+  .outcomes.n3 {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

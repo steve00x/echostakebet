@@ -1,0 +1,89 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../context.ts';
+import { parse } from '../lib/validate.ts';
+import { authRateLimit, clearRefreshCookie, REFRESH_COOKIE, requireCsrfHeader, setRefreshCookie } from '../lib/http.ts';
+import { config } from '../config.ts';
+import * as auth from '../services/auth.ts';
+import { profile } from '../services/users.ts';
+import { maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+
+const phone = z.string().transform((v, ctx) => {
+  const n = normalizeKenyanPhone(v);
+  if (!n) {
+    ctx.addIssue({ code: 'custom', message: 'Enter a valid Kenyan mobile number, e.g. 0712345678' });
+    return z.NEVER;
+  }
+  return n;
+});
+const password = z.string().min(8, 'Password must be at least 8 characters').max(128);
+const code = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
+
+const dev = (devCode: string | null) => (config.isProd || !devCode ? {} : { devCode });
+
+export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, sms } = ctx;
+
+  app.post('/auth/register', { config: authRateLimit }, async (req) => {
+    const body = parse(
+      z.object({ phone, password, acceptTerms: z.literal(true, { message: 'You must accept the terms' }), confirmAge: z.literal(true, { message: 'You must be 18 or older' }) }),
+      req.body,
+    );
+    const devCode = await auth.register(db, sms, body.phone, body.password);
+    return { phone: maskPhone(body.phone), otpSent: true, ...dev(devCode) };
+  });
+
+  app.post('/auth/verify', { config: authRateLimit }, async (req, reply) => {
+    const body = parse(z.object({ phone, code }), req.body);
+    const s = await auth.verifyAccount(db, body.phone, body.code, req.ip);
+    setRefreshCookie(reply, s.refreshToken);
+    return { accessToken: s.accessToken, user: profile(db, s.userId) };
+  });
+
+  app.post('/auth/resend', { config: authRateLimit }, async (req) => {
+    const body = parse(z.object({ phone, purpose: z.enum(['verify', 'reset']) }), req.body);
+    const devCode = body.purpose === 'reset' ? auth.requestReset(db, sms, body.phone) : auth.issueOtp(db, sms, body.phone, 'verify');
+    return { otpSent: true, ...dev(devCode) };
+  });
+
+  app.post('/auth/login', { config: authRateLimit }, async (req, reply) => {
+    const body = parse(z.object({ phone, password: z.string().min(1).max(128) }), req.body);
+    const s = await auth.login(db, sms, body.phone, body.password, req.ip);
+    setRefreshCookie(reply, s.refreshToken);
+    return { accessToken: s.accessToken, user: profile(db, s.userId) };
+  });
+
+  app.post('/auth/refresh', async (req, reply) => {
+    requireCsrfHeader(req);
+    const token = req.cookies[REFRESH_COOKIE];
+    // Guests have no session; answer quietly rather than with an error status.
+    if (!token) return reply.code(204).send();
+    try {
+      const s = await auth.refresh(db, token);
+      setRefreshCookie(reply, s.refreshToken);
+      return { accessToken: s.accessToken, user: profile(db, s.userId) };
+    } catch (e) {
+      clearRefreshCookie(reply);
+      throw e;
+    }
+  });
+
+  app.post('/auth/logout', async (req, reply) => {
+    requireCsrfHeader(req);
+    auth.logout(db, req.cookies[REFRESH_COOKIE]);
+    clearRefreshCookie(reply);
+    return { ok: true };
+  });
+
+  app.post('/auth/forgot', { config: authRateLimit }, async (req) => {
+    const body = parse(z.object({ phone }), req.body);
+    const devCode = auth.requestReset(db, sms, body.phone);
+    return { otpSent: true, message: 'If an account exists for this number, we sent a reset code.', ...dev(devCode) };
+  });
+
+  app.post('/auth/reset', { config: authRateLimit }, async (req) => {
+    const body = parse(z.object({ phone, code, password }), req.body);
+    await auth.resetPassword(db, body.phone, body.code, body.password, req.ip);
+    return { ok: true };
+  });
+}

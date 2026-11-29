@@ -1,0 +1,92 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue';
+import { get, post } from '@/api/client';
+import type { Payment } from '@/api/types';
+import { useAuth } from '@/stores/auth';
+import { useUi } from '@/stores/ui';
+import { formatKES } from '@/utils/format';
+
+const auth = useAuth();
+const ui = useUi();
+const amount = ref<number | null>(null);
+const busy = ref(false);
+const error = ref<string | null>(null);
+const payment = ref<Payment | null>(null);
+let poll: ReturnType<typeof setInterval> | undefined;
+
+async function withdraw() {
+  error.value = null;
+  busy.value = true;
+  try {
+    const r = await post<{ payment: Payment; balance: number }>('/wallet/withdrawals', { amount: amount.value });
+    payment.value = r.payment;
+    auth.setBalance(r.balance);
+    poll = setInterval(check, 1500);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Withdrawal failed';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function check() {
+  if (!payment.value) return;
+  const r = await get<{ payment: Payment; balance: number }>(`/wallet/payments/${payment.value.id}`).catch(() => null);
+  if (!r) return;
+  payment.value = r.payment;
+  if (r.payment.status !== 'pending') {
+    clearInterval(poll);
+    auth.setBalance(r.balance);
+    ui.toast(r.payment.status === 'completed' ? 'Withdrawal sent to M-Pesa' : 'Withdrawal failed and was reversed', r.payment.status === 'completed' ? 'success' : 'error');
+  }
+}
+
+onBeforeUnmount(() => clearInterval(poll));
+</script>
+
+<template>
+  <div class="page narrow">
+    <div class="page-title"><h1>Withdraw</h1><RouterLink to="/account/deposit" class="small" style="color: var(--coral)">Deposit →</RouterLink></div>
+    <section class="card card-pad">
+      <div class="kv"><span>Available balance</span><strong>{{ formatKES(auth.user?.balance ?? 0) }}</strong></div>
+      <div class="kv"><span>Paid to</span><strong>{{ auth.user?.phone }} (M-Pesa)</strong></div>
+      <hr />
+      <template v-if="!payment">
+        <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
+        <form @submit.prevent="withdraw">
+          <div class="field">
+            <label for="amt">Amount (KES)</label>
+            <input id="amt" v-model.number="amount" class="input" type="number" inputmode="numeric" :min="ui.config.payments.withdrawMinKes" :max="ui.config.payments.withdrawMaxKes" step="1" required />
+            <span class="muted small">Min KES {{ ui.config.payments.withdrawMinKes }} · Max KES {{ ui.config.payments.withdrawMaxKes.toLocaleString() }}</span>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" :disabled="busy || !amount">{{ busy ? 'Processing…' : 'Withdraw' }}</button>
+        </form>
+      </template>
+      <div v-else class="center">
+        <span class="status-pill" :class="payment.status">{{ payment.status }}</span>
+        <p v-if="payment.status === 'pending'">Sending {{ formatKES(payment.amount) }} to {{ payment.phone }}…</p>
+        <p v-else-if="payment.status === 'completed'">{{ formatKES(payment.amount) }} sent. M-Pesa ref {{ payment.receipt }}.</p>
+        <p v-else>{{ payment.failureReason }}. The funds were returned to your balance.</p>
+        <button v-if="payment.status !== 'pending'" class="btn btn-ghost btn-sm" @click="payment = null; amount = null">New withdrawal</button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.narrow {
+  max-width: 520px;
+  margin: 0 auto;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 12px 0 16px;
+}
+.center {
+  text-align: center;
+}
+.center p {
+  margin: 12px 0;
+}
+</style>

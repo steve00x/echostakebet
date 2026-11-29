@@ -1,0 +1,168 @@
+import { one, run, tx, type DB } from '../db.ts';
+import { badRequest, conflict, forbidden, tooMany, unauthorized } from '../lib/errors.ts';
+import { hashPassword, otpCode, randomToken, sha256, signAccessToken, verifyPassword } from '../lib/auth.ts';
+import { config } from '../config.ts';
+import { audit } from './users.ts';
+import { normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { getSettings } from './settings.ts';
+
+export type OtpPurpose = 'verify' | 'reset';
+
+/** Swap for a real SMS gateway in production. */
+export interface SmsSender {
+  send(phone: string, message: string): void;
+}
+export const consoleSms: SmsSender = {
+  send(phone, message) {
+    console.log(`[sms -> ${phone}] ${message}`);
+  },
+};
+
+const OTP_TTL_MS = 5 * 60_000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_PER_WINDOW = 3;
+const OTP_WINDOW_MS = 10 * 60_000;
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MS = 15 * 60_000;
+
+export function issueOtp(db: DB, sms: SmsSender, phone: string, purpose: OtpPurpose, now = Date.now()): string {
+  const recent = Number(one(db, 'SELECT COUNT(*) AS n FROM otp_codes WHERE phone = ? AND purpose = ? AND created_at > ?', phone, purpose, now - OTP_WINDOW_MS)?.n ?? 0);
+  if (recent >= OTP_MAX_PER_WINDOW) throw tooMany('Too many codes requested. Try again in a few minutes.');
+  const code = otpCode();
+  run(db, 'UPDATE otp_codes SET used = 1 WHERE phone = ? AND purpose = ? AND used = 0', phone, purpose);
+  run(db, 'INSERT INTO otp_codes (phone, purpose, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', phone, purpose, sha256(`${phone}:${code}`), now + OTP_TTL_MS, now);
+  sms.send(phone, `Your EchoStake ${purpose === 'verify' ? 'verification' : 'password reset'} code is ${code}. It expires in 5 minutes.`);
+  return code;
+}
+
+function consumeOtp(db: DB, phone: string, purpose: OtpPurpose, code: string, now: number): void {
+  const row = one(db, 'SELECT * FROM otp_codes WHERE phone = ? AND purpose = ? AND used = 0 ORDER BY id DESC LIMIT 1', phone, purpose);
+  if (!row || row.expires_at < now) throw badRequest('OTP_INVALID', 'Code is invalid or expired. Request a new one.');
+  if (row.attempts >= OTP_MAX_ATTEMPTS) throw badRequest('OTP_INVALID', 'Too many attempts. Request a new code.');
+  if (row.code_hash !== sha256(`${phone}:${code}`)) {
+    run(db, 'UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', row.id);
+    throw badRequest('OTP_INVALID', 'Incorrect code');
+  }
+  run(db, 'UPDATE otp_codes SET used = 1 WHERE id = ?', row.id);
+}
+
+export async function register(db: DB, sms: SmsSender, phone: string, password: string, now = Date.now()) {
+  if (!getSettings(db).registrationsEnabled) throw forbidden('REGISTRATION_CLOSED', 'New registrations are temporarily closed.');
+  const existing = one(db, 'SELECT * FROM users WHERE phone = ?', phone);
+  if (existing?.verified) throw conflict('PHONE_TAKEN', 'An account with this phone number already exists. Log in instead.');
+  const hash = await hashPassword(password);
+  if (existing) run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', hash, existing.id);
+  else run(db, 'INSERT INTO users (phone, password_hash, created_at) VALUES (?, ?, ?)', phone, hash, now);
+  return issueOtp(db, sms, phone, 'verify', now);
+}
+
+/** Bootstrap: numbers listed in ADMIN_PHONES become admins on login. */
+function maybePromote(db: DB, user: { id: number; phone: string; role: string }, now: number) {
+  if (user.role === 'admin') return;
+  const admins = config.adminPhones.map((p) => normalizeKenyanPhone(p)).filter(Boolean);
+  if (admins.includes(user.phone)) {
+    run(db, "UPDATE users SET role = 'admin' WHERE id = ?", user.id);
+    audit(db, user.id, 'admin_bootstrap', null, null, now);
+  }
+}
+
+async function createSession(db: DB, userId: number, now: number) {
+  const refresh = randomToken();
+  run(db, 'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)', userId, sha256(refresh), now + config.refreshTokenTtlMs, now);
+  return { userId, accessToken: await signAccessToken(userId), refreshToken: refresh };
+}
+
+export async function verifyAccount(db: DB, phone: string, code: string, ip: string | null, now = Date.now()) {
+  const user = one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+  if (!user) throw badRequest('OTP_INVALID', 'Code is invalid or expired');
+  consumeOtp(db, phone, 'verify', code, now);
+  run(db, 'UPDATE users SET verified = 1 WHERE id = ?', user.id);
+  audit(db, user.id, 'account_verified', null, ip, now);
+  maybePromote(db, user as { id: number; phone: string; role: string }, now);
+  return createSession(db, user.id, now);
+}
+
+export async function login(db: DB, sms: SmsSender, phone: string, password: string, ip: string | null, now = Date.now()) {
+  const user = one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+  if (user?.locked_until && user.locked_until > now) {
+    throw forbidden('ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 15 minutes or reset your password.');
+  }
+  // Always run a hash comparison to keep timing similar for unknown phones.
+  const ok = await verifyPassword(password, user?.password_hash ?? 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA');
+  if (!user || !ok) {
+    if (user) {
+      const failed = user.failed_logins + 1;
+      run(db, 'UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?', failed >= MAX_FAILED_LOGINS ? 0 : failed, failed >= MAX_FAILED_LOGINS ? now + LOCK_MS : null, user.id);
+      audit(db, user.id, 'login_failed', null, ip, now);
+    }
+    throw unauthorized('INVALID_CREDENTIALS', 'Incorrect phone number or password');
+  }
+  run(db, 'UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?', user.id);
+  if (user.suspended_at) throw forbidden('ACCOUNT_SUSPENDED', 'Your account is suspended. Please contact support.');
+  if (!user.verified) {
+    const devCode = issueOtp(db, sms, phone, 'verify', now);
+    throw Object.assign(forbidden('NOT_VERIFIED', 'Verify your phone number to continue. We sent you a code.'), {
+      details: config.isProd ? undefined : { devCode },
+    });
+  }
+  audit(db, user.id, 'login', null, ip, now);
+  maybePromote(db, user as { id: number; phone: string; role: string }, now);
+  return createSession(db, user.id, now);
+}
+
+/** Rotates a refresh token. Reuse of a revoked token revokes all of the user's sessions. */
+export async function refresh(db: DB, token: string, now = Date.now()) {
+  const row = one(db, 'SELECT rt.*, u.deleted_at, u.suspended_at FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id WHERE rt.token_hash = ?', sha256(token));
+  if (!row || row.deleted_at || row.suspended_at) throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
+  if (row.revoked) {
+    run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?', row.user_id);
+    throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
+  }
+  if (row.expires_at < now) throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
+  run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE id = ?', row.id);
+  return createSession(db, row.user_id as number, now);
+}
+
+export function logout(db: DB, token: string | undefined): void {
+  if (token) run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?', sha256(token));
+}
+
+export function revokeAll(db: DB, userId: number): void {
+  run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?', userId);
+}
+
+export function requestReset(db: DB, sms: SmsSender, phone: string, now = Date.now()): string | null {
+  const user = one(db, 'SELECT id FROM users WHERE phone = ? AND deleted_at IS NULL AND verified = 1', phone);
+  if (!user) return null; // Do not reveal whether the account exists.
+  return issueOtp(db, sms, phone, 'reset', now);
+}
+
+export async function resetPassword(db: DB, phone: string, code: string, password: string, ip: string | null, now = Date.now()) {
+  const user = one(db, 'SELECT id FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+  if (!user) throw badRequest('OTP_INVALID', 'Code is invalid or expired');
+  consumeOtp(db, phone, 'reset', code, now);
+  const hash = await hashPassword(password);
+  tx(db, () => {
+    run(db, 'UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', hash, user.id);
+    revokeAll(db, user.id);
+  });
+  audit(db, user.id, 'password_reset', null, ip, now);
+}
+
+export async function changePassword(db: DB, userId: number, current: string, next: string, ip: string | null) {
+  const user = one(db, 'SELECT password_hash FROM users WHERE id = ?', userId);
+  if (!user || !(await verifyPassword(current, user.password_hash))) throw badRequest('INVALID_CREDENTIALS', 'Current password is incorrect');
+  run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(next), userId);
+  audit(db, userId, 'password_changed', null, ip);
+}
+
+export async function deleteAccount(db: DB, userId: number, password: string, balanceCents: number, ip: string | null, now = Date.now()) {
+  const user = one(db, 'SELECT * FROM users WHERE id = ?', userId);
+  if (!user || !(await verifyPassword(password, user.password_hash))) throw badRequest('INVALID_CREDENTIALS', 'Password is incorrect');
+  if (balanceCents > 0) throw conflict('BALANCE_NOT_ZERO', 'Withdraw your remaining balance before deleting your account');
+  tx(db, () => {
+    run(db, 'UPDATE users SET deleted_at = ?, phone = ? WHERE id = ?', now, `deleted:${userId}:${now}`, userId);
+    revokeAll(db, userId);
+  });
+  audit(db, userId, 'account_deleted', null, ip, now);
+}

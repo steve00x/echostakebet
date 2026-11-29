@@ -1,0 +1,10 @@
+{
+  "name": "EchoStake",
+  "short_name": "EchoStake",
+  "description": "Sports, live odds, jackpots and crash.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f0c17",
+  "theme_color": "#0f0c17",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
