@@ -33,6 +33,9 @@ export interface BetSelectionView {
   pick: string;
   odds: number;
   status: string;
+  outcomeId?: number;
+  currentOdds?: number;
+  available?: boolean;
 }
 
 export interface Bet {
@@ -55,6 +58,14 @@ export interface Bet {
     picks: { matchId: number; home: string; away: string; pick: string; correct: number | null; matchStatus: string; homeScore: number; awayScore: number; startTime: number }[];
   } | null;
   cashout?: { gross: number; wht: number; payout: number } | null;
+  freeBet?: boolean;
+  builder?: boolean;
+  cashedOutPart?: number;
+}
+
+export interface FreeBet {
+  id: number; amount: number; minOdds: number; reason: string; status: 'active' | 'used' | 'expired' | 'revoked';
+  expiresAt: number; createdAt: number; usedBetId: number | null;
 }
 
 export interface Payment {
@@ -116,7 +127,14 @@ export interface PublicConfig {
   stake: { min: number; max: number; maxSelections: number; maxPayout: number };
   payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean };
   crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
-  features: { betting: boolean; crash: boolean; registrations: boolean };
+  features: { betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean };
+  bonuses?: {
+    welcome: { enabled: boolean; pct: number; maxKes: number; minDepositKes: number };
+    firstBetRefund: { enabled: boolean; maxKes: number };
+    referral: { enabled: boolean; rewardKes: number; minDepositKes: number };
+    freeBetMinOdds: number;
+    freeBetDays: number;
+  };
   dataSource?: 'simulated' | 'oddsapi';
   testMode?: { payments: boolean; sms: boolean };
   brand?: { company: string; licence: string; supportPhone: string; supportEmail: string; whatsapp: string; address: string };

@@ -62,6 +62,16 @@ DB_FILE=data/echostake-live.db
 - **Credits:** fixture lists are free. Odds refresh more often as kick-off approaches. Score checks for live leagues get priority. Spending stays within the daily budget (Admin → Settings), and Admin → Data feed shows credits, per-league sync status and a "Sync now" button.
 - **Limits:** this feed has no match events, line-ups or player stats. Real matches show "LIVE" without a minute, and real league tables are built from results recorded since you started.
 
+## Player features
+
+- **Bonuses (free bets):** welcome bonus on the first deposit, first-bet refund, refer-a-friend rewards and manual free bets from the admin user page. Every reward is a free bet that pays winnings only, is awarded at most once per reason, and is configured in Admin → Settings.
+- **Refer a friend:** each player gets a link (`/register?ref=CODE`) with WhatsApp sharing; the referrer is rewarded when the friend's first deposit qualifies.
+- **Alerts:** browser push notifications (bet results, kick-off reminders 15 minutes before followed teams play, offers) and an optional SMS when a bet wins. VAPID keys are generated automatically, or set `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`. On iPhone, push works once the site is added to the Home Screen.
+- **Kiswahili:** an English / Kiswahili switch in the top bar, menu and footer, covering the player-facing site (admin pages stay in English).
+- **Bet builder:** same-match combinations for football and ice hockey before kick-off, priced as one event from the score model (correlated legs are not simply multiplied; redundant legs are refused).
+- **Partial cash out:** cash out 10–100% of a bet and leave the rest riding.
+- **Live streams:** attach a licensed provider's embed link to a fixture in Admin → Fixtures. Only origins listed in `STREAM_ALLOWED_ORIGINS` can be attached or embedded; the Watch tab is for players with a funded account.
+
 ## Sports Centre & analytics
 
 - **Scores & fixtures** (`/centre`): live scores, a 7-day fixtures and results date strip, and filters by sport and status.

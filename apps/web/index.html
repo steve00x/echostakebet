@@ -21,8 +21,84 @@
     <meta name="twitter:card" content="summary_large_image" />
     <!-- og:end -->
     <script src="/theme-init.js"></script>
+    <style>
+      /* Opening screen for the installed app: logo with the wordmark underneath, in the app's own colours. */
+      #splash {
+        display: none;
+      }
+      @media (display-mode: standalone), (display-mode: fullscreen) {
+        #splash {
+          position: fixed;
+          inset: 0;
+          z-index: 1000;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 18px;
+          background: #0f0c17;
+          transition: opacity 0.35s ease;
+        }
+      }
+      #splash.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash svg {
+        width: 92px;
+        height: 92px;
+        filter: drop-shadow(0 10px 30px rgba(255, 90, 78, 0.35));
+        animation: splash-in 0.5s ease both;
+      }
+      #splash .word {
+        font-family: 'Space Grotesk', system-ui, sans-serif;
+        font-size: 34px;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        line-height: 1;
+        color: #f1eef8;
+        animation: splash-in 0.5s 0.1s ease both;
+      }
+      #splash .word b {
+        font-weight: 700;
+        color: #ff6a3d;
+      }
+      [data-theme='light'] #splash {
+        background: #f6f4fa;
+      }
+      [data-theme='light'] #splash .word {
+        color: #1a1526;
+      }
+      [data-theme='light'] #splash .word b {
+        color: #e5502a;
+      }
+      @keyframes splash-in {
+        from {
+          opacity: 0;
+          transform: translateY(8px) scale(0.96);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash svg,
+        #splash .word {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="0 0 40 40">
+        <defs><linearGradient id="splash-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a45" /><stop offset="1" stop-color="#ff3d6e" /></linearGradient></defs>
+        <rect width="40" height="40" rx="11" fill="url(#splash-g)" />
+        <rect x="9" y="10" width="16" height="4.2" rx="2.1" fill="#fff" />
+        <rect x="9" y="17.9" width="10" height="4.2" rx="2.1" fill="#fff" />
+        <rect x="9" y="25.8" width="16" height="4.2" rx="2.1" fill="#fff" />
+        <circle cx="26" cy="20" r="2.4" fill="#fff" />
+        <path d="M29.5 14.2a8 8 0 0 1 0 11.6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".75" />
+      </svg>
+      <span class="word">echo<b>stake</b></span>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

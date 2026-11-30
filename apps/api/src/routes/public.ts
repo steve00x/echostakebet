@@ -15,6 +15,7 @@ import {
 } from '../services/centre.ts';
 import { CRASH_LIMITS } from '../services/crash.ts';
 import { popularPicks } from '../services/popular.ts';
+import { priceBuilder } from '../services/builder.ts';
 import { config } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -35,7 +36,17 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       stake: { min: s.minStakeKes, max: s.maxStakeKes, maxSelections: MAX_SELECTIONS, maxPayout: maxPayoutCents(s) },
       payments: { ...LIMITS, simulated: ctx.payments.simulated },
       crash: CRASH_LIMITS,
-      features: { betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled },
+      features: {
+        betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
+        builder: s.builderEnabled, partialCashout: s.partialCashoutEnabled,
+      },
+      bonuses: {
+        welcome: { enabled: s.welcomeBonusEnabled, pct: s.welcomeBonusPct, maxKes: s.welcomeBonusMaxKes, minDepositKes: s.welcomeMinDepositKes },
+        firstBetRefund: { enabled: s.firstBetRefundEnabled, maxKes: s.firstBetRefundMaxKes },
+        referral: { enabled: s.referralEnabled, rewardKes: s.referralRewardKes, minDepositKes: s.referralMinDepositKes },
+        freeBetMinOdds: s.freeBetMinOdds,
+        freeBetDays: s.freeBetDays,
+      },
       dataSource: ctx.feed ? 'oddsapi' : 'simulated',
       // Honest labelling: the UI notes when payments or SMS are simulated.
       testMode: { payments: ctx.payments.simulated, sms: !ctx.sms.live },
@@ -63,6 +74,12 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/matches/:id', async (req) => {
     const { id } = parse(idParam, req.params);
     return { match: getMatch(db, id, Date.now()) };
+  });
+
+  app.post('/builder/price', async (req) => {
+    const { outcomeIds } = parse(z.object({ outcomeIds: z.array(z.number().int().positive()).min(1).max(6) }), req.body);
+    const r = priceBuilder(db, [...new Set(outcomeIds)]);
+    return { odds: r.odds, matchId: r.matchId };
   });
 
   app.get('/search', async (req) => {

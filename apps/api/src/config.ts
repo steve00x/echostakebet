@@ -39,6 +39,13 @@ export const config = {
   },
 
   /** SMS: "console" logs codes (and shows them on screen); "africastalking" sends real SMS. */
+  /** Origins allowed to be embedded as live streams (e.g. https://player.provider.com). */
+  streamOrigins: (env.STREAM_ALLOWED_ORIGINS ?? '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => /^https:\/\/[^/]+$/.test(x)),
+  /** Web push (VAPID). Leave empty to let the server generate and store a key pair once. */
+  push: {
+    publicKey: env.VAPID_PUBLIC_KEY ?? '',
+    privateKey: env.VAPID_PRIVATE_KEY ?? '',
+  },
   sms: {
     provider: (env.SMS_PROVIDER ?? 'console') as 'console' | 'africastalking',
     username: env.AT_USERNAME ?? '',

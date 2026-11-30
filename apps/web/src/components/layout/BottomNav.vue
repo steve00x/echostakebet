@@ -14,20 +14,20 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
 </script>
 
 <template>
-  <nav class="bottom" aria-label="Primary">
-    <RouterLink to="/" class="item" :class="{ on: on('/') }"><AppIcon name="home" /><span>Home</span></RouterLink>
-    <RouterLink to="/sports" class="item" :class="{ on: on('/sports') || on('/s/') }"><AppIcon name="soccer" /><span>Sports</span></RouterLink>
+  <nav class="bottom" :aria-label="$t('Primary')">
+    <RouterLink to="/" class="item" :class="{ on: on('/') }"><AppIcon name="home" /><span>{{ $t('Home') }}</span></RouterLink>
+    <RouterLink to="/sports" class="item" :class="{ on: on('/sports') || on('/s/') }"><AppIcon name="soccer" /><span>{{ $t('Sports') }}</span></RouterLink>
     <div class="fab-slot">
-      <button class="fab" :class="{ has: slip.count }" aria-label="Open betslip" @click="ui.slipOpen = true">
+      <button class="fab" :class="{ has: slip.count }" :aria-label="$t('Open betslip')" @click="ui.slipOpen = true">
         <AppIcon name="ticket" :size="24" />
         <span v-if="slip.count" :key="slip.count" class="count num">{{ slip.count }}</span>
       </button>
       <span v-if="slip.count" class="fab-odds num">{{ odds(slip.totalOdds) }} · {{ formatKES(slip.breakdown.payout).replace('KES ', '') }}</span>
-      <span v-else class="fab-label">Slip</span>
+      <span v-else class="fab-label">{{ $t('Slip') }}</span>
     </div>
-    <RouterLink to="/centre" class="item" :class="{ on: on('/centre') || on('/live') }"><AppIcon name="scoreboard" /><span>Scores</span></RouterLink>
+    <RouterLink to="/centre" class="item" :class="{ on: on('/centre') || on('/live') }"><AppIcon name="scoreboard" /><span>{{ $t('Scores') }}</span></RouterLink>
     <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: on('/account') || on('/mybets') }">
-      <AppIcon name="user" /><span>{{ auth.loggedIn ? 'Me' : 'Log in' }}</span>
+      <AppIcon name="user" /><span>{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
     </RouterLink>
   </nav>
 </template>

@@ -5,8 +5,10 @@ import { parse } from '../lib/validate.ts';
 import { forbidden, notFound } from '../lib/errors.ts';
 import { clearRefreshCookie, requireUser } from '../lib/http.ts';
 import { config } from '../config.ts';
-import { run } from '../db.ts';
+import { one, run } from '../db.ts';
 import { acceptCashout, createShare, getBet, listBets, placeBet } from '../services/bets.ts';
+import { listFreeBets, referralSummary } from '../services/bonuses.ts';
+import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
@@ -121,6 +123,9 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
         stake: z.number().positive().max(1_000_000).refine((v) => Math.abs(Math.round(v * 100) - v * 100) < 1e-6, 'At most 2 decimal places'),
         acceptOddsChanges: z.boolean().default(false),
         idempotencyKey,
+        freeBetId: z.number().int().positive().nullable().optional(),
+        builder: z.boolean().optional(),
+        builderOdds: z.number().positive().nullable().optional(),
       }),
       req.body,
     );
@@ -143,8 +148,55 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/bets/:id/cashout', async (req) => {
     const userId = await requireUser(req);
     const { id } = parse(idParam, req.params);
-    const { expectedPayout } = parse(z.object({ expectedPayout: z.number().int().positive() }), req.body);
-    return { bet: acceptCashout(db, userId, id, expectedPayout), balance: balance(db, userId) };
+    const { expectedPayout, fraction } = parse(
+      z.object({ expectedPayout: z.number().int().positive(), fraction: z.number().min(0.1).max(1).default(1) }),
+      req.body,
+    );
+    return { bet: acceptCashout(db, userId, id, expectedPayout, Date.now(), fraction), balance: balance(db, userId) };
+  });
+
+  // ---- Bonuses & referrals ----
+  app.get('/bonuses', async (req) => listFreeBets(db, await requireUser(req)));
+  app.get('/referrals', async (req) => referralSummary(db, await requireUser(req)));
+
+  // ---- Alerts: push devices and SMS ----
+  app.get('/alerts', async (req) => {
+    const userId = await requireUser(req);
+    return { prefs: getPrefs(db, userId), devices: pushDeviceCount(db, userId), publicKey: vapidKeys(db).publicKey };
+  });
+  app.put('/alerts', async (req) => {
+    const userId = await requireUser(req);
+    const patch = parse(
+      z.object({ pushBets: z.boolean(), pushMatches: z.boolean(), pushPromos: z.boolean(), smsWins: z.boolean() }).partial(),
+      req.body,
+    );
+    return { prefs: setPrefs(db, userId, patch) };
+  });
+  app.post('/push/subscribe', async (req) => {
+    const userId = await requireUser(req);
+    const sub = parse(
+      z.object({ endpoint: z.string().url().max(1000).startsWith('https://'), keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }) }),
+      req.body,
+    );
+    subscribe(db, userId, sub);
+    return { devices: pushDeviceCount(db, userId) };
+  });
+  app.post('/push/unsubscribe', async (req) => {
+    const userId = await requireUser(req);
+    const { endpoint } = parse(z.object({ endpoint: z.string().max(1000) }), req.body);
+    unsubscribe(db, userId, endpoint);
+    return { devices: pushDeviceCount(db, userId) };
+  });
+
+  // ---- Live stream (provider embed), for signed-in players with a funded account ----
+  app.get('/matches/:id/stream', async (req) => {
+    const userId = await requireUser(req);
+    const { id } = parse(idParam, req.params);
+    const m = one(db, 'SELECT stream_url, status FROM matches WHERE id = ?', id);
+    if (!m?.stream_url || m.status === 'finished') throw notFound('No stream for this match');
+    const recentBet = one(db, 'SELECT 1 FROM bets WHERE user_id = ? AND created_at >= ?', userId, Date.now() - 86_400_000);
+    if (balance(db, userId) <= 0 && !recentBet) throw forbidden('STREAM_FUNDED_ONLY', 'Streams are available to players with a funded account or a bet in the last 24 hours.');
+    return { url: m.stream_url };
   });
 
   app.post('/share', async (req) => {

@@ -1,6 +1,6 @@
 // EchoStake service worker: makes the app installable and keeps it usable on a
 // flaky connection. Live data (API, sockets) is never cached.
-const VERSION = 'es-v1';
+const VERSION = 'es-v3';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js'];
@@ -65,6 +65,42 @@ self.addEventListener('fetch', (e) => {
         })
         .catch(() => hit);
       return hit || net;
+    }),
+  );
+});
+
+// ---- Push notifications ----
+self.addEventListener('push', (e) => {
+  let data = { title: 'EchoStake', body: '', url: '/notifications', tag: 'general' };
+  try {
+    data = { ...data, ...e.data.json() };
+  } catch {
+    /* plain-text or empty push */
+  }
+  e.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.tag,
+      renotify: true,
+      data: { url: data.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.location.origin) && 'focus' in c) {
+          c.navigate(url);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
     }),
   );
 });

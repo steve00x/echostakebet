@@ -38,12 +38,12 @@ onBeforeUnmount(() => clearInterval(timer));
 
 <template>
   <div class="page">
-    <div class="page-title"><h1>My bets</h1></div>
+    <div class="page-title"><h1>{{ $t('My bets') }}</h1></div>
     <div class="card">
       <div class="tabbar">
         <div class="seg" role="tablist">
           <button v-for="f in (['open', 'settled', 'all'] as const)" :key="f" class="seg-btn" role="tab" :class="{ active: filter === f }" :aria-selected="filter === f" @click="filter = f">
-            {{ f === 'open' ? 'Open' : f === 'settled' ? 'Settled' : 'All' }}
+            {{ f === 'open' ? $t('Open') : f === 'settled' ? $t('Settled') : $t('All') }}
           </button>
         </div>
       </div>
@@ -51,7 +51,7 @@ onBeforeUnmount(() => clearInterval(timer));
       <div v-else-if="!bets" style="padding: 12px"><div v-for="i in 4" :key="i" class="skeleton" style="height: 64px; margin-bottom: 8px" /></div>
       <div v-else-if="!bets.length" class="empty">
         <p>No {{ filter === 'all' ? '' : filter }} bets yet.</p>
-        <RouterLink to="/" class="btn btn-primary btn-sm">Find a match</RouterLink>
+        <RouterLink to="/" class="btn btn-primary btn-sm">{{ $t('Find a match') }}</RouterLink>
       </div>
       <template v-else>
         <RouterLink v-for="b in bets" :key="b.id" :to="`/mybets/${b.id}`" class="bet">
@@ -69,7 +69,7 @@ onBeforeUnmount(() => clearInterval(timer));
           <span class="status-pill" :class="b.status">{{ label(b.status) }}</span>
         </RouterLink>
         <div v-if="more" class="empty" style="padding: 12px">
-          <button class="btn btn-ghost btn-sm" @click="page++; load(false)">Load more</button>
+          <button class="btn btn-ghost btn-sm" @click="page++; load(false)">{{ $t('Load more') }}</button>
         </div>
       </template>
     </div>

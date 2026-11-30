@@ -29,9 +29,9 @@ function open(item: AppNotification) {
 
 <template>
   <div class="page narrow">
-    <PageHeader eyebrow="Inbox" title="Notifications" icon="bell" subtitle="Bet results, wallet activity, match alerts for teams you follow and news.">
+    <PageHeader eyebrow="Inbox" :title="$t('Notifications')" icon="bell" subtitle="Bet results, wallet activity, match alerts for teams you follow and news.">
       <template #actions>
-        <button class="btn btn-ghost btn-sm" :disabled="!n.unread" @click="n.markRead()"><AppIcon name="check" :size="16" /> Mark all read</button>
+        <button class="btn btn-ghost btn-sm" :disabled="!n.unread" @click="n.markRead()"><AppIcon name="check" :size="16" /> {{ $t('Mark all read') }}</button>
       </template>
     </PageHeader>
     <SegTabs
@@ -49,20 +49,20 @@ function open(item: AppNotification) {
     <SkeletonBlock v-if="!n.loaded" :rows="5" :height="56" />
     <div v-else-if="!items.length" class="card">
       <EmptyState icon="bell" :title="filter === 'unread' ? 'No unread notifications' : 'Nothing here yet'" text="Follow teams from any match or team page to get kick-off and full-time alerts.">
-        <RouterLink to="/centre" class="btn btn-primary btn-sm">Explore Sports Centre</RouterLink>
+        <RouterLink to="/centre" class="btn btn-primary btn-sm">{{ $t('Explore Sports Centre') }}</RouterLink>
       </EmptyState>
     </div>
     <section v-else class="card list">
       <button v-for="(item, i) in items" :key="item.id" class="item rise" :class="{ unread: !item.read }" :style="{ '--i': Math.min(i, 10) }" @click="open(item)">
         <span class="ico" :class="item.kind"><AppIcon :name="ICON[item.kind] ?? 'info'" :size="18" /></span>
         <span class="txt">
-          <strong>{{ item.title }}</strong>
+          <strong>{{ $t(item.title) }}</strong>
           <span class="muted">{{ item.body }}</span>
         </span>
         <span class="when small" :title="dateTime(item.createdAt)">{{ timeAgo(item.createdAt) }}</span>
       </button>
       <div v-if="n.items.length < n.total" class="more">
-        <button class="btn btn-ghost btn-sm" @click="n.more()">Load older</button>
+        <button class="btn btn-ghost btn-sm" @click="n.more()">{{ $t('Load older') }}</button>
       </div>
     </section>
   </div>

@@ -73,7 +73,7 @@ const onTouchEnd = (e: TouchEvent) => {
   <section
     class="hero"
     aria-roledescription="carousel"
-    aria-label="Highlights"
+    :aria-label="$t('Highlights')"
     @mouseenter="paused = true"
     @mouseleave="paused = false"
     @focusin="paused = true"
@@ -95,10 +95,10 @@ const onTouchEnd = (e: TouchEvent) => {
         :inert="i !== index"
       >
         <div class="copy">
-          <span class="eyebrow">{{ s.eyebrow }}</span>
-          <h2>{{ s.title }}</h2>
-          <p>{{ s.text }}</p>
-          <RouterLink :to="s.to" class="btn cta">{{ s.cta }} <AppIcon name="chevron-right" :size="16" /></RouterLink>
+          <span class="eyebrow">{{ $t(s.eyebrow) }}</span>
+          <h2>{{ $t(s.title) }}</h2>
+          <p>{{ $t(s.text) }}</p>
+          <RouterLink :to="s.to" class="btn cta">{{ $t(s.cta) }} <AppIcon name="chevron-right" :size="16" /></RouterLink>
         </div>
         <!-- Decorative artwork, drawn in code so there are no image assets to license. -->
         <svg class="art" viewBox="0 0 300 220" aria-hidden="true">
@@ -126,8 +126,8 @@ const onTouchEnd = (e: TouchEvent) => {
     </div>
 
     <div class="controls">
-      <button class="nav" aria-label="Previous highlight" @click="go(index - 1)"><AppIcon name="chevron-left" :size="18" /></button>
-      <div class="dots" role="tablist" aria-label="Choose highlight">
+      <button class="nav" :aria-label="$t('Previous highlight')" @click="go(index - 1)"><AppIcon name="chevron-left" :size="18" /></button>
+      <div class="dots" role="tablist" :aria-label="$t('Choose highlight')">
         <button
           v-for="(s, i) in slides"
           :key="s.key"
@@ -139,7 +139,7 @@ const onTouchEnd = (e: TouchEvent) => {
           @click="go(i)"
         />
       </div>
-      <button class="nav" aria-label="Next highlight" @click="go(index + 1)"><AppIcon name="chevron-right" :size="18" /></button>
+      <button class="nav" :aria-label="$t('Next highlight')" @click="go(index + 1)"><AppIcon name="chevron-right" :size="18" /></button>
     </div>
   </section>
 </template>

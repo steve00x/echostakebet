@@ -56,27 +56,27 @@ async function verify(code: string) {
 
 <template>
   <section class="auth card">
-    <h1>{{ needsVerify ? 'Verify your phone' : 'Log in' }}</h1>
-    <p class="sub muted small">{{ needsVerify ? 'Finish setting up your account.' : 'Welcome back to EchoStake.' }}</p>
+    <h1>{{ needsVerify ? $t('Verify your phone') : $t('Log in') }}</h1>
+    <p class="sub muted small">{{ needsVerify ? $t('Finish setting up your account.') : $t('Welcome back to EchoStake.') }}</p>
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
     <OtpStep v-if="needsVerify" v-model:dev-code="devCode" :phone="phone" purpose="verify" :busy="busy" @submit="verify" />
 
     <form v-else novalidate @submit.prevent="submit">
       <div class="field">
-        <label for="phone">Phone number</label>
-        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXX" required />
+        <label for="phone">{{ $t('Phone number') }}</label>
+        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" autocomplete="tel" :placeholder="$t('07XX XXX XXX')" required />
       </div>
       <div class="field">
-        <label for="password">Password</label>
+        <label for="password">{{ $t('Password') }}</label>
         <div class="pw">
           <input id="password" v-model="password" class="input" :type="show ? 'text' : 'password'" autocomplete="current-password" required />
-          <button type="button" class="toggle" @click="show = !show">{{ show ? 'Hide' : 'Show' }}</button>
+          <button type="button" class="toggle" @click="show = !show">{{ show ? $t('Hide') : $t('Show') }}</button>
         </div>
       </div>
-      <RouterLink to="/forgot-password" class="forgot">Forgot password?</RouterLink>
-      <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !phone || !password">{{ busy ? 'Logging in…' : 'Log in' }}</button>
-      <p class="alt">New to EchoStake? <RouterLink :to="{ name: 'register', query: route.query }">Create an account</RouterLink></p>
+      <RouterLink to="/forgot-password" class="forgot">{{ $t('Forgot password?') }}</RouterLink>
+      <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !phone || !password">{{ busy ? $t('Logging in…') : $t('Log in') }}</button>
+      <p class="alt">{{ $t('New to EchoStake?') }} <RouterLink :to="{ name: 'register', query: route.query }">{{ $t('Create an account') }}</RouterLink></p>
     </form>
   </section>
 </template>

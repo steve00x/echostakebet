@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LangSwitch from './LangSwitch.vue';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '../BrandLogo.vue';
@@ -25,25 +26,26 @@ function search() {
       <BrandLogo class="logo" />
       <form class="search" role="search" @submit.prevent="search">
         <AppIcon name="search" :size="18" />
-        <input v-model="q" type="search" placeholder="Search teams, players, leagues" aria-label="Search" maxlength="60" />
+        <input v-model="q" type="search" :placeholder="$t('Search teams, players, leagues')" :aria-label="$t('Search')" maxlength="60" />
       </form>
       <div class="actions">
-        <RouterLink to="/search" class="icon-btn mobile-only" aria-label="Search"><AppIcon name="search" /></RouterLink>
+        <LangSwitch class="lang-top" />
+        <RouterLink to="/search" class="icon-btn mobile-only" :aria-label="$t('Search')"><AppIcon name="search" /></RouterLink>
         <template v-if="auth.loggedIn && auth.user">
           <NotificationBell />
           <div class="wallet">
-            <RouterLink to="/account" class="bal" aria-label="Balance">
-              <span class="bal-label">Balance</span>
+            <RouterLink to="/account" class="bal" :aria-label="$t('Balance')">
+              <span class="bal-label">{{ $t('Balance') }}</span>
               <span class="num">{{ formatKESExact(auth.user.balance) }}</span>
             </RouterLink>
-            <RouterLink to="/account/deposit" class="topup" aria-label="Deposit"><AppIcon name="plus" :size="18" /><span>Deposit</span></RouterLink>
+            <RouterLink to="/account/deposit" class="topup" :aria-label="$t('Deposit')"><AppIcon name="plus" :size="18" /><span>{{ $t('Deposit') }}</span></RouterLink>
           </div>
         </template>
         <template v-else-if="auth.ready">
-          <RouterLink to="/login" class="btn btn-ghost btn-sm">Log in</RouterLink>
-          <RouterLink to="/register" class="btn btn-primary btn-sm">Join</RouterLink>
+          <RouterLink to="/login" class="btn btn-ghost btn-sm">{{ $t('Log in') }}</RouterLink>
+          <RouterLink to="/register" class="btn btn-primary btn-sm">{{ $t('Join') }}</RouterLink>
         </template>
-        <button class="icon-btn mobile-only" aria-label="Open menu" @click="ui.menuOpen = true"><AppIcon name="menu" /></button>
+        <button class="icon-btn mobile-only" :aria-label="$t('Open menu')" @click="ui.menuOpen = true"><AppIcon name="menu" /></button>
       </div>
     </div>
   </header>
@@ -166,6 +168,9 @@ function search() {
   }
   .mobile-only {
     display: inline-grid;
+  }
+  .lang-top {
+    display: none;
   }
 }
 

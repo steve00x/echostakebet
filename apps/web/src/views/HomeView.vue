@@ -27,23 +27,23 @@ const tab = ref('upcoming');
 
 <template>
   <div class="page home">
-    <h1 class="sr-only">EchoStake: sports betting, live odds and jackpots</h1>
+    <h1 class="sr-only">{{ $t('EchoStake: sports betting, live odds and jackpots') }}</h1>
     <HeroCarousel />
 
     <LiveSpotlight />
 
     <section>
       <div class="section-head">
-        <h2>Sports</h2>
-        <RouterLink to="/sports" class="section-link">All sports →</RouterLink>
+        <h2>{{ $t('Sports') }}</h2>
+        <RouterLink to="/sports" class="section-link">{{ $t('All sports →') }}</RouterLink>
       </div>
       <SportTiles />
     </section>
 
-    <nav class="centre-links" aria-label="Sports Centre">
+    <nav class="centre-links" :aria-label="$t('Sports Centre')">
       <RouterLink v-for="(c, i) in centreLinks" :key="c.to" :to="c.to" class="cl card rise" :style="{ '--i': i }">
         <span class="cl-ico"><AppIcon :name="c.icon" :size="20" /></span>
-        <span><strong>{{ c.title }}</strong><span class="muted small">{{ c.text }}</span></span>
+        <span><strong>{{ $t(c.title) }}</strong><span class="muted small">{{ $t(c.text) }}</span></span>
         <AppIcon name="chevron-right" :size="16" class="chev" />
       </RouterLink>
     </nav>
@@ -56,10 +56,10 @@ const tab = ref('upcoming');
 
     <section>
       <div class="section-head wrap">
-        <h2>Matches</h2>
-        <div class="seg" role="tablist" aria-label="Match filter">
+        <h2>{{ $t('Matches') }}</h2>
+        <div class="seg" role="tablist" :aria-label="$t('Match filter')">
           <button v-for="t in tabs" :key="t.key" role="tab" class="seg-btn" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">
-            {{ t.label }}
+            {{ $t(t.label) }}
           </button>
         </div>
       </div>

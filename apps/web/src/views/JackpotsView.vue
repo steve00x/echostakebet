@@ -86,11 +86,11 @@ onBeforeUnmount(() => {
   <div class="page">
     <section class="hero card">
       <div>
-        <span class="kicker"><AppIcon name="trophy" :size="16" /> {{ current?.name ?? 'Jackpot' }}</span>
+        <span class="kicker"><AppIcon name="trophy" :size="16" /> {{ current?.name ?? $t('Jackpot') }}</span>
         <div class="prize num">{{ current ? formatKES(current.prize) : '—' }}</div>
         <div class="meta">
           <span v-if="current">Stake {{ formatKES(current.stake) }}</span>
-          <span v-if="current">Closes in <b class="num">{{ countdown(closesIn) }}</b></span>
+          <span v-if="current">{{ $t('Closes in') }} <b class="num">{{ countdown(closesIn) }}</b></span>
           <span v-if="current">{{ current.entries }} entries</span>
         </div>
       </div>
@@ -102,20 +102,20 @@ onBeforeUnmount(() => {
     <div class="card">
       <div class="tabbar">
         <div class="seg" role="tablist">
-          <button class="seg-btn" role="tab" :aria-selected="tab === 'play'" :class="{ active: tab === 'play' }" @click="tab = 'play'">Play</button>
-          <button class="seg-btn" role="tab" :aria-selected="tab === 'results'" :class="{ active: tab === 'results' }" @click="tab = 'results'">Results</button>
+          <button class="seg-btn" role="tab" :aria-selected="tab === 'play'" :class="{ active: tab === 'play' }" @click="tab = 'play'">{{ $t('Play') }}</button>
+          <button class="seg-btn" role="tab" :aria-selected="tab === 'results'" :class="{ active: tab === 'results' }" @click="tab = 'results'">{{ $t('Results') }}</button>
         </div>
       </div>
 
       <template v-if="tab === 'play'">
         <div v-if="!loaded" style="padding: 12px"><div v-for="i in 6" :key="i" class="skeleton" style="height: 48px; margin-bottom: 8px" /></div>
-        <div v-else-if="!current" class="empty">The next jackpot opens soon. Check back in a few minutes.</div>
+        <div v-else-if="!current" class="empty">{{ $t('The next jackpot opens soon. Check back in a few minutes.') }}</div>
         <template v-else>
           <div class="toolbar">
             <span class="small muted">{{ pickedCount }}/{{ current.matches.length }} picked</span>
             <div class="tb-btns">
-              <button class="btn btn-ghost btn-sm" @click="picks = {}">Clear</button>
-              <button class="btn btn-sm" @click="autoPick">Auto pick</button>
+              <button class="btn btn-ghost btn-sm" @click="picks = {}">{{ $t('Clear') }}</button>
+              <button class="btn btn-sm" @click="autoPick">{{ $t('Auto pick') }}</button>
             </div>
           </div>
           <div v-for="(m, i) in current.matches" :key="m.id" class="jm">
@@ -139,11 +139,11 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <div v-if="!results.length" class="empty">No jackpot results yet.</div>
+        <div v-if="!results.length" class="empty">{{ $t('No jackpot results yet.') }}</div>
         <details v-for="j in results" :key="j.id" class="result" :open="j === results[0]">
           <summary>
             <strong>{{ j.name }} #{{ j.id }}</strong>
-            <span class="status-pill" :class="j.status === 'settled' ? 'completed' : 'pending'">{{ j.status === 'settled' ? 'Settled' : 'In play' }}</span>
+            <span class="status-pill" :class="j.status === 'settled' ? 'completed' : 'pending'">{{ j.status === 'settled' ? $t('Settled') : $t('In play') }}</span>
           </summary>
           <div v-for="m in j.matches" :key="m.id" class="rm">
             <span>{{ m.home }} v {{ m.away }}</span>

@@ -24,23 +24,23 @@ const closesIn = computed(() => (jackpot.value ? countdown(jackpot.value.closesA
 <template>
   <div class="teasers">
     <RouterLink to="/jackpots" class="teaser jp">
-      <span class="tag"><AppIcon name="trophy" :size="15" /> Jackpot</span>
+      <span class="tag"><AppIcon name="trophy" :size="15" /> {{ $t('Jackpot') }}</span>
       <span class="big num">{{ jackpot ? formatKES(jackpot.prize) : 'KES —' }}</span>
       <span class="sub">Predict {{ jackpot?.matches.length ?? 12 }} results · {{ jackpot ? formatKES(jackpot.stake) : '' }} entry</span>
       <span class="foot">
-        <span v-if="jackpot" class="cd">Closes in <b class="num">{{ closesIn }}</b></span>
-        <span class="go">Play →</span>
+        <span v-if="jackpot" class="cd">{{ $t('Closes in') }} <b class="num">{{ closesIn }}</b></span>
+        <span class="go">{{ $t('Play →') }}</span>
       </span>
       <svg class="rings" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="20" /><circle cx="60" cy="60" r="38" /><circle cx="60" cy="60" r="56" /></svg>
     </RouterLink>
     <RouterLink to="/crash" class="teaser cr">
-      <span class="tag"><AppIcon name="rocket" :size="15" /> Crash</span>
-      <span class="big">Cash out before<br />it crashes</span>
+      <span class="tag"><AppIcon name="rocket" :size="15" /> {{ $t('Crash') }}</span>
+      <span class="big">{{ $t('Cash out before') }}<br />{{ $t('it crashes') }}</span>
       <span class="hist">
         <span v-for="(h, i) in crashHistory" :key="i" class="h num" :class="h >= 2 ? 'hi' : 'lo'">{{ h.toFixed(2) }}x</span>
-        <span v-if="!crashHistory.length" class="sub">New round every few seconds</span>
+        <span v-if="!crashHistory.length" class="sub">{{ $t('New round every few seconds') }}</span>
       </span>
-      <span class="foot"><span class="sub">Provably fair</span><span class="go">Play →</span></span>
+      <span class="foot"><span class="sub">{{ $t('Provably fair') }}</span><span class="go">{{ $t('Play →') }}</span></span>
       <svg class="curve" viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 98 C 80 96, 140 70, 200 4" /></svg>
     </RouterLink>
   </div>

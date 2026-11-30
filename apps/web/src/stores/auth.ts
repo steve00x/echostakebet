@@ -37,8 +37,8 @@ export const useAuth = defineStore('auth', () => {
     startSession(await post<SessionResponse>('/auth/login', { phone, password }));
   }
 
-  async function register(phone: string, password: string) {
-    return post<{ phone: string; devCode?: string }>('/auth/register', { phone, password, acceptTerms: true, confirmAge: true });
+  async function register(phone: string, password: string, ref?: string | null) {
+    return post<{ phone: string; devCode?: string }>('/auth/register', { phone, password, acceptTerms: true, confirmAge: true, ...(ref ? { ref } : {}) });
   }
 
   async function verify(phone: string, code: string) {

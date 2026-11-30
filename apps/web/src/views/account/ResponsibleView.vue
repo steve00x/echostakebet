@@ -44,21 +44,21 @@ async function takeBreak() {
 
 <template>
   <div class="page narrow">
-    <div class="page-title"><h1>Responsible gaming</h1></div>
+    <div class="page-title"><h1>{{ $t('Responsible gaming') }}</h1></div>
     <section class="card card-pad">
-      <h2>Daily deposit limit</h2>
+      <h2>{{ $t('Daily deposit limit') }}</h2>
       <p class="muted small">Cap how much you can deposit per day (East Africa Time).</p>
-      <p v-if="auth.user?.dailyDepositLimit" class="small">Current limit: <strong>{{ formatKES(auth.user.dailyDepositLimit) }}</strong></p>
+      <p v-if="auth.user?.dailyDepositLimit" class="small">{{ $t('Current limit:') }} <strong>{{ formatKES(auth.user.dailyDepositLimit) }}</strong></p>
       <form class="row" @submit.prevent="saveLimit()">
-        <input v-model.number="limit" class="input" type="number" min="10" max="1000000" placeholder="Amount in KES" aria-label="Daily deposit limit" required />
-        <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || !limit">Save</button>
-        <button v-if="auth.user?.dailyDepositLimit" type="button" class="btn btn-ghost" :disabled="busy" @click="saveLimit(true)">Remove</button>
+        <input v-model.number="limit" class="input" type="number" min="10" max="1000000" :placeholder="$t('Amount in KES')" :aria-label="$t('Daily deposit limit')" required />
+        <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || !limit">{{ $t('Save') }}</button>
+        <button v-if="auth.user?.dailyDepositLimit" type="button" class="btn btn-ghost" :disabled="busy" @click="saveLimit(true)">{{ $t('Remove') }}</button>
       </form>
     </section>
 
     <section class="card card-pad">
-      <h2>Take a break</h2>
-      <p class="muted small">Pause betting and deposits for a period. This cannot be undone early.</p>
+      <h2>{{ $t('Take a break') }}</h2>
+      <p class="muted small">{{ $t('Pause betting and deposits for a period. This cannot be undone early.') }}</p>
       <div v-if="auth.user?.excludedUntil && auth.user.excludedUntil > Date.now()" class="alert alert-warn">
         Break active until {{ dateTime(auth.user.excludedUntil) }}.
       </div>
@@ -67,19 +67,19 @@ async function takeBreak() {
           {{ d === 1 ? '24 hours' : `${d} days` }}
         </button>
       </div>
-      <button v-if="!confirmBreak" class="btn btn-ghost" @click="confirmBreak = true">Start break</button>
+      <button v-if="!confirmBreak" class="btn btn-ghost" @click="confirmBreak = true">{{ $t('Start break') }}</button>
       <div v-else class="alert alert-warn">
         <p>You won't be able to bet or deposit for {{ days === 1 ? '24 hours' : `${days} days` }}. Continue?</p>
         <div class="row">
-          <button class="btn btn-ghost btn-sm" @click="confirmBreak = false">Cancel</button>
-          <button class="btn btn-danger btn-sm" :aria-busy="busy" :disabled="busy" @click="takeBreak">Yes, start break</button>
+          <button class="btn btn-ghost btn-sm" @click="confirmBreak = false">{{ $t('Cancel') }}</button>
+          <button class="btn btn-danger btn-sm" :aria-busy="busy" :disabled="busy" @click="takeBreak">{{ $t('Yes, start break') }}</button>
         </div>
       </div>
     </section>
 
     <section class="card card-pad">
-      <h2>Need help?</h2>
-      <p class="muted small">If gambling stops being fun, talk to someone. Free, confidential support is available from local counselling and gambling-support services.</p>
+      <h2>{{ $t('Need help?') }}</h2>
+      <p class="muted small">{{ $t('If gambling stops being fun, talk to someone. Free, confidential support is available from local counselling and gambling-support services.') }}</p>
     </section>
   </div>
 </template>

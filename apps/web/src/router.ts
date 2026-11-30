@@ -39,6 +39,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/account/withdraw', name: 'withdraw', component: () => import('./views/account/WithdrawView.vue'), meta: { title: 'Withdraw', auth: true } },
   { path: '/account/transactions', name: 'transactions', component: () => import('./views/account/TransactionsView.vue'), meta: { title: 'Transactions', auth: true } },
   { path: '/account/responsible-gaming', name: 'responsible', component: () => import('./views/account/ResponsibleView.vue'), meta: { title: 'Responsible gaming', auth: true } },
+  { path: '/account/bonuses', name: 'bonuses', component: () => import('./views/account/BonusesView.vue'), meta: { title: 'Bonuses', auth: true } },
+  { path: '/account/referrals', name: 'referrals', component: () => import('./views/account/ReferralView.vue'), meta: { title: 'Refer a friend', auth: true } },
+  { path: '/account/alerts', name: 'alerts', component: () => import('./views/account/AlertsView.vue'), meta: { title: 'Alerts', auth: true } },
   { path: '/account/security', name: 'security', component: () => import('./views/account/SecurityView.vue'), meta: { title: 'Security', auth: true } },
   { path: '/profile/:rest(.*)*', redirect: (to) => `/account/${(to.params.rest as string[] | undefined)?.join('/') ?? ''}` },
 

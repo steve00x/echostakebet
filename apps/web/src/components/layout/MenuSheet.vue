@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LangSwitch from './LangSwitch.vue';
 import { usePwaInstall } from '@/composables/usePwaInstall';
 import { useRouter } from 'vue-router';
 import BottomSheet from '../BottomSheet.vue';
@@ -41,7 +42,7 @@ const products = [
 </script>
 
 <template>
-  <BottomSheet v-model:open="ui.menuOpen" title="Menu">
+  <BottomSheet v-model:open="ui.menuOpen" :title="$t('Menu')">
     <div class="menu">
       <div v-if="auth.user" class="account card">
         <div>
@@ -49,42 +50,57 @@ const products = [
           <div class="bal num">{{ formatKESExact(auth.user.balance) }}</div>
         </div>
         <div class="acts">
-          <button class="btn btn-primary btn-sm" @click="go('/account/deposit')">Deposit</button>
-          <button class="btn btn-sm" @click="go('/account/withdraw')">Withdraw</button>
+          <button class="btn btn-primary btn-sm" @click="go('/account/deposit')">{{ $t('Deposit') }}</button>
+          <button class="btn btn-sm" @click="go('/account/withdraw')">{{ $t('Withdraw') }}</button>
         </div>
       </div>
       <div v-else class="acts guest">
-        <button class="btn btn-ghost btn-block" @click="go('/login')">Log in</button>
-        <button class="btn btn-primary btn-block" @click="go('/register')">Register</button>
+        <button class="btn btn-ghost btn-block" @click="go('/login')">{{ $t('Log in') }}</button>
+        <button class="btn btn-primary btn-block" @click="go('/register')">{{ $t('Register') }}</button>
       </div>
 
       <div class="grid">
         <button v-for="p in products" :key="p.to" class="tile" @click="go(p.to)">
-          <AppIcon :name="p.icon" :size="22" /><span>{{ p.label }}</span>
+          <AppIcon :name="p.icon" :size="22" /><span>{{ $t(p.label) }}</span>
         </button>
+      </div>
+
+      <div class="lang-row">
+        <span class="small muted">Language / Lugha</span>
+        <LangSwitch full />
       </div>
 
       <div class="list">
         <template v-if="auth.user">
-          <button class="li" @click="go('/account')"><AppIcon name="user" :size="18" />Dashboard</button>
-          <button class="li" @click="go('/mybets')"><AppIcon name="ticket" :size="18" />My bets</button>
-          <button class="li" @click="go('/notifications')"><AppIcon name="bell" :size="18" />Notifications</button>
-          <button class="li" @click="go('/account/transactions')"><AppIcon name="wallet" :size="18" />Transactions</button>
-          <button v-if="auth.user.role === 'admin'" class="li admin" @click="go('/admin')"><AppIcon name="shield" :size="18" />Admin console</button>
-          <button class="li" @click="go('/account/responsible-gaming')"><AppIcon name="shield" :size="18" />Responsible gaming</button>
+          <button class="li" @click="go('/account')"><AppIcon name="user" :size="18" />{{ $t('Dashboard') }}</button>
+          <button class="li" @click="go('/mybets')"><AppIcon name="ticket" :size="18" />{{ $t('My bets') }}</button>
+          <button class="li" @click="go('/notifications')"><AppIcon name="bell" :size="18" />{{ $t('Notifications') }}</button>
+          <button class="li" @click="go('/account/bonuses')"><AppIcon name="gift" :size="18" />{{ $t('Bonuses & free bets') }}</button>
+          <button class="li" @click="go('/account/referrals')"><AppIcon name="users" :size="18" />{{ $t('Refer a friend') }}</button>
+          <button class="li" @click="go('/account/alerts')"><AppIcon name="bell" :size="18" />{{ $t('Alerts') }}</button>
+          <button class="li" @click="go('/account/transactions')"><AppIcon name="wallet" :size="18" />{{ $t('Transactions') }}</button>
+          <button v-if="auth.user.role === 'admin'" class="li admin" @click="go('/admin')"><AppIcon name="shield" :size="18" />{{ $t('Admin console') }}</button>
+          <button class="li" @click="go('/account/responsible-gaming')"><AppIcon name="shield" :size="18" />{{ $t('Responsible gaming') }}</button>
         </template>
-        <button v-if="pwa.canInstall.value" class="li install" @click="installApp"><AppIcon name="download" :size="18" />Install the EchoStake app</button>
+        <button v-if="pwa.canInstall.value" class="li install" @click="installApp"><AppIcon name="download" :size="18" />{{ $t('Install the EchoStake app') }}</button>
         <button class="li" @click="ui.toggleTheme()">
-          <AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="18" />{{ ui.theme === 'dark' ? 'Light theme' : 'Dark theme' }}
+          <AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="18" />{{ ui.theme === 'dark' ? $t('Light theme') : $t('Dark theme') }}
         </button>
-        <button class="li" @click="go('/legal/terms')"><AppIcon name="info" :size="18" />Terms &amp; legal</button>
-        <button v-if="auth.user" class="li danger" @click="logout"><AppIcon name="logout" :size="18" />Log out</button>
+        <button class="li" @click="go('/legal/terms')"><AppIcon name="info" :size="18" />{{ $t('Terms & legal') }}</button>
+        <button v-if="auth.user" class="li danger" @click="logout"><AppIcon name="logout" :size="18" />{{ $t('Log out') }}</button>
       </div>
     </div>
   </BottomSheet>
 </template>
 
 <style scoped>
+.lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px;
+}
 .menu {
   padding: 14px 16px 20px;
   display: flex;

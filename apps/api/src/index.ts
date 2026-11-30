@@ -1,6 +1,7 @@
 import { Server as SocketServer } from 'socket.io';
 import { assertConfig, config } from './config.ts';
-import { openDb } from './db.ts';
+import { one, openDb } from './db.ts';
+import { getPrefs, sendPush } from './services/push.ts';
 import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
@@ -60,7 +61,15 @@ io.use(async (socket, next) => {
   }
   next();
 });
-bus.on('notify', ({ userId, notification }) => io.to(`user:${userId}`).emit('notification', notification));
+bus.on('notify', ({ userId, event, notification }) => {
+  io.to(`user:${userId}`).emit('notification', notification);
+  // Outside the site: browser push (if allowed) and an optional SMS when a bet wins.
+  sendPush(db, userId, notification).catch((e) => console.error('[push] failed', e));
+  if (event === 'bet_won' && getPrefs(db, userId).smsWins) {
+    const u = one(db, 'SELECT phone FROM users WHERE id = ? AND deleted_at IS NULL', userId);
+    if (u) Promise.resolve(sms.send(u.phone, `EchoStake: ${notification.title} ${notification.body}`)).catch((e) => console.error('[sms] win alert failed', e));
+  }
+});
 bus.on('odds', (u) => io.emit('odds', u));
 bus.on('matches', (u) => io.emit('matches', u));
 bus.on('crash:state', (s) => io.emit('crash:state', s));

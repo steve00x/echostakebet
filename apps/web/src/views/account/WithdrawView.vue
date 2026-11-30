@@ -46,10 +46,10 @@ onBeforeUnmount(() => clearInterval(poll));
 
 <template>
   <div class="page narrow">
-    <div class="page-title"><h1>Withdraw</h1><RouterLink to="/account/deposit" class="small" style="color: var(--coral)">Deposit →</RouterLink></div>
+    <div class="page-title"><h1>{{ $t('Withdraw') }}</h1><RouterLink to="/account/deposit" class="small" style="color: var(--coral)">{{ $t('Deposit →') }}</RouterLink></div>
     <section class="card card-pad">
-      <div class="kv"><span>Available balance</span><strong>{{ formatKESExact(auth.user?.balance ?? 0) }}</strong></div>
-      <div class="kv"><span>Paid to</span><strong>{{ auth.user?.phone }} (M-Pesa)</strong></div>
+      <div class="kv"><span>{{ $t('Available balance') }}</span><strong>{{ formatKESExact(auth.user?.balance ?? 0) }}</strong></div>
+      <div class="kv"><span>{{ $t('Paid to') }}</span><strong>{{ auth.user?.phone }} (M-Pesa)</strong></div>
       <hr />
       <template v-if="!payment">
         <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
@@ -59,7 +59,7 @@ onBeforeUnmount(() => clearInterval(poll));
             <input id="amt" v-model.number="amount" class="input" type="number" inputmode="numeric" :min="ui.config.payments.withdrawMinKes" :max="ui.config.payments.withdrawMaxKes" step="1" required />
             <span class="muted small">Min KES {{ ui.config.payments.withdrawMinKes }} · Max KES {{ ui.config.payments.withdrawMaxKes.toLocaleString() }}</span>
           </div>
-          <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !amount">{{ busy ? 'Processing…' : 'Withdraw' }}</button>
+          <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !amount">{{ busy ? $t('Processing…') : $t('Withdraw') }}</button>
         </form>
       </template>
       <div v-else class="center">
@@ -67,7 +67,7 @@ onBeforeUnmount(() => clearInterval(poll));
         <p v-if="payment.status === 'pending'">Sending {{ formatKESExact(payment.amount) }} to {{ payment.phone }}…</p>
         <p v-else-if="payment.status === 'completed'">{{ formatKESExact(payment.amount) }} sent. M-Pesa ref {{ payment.receipt }}.</p>
         <p v-else>{{ payment.failureReason }}. The funds were returned to your balance.</p>
-        <button v-if="payment.status !== 'pending'" class="btn btn-ghost btn-sm" @click="payment = null; amount = null">New withdrawal</button>
+        <button v-if="payment.status !== 'pending'" class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('New withdrawal') }}</button>
       </div>
     </section>
   </div>

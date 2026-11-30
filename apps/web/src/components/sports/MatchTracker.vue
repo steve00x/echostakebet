@@ -77,7 +77,7 @@ const clock = computed(() => (props.real ? 'Live' : `${Math.min(props.minute, pr
 </script>
 
 <template>
-  <section class="tracker card" :class="[sport, attacking && `atk-${attacking}`]" aria-label="Live match tracker">
+  <section class="tracker card" :class="[sport, attacking && `atk-${attacking}`]" :aria-label="$t('Live match tracker')">
     <div class="field">
       <!-- Playing surface by sport -->
       <svg v-if="sport === 'soccer' || sport === 'rugby'" viewBox="0 0 400 200" preserveAspectRatio="none" class="lines" aria-hidden="true">
@@ -128,7 +128,7 @@ const clock = computed(() => (props.real ? 'Live' : `${Math.min(props.minute, pr
 
       <Transition name="pop">
         <div v-if="flash" class="flash" :class="flash.side" role="status">
-          <strong>{{ flash.text }}</strong><span>{{ flash.side === 'home' ? home : away }}</span>
+          <strong>{{ $t(flash.text) }}</strong><span>{{ flash.side === 'home' ? home : away }}</span>
         </div>
       </Transition>
     </div>
@@ -136,17 +136,17 @@ const clock = computed(() => (props.real ? 'Live' : `${Math.min(props.minute, pr
     <div v-if="lastText" class="last small"><AppIcon :name="lastIcon" :size="14" /> {{ lastText }}</div>
 
     <div v-if="pressure != null || winProb" class="legend small">
-      <span><i class="sw home" />{{ home }}</span><span v-if="winProb?.draw"><i class="sw draw" />Draw</span><span><i class="sw away" />{{ away }}</span>
+      <span><i class="sw home" />{{ home }}</span><span v-if="winProb?.draw"><i class="sw draw" />{{ $t('Draw') }}</span><span><i class="sw away" />{{ away }}</span>
     </div>
     <div v-if="pressure != null" class="bar-row">
-      <span class="lbl small muted">Pressure</span>
+      <span class="lbl small muted">{{ $t('Pressure') }}</span>
       <div class="bar" role="img" :aria-label="`Pressure: ${home} ${pct(pressure)}, ${away} ${pct(1 - pressure)}`">
         <span class="b-home" :style="{ width: pct(pressure) }" /><span class="b-away" :style="{ width: pct(1 - pressure) }" />
       </div>
       <span class="vals small num">{{ pct(pressure) }} · {{ pct(1 - pressure) }}</span>
     </div>
     <div v-if="winProb" class="bar-row">
-      <span class="lbl small muted">Win chance</span>
+      <span class="lbl small muted">{{ $t('Win chance') }}</span>
       <div class="bar" role="img" :aria-label="`Win probability from live odds: ${home} ${pct(winProb.home)}${winProb.draw ? `, draw ${pct(winProb.draw)}` : ''}, ${away} ${pct(winProb.away)}`">
         <span class="b-home" :style="{ width: pct(winProb.home) }" />
         <span v-if="winProb.draw" class="b-draw" :style="{ width: pct(winProb.draw) }" />
@@ -154,7 +154,7 @@ const clock = computed(() => (props.real ? 'Live' : `${Math.min(props.minute, pr
       </div>
       <span class="vals small num">{{ pct(winProb.home) }}<template v-if="winProb.draw"> · {{ pct(winProb.draw) }}</template> · {{ pct(winProb.away) }}</span>
     </div>
-    <p v-if="winProb" class="note small muted">Win chance is worked out from the current live odds.</p>
+    <p v-if="winProb" class="note small muted">{{ $t('Win chance is worked out from the current live odds.') }}</p>
   </section>
 </template>
 

@@ -10,6 +10,8 @@ export interface NewNotification {
   title: string;
   body: string;
   link?: string | null;
+  /** Machine-readable reason, used to route push / SMS (e.g. 'bet_won', 'kickoff_soon'). */
+  event?: string;
 }
 
 const dto = (n: Row) => ({
@@ -22,7 +24,7 @@ export function notify(db: DB, userId: number, n: NewNotification, now = Date.no
     'INSERT INTO notifications (user_id, kind, title, body, link, broadcast_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     userId, n.kind, n.title, n.body, n.link ?? null, broadcastId, now,
   );
-  bus.publish('notify', { userId, notification: { id, kind: n.kind, title: n.title, body: n.body, link: n.link ?? null, read: false, createdAt: now } });
+  bus.publish('notify', { userId, event: n.event ?? null, notification: { id, kind: n.kind, title: n.title, body: n.body, link: n.link ?? null, read: false, createdAt: now } });
   return id;
 }
 

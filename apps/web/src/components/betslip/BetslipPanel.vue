@@ -7,7 +7,8 @@ import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { ApiError } from '@/api/client';
 import type { Bet } from '@/api/types';
-import { formatKES, odds } from '@/utils/format';
+import { dateTime, formatKES, odds } from '@/utils/format';
+import { t } from '@/i18n';
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 const emit = defineEmits<{ placed: [] }>();
@@ -23,6 +24,8 @@ const shareCode = ref('');
 const quick = [50, 100, 500, 1000];
 
 const stakeError = computed(() => {
+  const fb = slip.freeBet;
+  if (fb) return slip.count && slip.totalOdds < fb.minOdds - 1e-9 ? t('This free bet needs total odds of at least {odds}', { odds: fb.minOdds.toFixed(2) }) : null;
   const { min, max } = ui.config.stake;
   if (!slip.stake || slip.stake < min) return `Minimum stake is KES ${min}`;
   if (slip.stake > max) return `Maximum stake is KES ${max.toLocaleString()}`;
@@ -34,6 +37,7 @@ const action = computed(() => {
   if (!auth.loggedIn) return { label: 'Log in to place bet', kind: 'login' } as const;
   if (slip.hasUnavailable) return { label: 'Remove unavailable selections', kind: 'remove' } as const;
   if (slip.hasChanges && !slip.acceptAny) return { label: 'Accept odds changes', kind: 'accept' } as const;
+  if (slip.freeBet) return { label: t('Place free bet {amount}', { amount: formatKES(slip.freeBet.amount) }), kind: 'place' } as const;
   if (auth.user && slip.stake * 100 > auth.user.balance) return { label: 'Deposit to place bet', kind: 'deposit' } as const;
   return { label: `Place bet ${formatKES(Math.round(slip.stake * 100))}`, kind: 'place' } as const;
 });
@@ -98,31 +102,31 @@ function done(goToBets: boolean) {
 <template>
   <section class="slip" :class="{ card: !embedded, embedded }">
     <header v-if="!embedded" class="head">
-      <h2>Betslip <span v-if="slip.count" class="badge" :key="slip.count">{{ slip.count }}</span></h2>
-      <button v-if="slip.count" class="link" @click="slip.clear()"><AppIcon name="trash" :size="15" /> Clear</button>
+      <h2>{{ $t('Betslip') }} <span v-if="slip.count" class="badge" :key="slip.count">{{ slip.count }}</span></h2>
+      <button v-if="slip.count" class="link" @click="slip.clear()"><AppIcon name="trash" :size="15" /> {{ $t('Clear') }}</button>
     </header>
 
     <!-- Success -->
     <div v-if="placed" class="success">
       <div class="tick"><AppIcon name="check" :size="28" /></div>
-      <h3>Bet placed</h3>
+      <h3>{{ $t('Bet placed') }}</h3>
       <p class="muted small">Bet #{{ placed.id }} · {{ placed.selections?.length }} selection(s) · Odds {{ odds(placed.totalOdds) }}</p>
-      <div class="kv"><span>Stake</span><strong>{{ formatKES(placed.stake) }}</strong></div>
-      <div class="kv"><span>Potential payout</span><strong>{{ formatKES(placed.potentialWin) }}</strong></div>
+      <div class="kv"><span>{{ $t('Stake') }}</span><strong>{{ formatKES(placed.stake) }}</strong></div>
+      <div class="kv"><span>{{ $t('Potential payout') }}</span><strong>{{ formatKES(placed.potentialWin) }}</strong></div>
       <div class="row-btns">
-        <button class="btn btn-ghost btn-sm" @click="done(false)">Continue betting</button>
-        <button class="btn btn-primary btn-sm" @click="done(true)">View my bets</button>
+        <button class="btn btn-ghost btn-sm" @click="done(false)">{{ $t('Continue betting') }}</button>
+        <button class="btn btn-primary btn-sm" @click="done(true)">{{ $t('View my bets') }}</button>
       </div>
     </div>
 
     <!-- Empty -->
     <div v-else-if="!slip.count" class="empty-slip">
       <AppIcon name="ticket" :size="36" />
-      <p><strong>Your betslip is empty</strong></p>
-      <p class="muted small">Tap any odds to add a selection. Add more for an accumulator.</p>
+      <p><strong>{{ $t('Your betslip is empty') }}</strong></p>
+      <p class="muted small">{{ $t('Tap any odds to add a selection. Add more for an accumulator.') }}</p>
       <form class="code" @submit.prevent="loadCode">
-        <input v-model="shareCode" class="input" placeholder="Have a share code?" aria-label="Share code" maxlength="16" />
-        <button class="btn btn-sm" type="submit">Load</button>
+        <input v-model="shareCode" class="input" :placeholder="$t('Have a share code?')" :aria-label="$t('Share code')" maxlength="16" />
+        <button class="btn btn-sm" type="submit">{{ $t('Load') }}</button>
       </form>
     </div>
 
@@ -130,7 +134,7 @@ function done(goToBets: boolean) {
     <template v-else>
       <div v-if="embedded" class="sub-head">
         <span class="muted small">{{ slip.count }} selection{{ slip.count > 1 ? 's' : '' }}</span>
-        <button class="link" @click="slip.clear()"><AppIcon name="trash" :size="15" /> Clear all</button>
+        <button class="link" @click="slip.clear()"><AppIcon name="trash" :size="15" /> {{ $t('Clear all') }}</button>
       </div>
       <ul class="items">
         <li v-for="i in slip.items" :key="i.outcomeId" class="item" :class="{ bad: i.status !== 'active' }">
@@ -138,7 +142,7 @@ function done(goToBets: boolean) {
           <div class="sel">
             <div class="pick">{{ i.pick }} <span class="muted">· {{ i.market }}</span></div>
             <RouterLink :to="`/m/${i.matchId}`" class="match muted small">{{ i.home }} v {{ i.away }}</RouterLink>
-            <div v-if="i.status !== 'active'" class="warn small">Suspended</div>
+            <div v-if="i.status !== 'active'" class="warn small">{{ $t('Suspended') }}</div>
           </div>
           <div class="price num" :class="i.dir">
             <span v-if="i.changed" class="was">{{ odds(i.odds) }}</span>
@@ -148,7 +152,17 @@ function done(goToBets: boolean) {
       </ul>
 
       <div class="foot">
-        <div class="stake-row">
+        <div v-if="auth.loggedIn && slip.freeBets.length" class="fb">
+          <label for="fb-pick" class="small"><AppIcon name="gift" :size="15" /> {{ $t('Use a free bet') }}</label>
+          <select id="fb-pick" v-model="slip.freeBetId" class="input">
+            <option :value="null">{{ $t('No, use my balance') }}</option>
+            <option v-for="f in slip.freeBets" :key="f.id" :value="f.id">
+              {{ formatKES(f.amount) }} · {{ $t('min odds') }} {{ f.minOdds.toFixed(2) }} · {{ $t('until') }} {{ dateTime(f.expiresAt) }}
+            </option>
+          </select>
+          <p v-if="slip.freeBet" class="small muted">{{ $t('Free bets pay the winnings only, not the stake.') }}</p>
+        </div>
+        <div v-if="!slip.freeBet" class="stake-row">
           <label for="stake" class="small muted">Stake (KES)</label>
           <input
             id="stake"
@@ -163,22 +177,25 @@ function done(goToBets: boolean) {
             @input="onStakeInput"
           />
         </div>
-        <div class="quick">
+        <div v-if="!slip.freeBet" class="quick">
           <button v-for="q in quick" :key="q" class="chip" @click="slip.stake = Math.min(ui.config.stake.max, (slip.stake || 0) + q)">+{{ q }}</button>
         </div>
         <p v-if="stakeError && auth.loggedIn" class="field-error">{{ stakeError }}</p>
 
         <div class="summary">
-          <div class="kv"><span>Total odds</span><strong>{{ odds(slip.totalOdds) }}</strong></div>
-          <div class="kv"><span>Excise duty ({{ Math.round(ui.config.tax.excise * 1000) / 10 }}%)</span><strong>{{ formatKES(slip.breakdown.excise) }}</strong></div>
-          <div class="kv"><span>Stake after tax</span><strong>{{ formatKES(slip.breakdown.netStake) }}</strong></div>
+          <div class="kv"><span>{{ $t('Total odds') }}</span><strong>{{ odds(slip.totalOdds) }}</strong></div>
+          <div v-if="slip.freeBet" class="kv"><span>{{ $t('Free bet stake') }}</span><strong>{{ formatKES(slip.freeBet.amount) }}</strong></div>
+          <template v-else>
+            <div class="kv"><span>Excise duty ({{ Math.round(ui.config.tax.excise * 1000) / 10 }}%)</span><strong>{{ formatKES(slip.breakdown.excise) }}</strong></div>
+            <div class="kv"><span>{{ $t('Stake after tax') }}</span><strong>{{ formatKES(slip.breakdown.netStake) }}</strong></div>
+          </template>
           <div class="kv"><span>Withholding tax ({{ ui.config.tax.wht * 100 }}%)</span><strong>{{ formatKES(slip.breakdown.wht) }}</strong></div>
-          <div class="kv payout"><span>Possible payout</span><strong>{{ formatKES(slip.breakdown.payout) }}</strong></div>
+          <div class="kv payout"><span>{{ $t('Possible payout') }}</span><strong>{{ formatKES(slip.breakdown.payout) }}</strong></div>
         </div>
 
         <label class="check">
           <input v-model="slip.acceptAny" type="checkbox" />
-          <span>Accept any odds changes</span>
+          <span>{{ $t('Accept any odds changes') }}</span>
         </label>
 
         <div v-if="slip.error" class="alert alert-error" role="alert">{{ slip.error }}</div>
@@ -189,15 +206,34 @@ function done(goToBets: boolean) {
           :aria-busy="slip.placing" :disabled="slip.placing || (action.kind === 'place' && !!stakeError)"
           @click="primary"
         >
-          {{ slip.placing ? 'Placing…' : action.label }}
+          {{ slip.placing ? $t('Placing…') : action.label }}
         </button>
-        <button class="btn btn-ghost btn-block btn-sm share" @click="share"><AppIcon name="share" :size="16" /> Share betslip</button>
+        <button class="btn btn-ghost btn-block btn-sm share" @click="share"><AppIcon name="share" :size="16" /> {{ $t('Share betslip') }}</button>
       </div>
     </template>
   </section>
 </template>
 
 <style scoped>
+.fb {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--gold) 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+}
+.fb label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.fb p {
+  margin: 0;
+}
 .slip {
   overflow: hidden;
 }

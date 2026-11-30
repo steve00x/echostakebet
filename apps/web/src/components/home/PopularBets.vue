@@ -46,7 +46,7 @@ function addMulti() {
 <template>
   <section v-if="picks.length" class="popular">
     <div class="section-head wrap">
-      <h2><AppIcon :name="anyBacked ? 'fire' : 'star'" :size="18" /> {{ anyBacked ? 'Popular bets' : "Today's favourites" }}</h2>
+      <h2><AppIcon :name="anyBacked ? 'fire' : 'star'" :size="18" /> {{ anyBacked ? $t('Popular bets') : "Today's favourites" }}</h2>
       <button v-if="multi.length > 1" class="btn btn-sm multi" :class="allIn ? 'btn-ghost' : 'btn-primary'" :disabled="allIn" @click="addMulti">
         <AppIcon :name="allIn ? 'check' : 'plus'" :size="15" />
         {{ allIn ? 'Multi added' : `Add ${multi.length}-pick multi` }}

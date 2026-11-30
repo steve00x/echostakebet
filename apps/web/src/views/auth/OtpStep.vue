@@ -22,12 +22,12 @@ async function resend() {
 
 <template>
   <form @submit.prevent="emit('submit', code)">
-    <p class="muted small">Enter the 6-digit code sent by SMS to <strong>{{ phone }}</strong>.</p>
+    <p class="muted small">{{ $t('Enter the 6-digit code sent by SMS to') }} <strong>{{ phone }}</strong>.</p>
     <div v-if="devCode" class="alert alert-warn">
-      SMS sending is off, so here is your code: <strong class="num">{{ devCode }}</strong>.
+      {{ $t('SMS sending is off, so here is your code:') }} <strong class="num">{{ devCode }}</strong>.
     </div>
     <div class="field">
-      <label for="otp">Verification code</label>
+      <label for="otp">{{ $t('Verification code') }}</label>
       <input
         id="otp"
         v-model="code"
@@ -40,9 +40,9 @@ async function resend() {
       />
     </div>
     <slot />
-    <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || code.length !== 6">{{ busy ? 'Checking…' : 'Verify' }}</button>
+    <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || code.length !== 6">{{ busy ? $t('Checking…') : $t('Verify') }}</button>
     <p class="small center">
-      Didn't get it? <button type="button" class="link" @click="resend">Resend code</button>
+      {{ $t('Didn\'t get it?') }} <button type="button" class="link" @click="resend">{{ $t('Resend code') }}</button>
     </p>
     <p v-if="resendMsg" class="small muted center">{{ resendMsg }}</p>
   </form>

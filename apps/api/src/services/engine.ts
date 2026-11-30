@@ -30,6 +30,15 @@ export function tick(db: DB, now: number, rng: Rng = Math.random): { odds: OddsU
   const odds: OddsUpdate[] = [];
   const matches: MatchUpdate[] = [];
 
+  // Kick-off reminders for followed teams (real and simulated fixtures), 15 minutes out.
+  for (const m of all(db, "SELECT * FROM matches WHERE status = 'upcoming' AND reminded = 0 AND voided = 0 AND start_time BETWEEN ? AND ?", now, now + 15 * 60_000)) {
+    run(db, 'UPDATE matches SET reminded = 1 WHERE id = ?', m.id);
+    const at = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(m.start_time);
+    notifyTeamFollowers(db, m.sport_id, [m.home, m.away], {
+      kind: 'match', title: 'Kick-off soon', body: `${m.home} v ${m.away} starts at ${at}. Get your bets in.`, link: `/m/${m.id}`, event: 'kickoff_soon',
+    }, now);
+  }
+
   // Only fictional ("sim") matches are simulated; real fixtures are driven by the feed.
   // Kick-offs.
   for (const m of all(db, "SELECT * FROM matches WHERE source = 'sim' AND status = 'upcoming' AND start_time <= ?", now)) {

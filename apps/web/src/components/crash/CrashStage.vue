@@ -239,16 +239,16 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
     </div>
     <div class="overlay" aria-live="polite">
       <template v-if="state?.phase === 'betting'">
-        <div class="label">Next round in</div>
+        <div class="label">{{ $t('Next round in') }}</div>
         <div class="big num">{{ (remaining / 1000).toFixed(1) }}s</div>
         <div class="progress"><span :style="{ width: `${Math.min(100, (remaining / bettingMs) * 100)}%` }" /></div>
-        <div class="label small">Place your bets</div>
+        <div class="label small">{{ $t('Place your bets') }}</div>
       </template>
       <template v-else-if="state?.phase === 'running'">
         <div class="big num running" :class="tone">{{ multiplier.toFixed(2) }}x</div>
       </template>
       <template v-else-if="state?.phase === 'crashed'">
-        <div class="label crashed">Crashed at</div>
+        <div class="label crashed">{{ $t('Crashed at') }}</div>
         <div class="big num crashed">{{ multiplier.toFixed(2) }}x</div>
       </template>
     </div>

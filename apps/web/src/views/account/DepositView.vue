@@ -72,10 +72,10 @@ onBeforeUnmount(() => clearInterval(poll));
 
 <template>
   <div class="page narrow">
-    <div class="page-title"><h1>Deposit</h1><RouterLink to="/account/withdraw" class="small" style="color: var(--coral)">Withdraw →</RouterLink></div>
+    <div class="page-title"><h1>{{ $t('Deposit') }}</h1><RouterLink to="/account/withdraw" class="small" style="color: var(--coral)">{{ $t('Withdraw →') }}</RouterLink></div>
 
     <section v-if="!payment" class="card card-pad">
-      <div class="method"><span class="mpesa">M</span> <div><strong>M-Pesa</strong><div class="muted small">Instant STK push to your phone</div></div></div>
+      <div class="method"><span class="mpesa">M</span> <div><strong>{{ $t('M-Pesa') }}</strong><div class="muted small">{{ $t('Instant STK push to your phone') }}</div></div></div>
       <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
       <form @submit.prevent="deposit">
         <div class="field">
@@ -87,17 +87,17 @@ onBeforeUnmount(() => clearInterval(poll));
           <button v-for="q in quick" :key="q" type="button" class="chip" :class="{ active: amount === q }" @click="amount = q">{{ q.toLocaleString() }}</button>
         </div>
         <div class="field">
-          <label for="ph">M-Pesa number</label>
+          <label for="ph">{{ $t('M-Pesa number') }}</label>
           <input id="ph" v-model="phone" class="input" type="tel" inputmode="tel" required />
         </div>
         <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !amount">{{ busy ? 'Sending request…' : `Deposit ${amount ? formatKES(amount * 100) : ''}` }}</button>
       </form>
       <p v-if="ui.testPayments" class="muted small note">
-        <AppIcon name="info" :size="14" /> Payments are simulated and no money is moved.
+        <AppIcon name="info" :size="14" /> {{ $t('Payments are simulated and no money is moved.') }}
       </p>
       <ol v-else class="steps small muted">
-        <li>Tap <strong>Deposit</strong>. An M-Pesa prompt appears on your phone.</li>
-        <li>Enter your M-Pesa PIN to confirm.</li>
+        <li>{{ $t('Tap') }} <strong>{{ $t('Deposit') }}</strong>{{ $t('. An M-Pesa prompt appears on your phone.') }}</li>
+        <li>{{ $t('Enter your M-Pesa PIN to confirm.') }}</li>
         <li>Your balance updates as soon as M-Pesa confirms (usually within seconds).</li>
       </ol>
     </section>
@@ -105,33 +105,33 @@ onBeforeUnmount(() => clearInterval(poll));
     <section v-else class="card card-pad status">
       <template v-if="payment.status === 'pending'">
         <div class="spinner" aria-hidden="true" />
-        <h2>Check your phone</h2>
-        <p class="muted">We sent an M-Pesa prompt for <strong>{{ formatKESExact(payment.amount) }}</strong> to {{ payment.phone }}. Enter your PIN on your phone to complete.</p>
-        <p v-if="!ui.testPayments" class="muted small">No prompt? Check that your phone is on and unlocked, then try again in a minute. This page updates automatically.</p>
+        <h2>{{ $t('Check your phone') }}</h2>
+        <p class="muted">{{ $t('We sent an M-Pesa prompt for') }} <strong>{{ formatKESExact(payment.amount) }}</strong> to {{ payment.phone }}. Enter your PIN on your phone to complete.</p>
+        <p v-if="!ui.testPayments" class="muted small">{{ $t('No prompt? Check that your phone is on and unlocked, then try again in a minute. This page updates automatically.') }}</p>
 
         <div v-if="ui.config.payments.simulated" class="sim">
-          <div class="sim-head"><AppIcon name="phone" :size="18" /> M-Pesa simulator</div>
-          <p class="small muted">No real prompt is sent. Choose how the customer responds:</p>
+          <div class="sim-head"><AppIcon name="phone" :size="18" /> {{ $t('M-Pesa simulator') }}</div>
+          <p class="small muted">{{ $t('No real prompt is sent. Choose how the customer responds:') }}</p>
           <div class="sim-btns">
-            <button class="btn btn-ghost" :disabled="busy" @click="respond(false)">Decline</button>
-            <button class="btn btn-primary" :aria-busy="busy" :disabled="busy" @click="respond(true)">Approve payment</button>
+            <button class="btn btn-ghost" :disabled="busy" @click="respond(false)">{{ $t('Decline') }}</button>
+            <button class="btn btn-primary" :aria-busy="busy" :disabled="busy" @click="respond(true)">{{ $t('Approve payment') }}</button>
           </div>
         </div>
       </template>
       <template v-else-if="payment.status === 'completed'">
         <div class="result ok"><AppIcon name="check" :size="30" /></div>
-        <h2>Deposit successful</h2>
+        <h2>{{ $t('Deposit successful') }}</h2>
         <p class="muted">{{ formatKESExact(payment.amount) }} has been added to your balance.<br />Receipt {{ payment.receipt }}</p>
         <div class="sim-btns">
-          <button class="btn btn-ghost" @click="reset">Deposit again</button>
-          <RouterLink to="/" class="btn btn-primary">Start betting</RouterLink>
+          <button class="btn btn-ghost" @click="reset">{{ $t('Deposit again') }}</button>
+          <RouterLink to="/" class="btn btn-primary">{{ $t('Start betting') }}</RouterLink>
         </div>
       </template>
       <template v-else>
         <div class="result bad"><AppIcon name="close" :size="30" /></div>
-        <h2>Deposit failed</h2>
-        <p class="muted">{{ payment.failureReason ?? 'The payment was not completed.' }}</p>
-        <button class="btn btn-primary" @click="reset">Try again</button>
+        <h2>{{ $t('Deposit failed') }}</h2>
+        <p class="muted">{{ payment.failureReason ?? $t('The payment was not completed.') }}</p>
+        <button class="btn btn-primary" @click="reset">{{ $t('Try again') }}</button>
       </template>
     </section>
   </div>

@@ -11,6 +11,11 @@ interface Settings {
   minStakeKes: number; maxStakeKes: number; maxPayoutKes: number; exciseRate: number; whtRate: number;
   announcement: string; announcementLevel: 'info' | 'warning';
   oddsMargin: number; derivedExtraMargin: number; feedDailyBudget: number; feedInPlay: boolean;
+  welcomeBonusEnabled: boolean; welcomeBonusPct: number; welcomeBonusMaxKes: number; welcomeMinDepositKes: number;
+  firstBetRefundEnabled: boolean; firstBetRefundMaxKes: number;
+  referralEnabled: boolean; referralRewardKes: number; referralMinDepositKes: number;
+  freeBetMinOdds: number; freeBetDays: number;
+  builderEnabled: boolean; builderMargin: number; partialCashoutEnabled: boolean;
 }
 
 const ui = useUi();
@@ -84,6 +89,53 @@ function reset() {
       <label class="tg">
         <span><strong>In-play betting on real matches</strong><span class="muted small">Keeps markets open during play and refreshes odds every 10 minutes per league (much higher credit use). Off: markets close at kick-off.</span></span>
         <span class="switch"><input v-model="form.feedInPlay" type="checkbox" aria-label="In-play betting on real matches" /><span /></span>
+      </label>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="gift" :size="18" /> Bonuses (paid as free bets)</h2>
+      <label class="tg">
+        <span><strong>Welcome bonus</strong><span class="muted small">Free bet on the first deposit.</span></span>
+        <span class="switch"><input v-model="form.welcomeBonusEnabled" type="checkbox" aria-label="Welcome bonus" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-wpct">Share of first deposit (1 = 100%)</label><input id="s-wpct" v-model.number="form.welcomeBonusPct" class="input" type="number" step="0.05" min="0" max="2" /></div>
+        <div class="field"><label for="s-wmax">Maximum free bet (KES)</label><input id="s-wmax" v-model.number="form.welcomeBonusMaxKes" class="input" type="number" min="0" /></div>
+        <div class="field"><label for="s-wmin">Minimum first deposit (KES)</label><input id="s-wmin" v-model.number="form.welcomeMinDepositKes" class="input" type="number" min="1" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>First bet refund</strong><span class="muted small">If a player's first sports bet loses, refund the stake as a free bet.</span></span>
+        <span class="switch"><input v-model="form.firstBetRefundEnabled" type="checkbox" aria-label="First bet refund" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-rmax">Maximum refund (KES)</label><input id="s-rmax" v-model.number="form.firstBetRefundMaxKes" class="input" type="number" min="0" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>Refer a friend</strong><span class="muted small">Free bet for the referrer when the friend's first deposit qualifies.</span></span>
+        <span class="switch"><input v-model="form.referralEnabled" type="checkbox" aria-label="Refer a friend" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-refr">Reward (KES)</label><input id="s-refr" v-model.number="form.referralRewardKes" class="input" type="number" min="0" /></div>
+        <div class="field"><label for="s-refm">Friend's minimum deposit (KES)</label><input id="s-refm" v-model.number="form.referralMinDepositKes" class="input" type="number" min="1" /></div>
+      </div>
+      <div class="grid">
+        <div class="field"><label for="s-fbo">Free bet minimum odds</label><input id="s-fbo" v-model.number="form.freeBetMinOdds" class="input" type="number" step="0.05" min="1" /></div>
+        <div class="field"><label for="s-fbd">Free bet valid for (days)</label><input id="s-fbd" v-model.number="form.freeBetDays" class="input" type="number" min="1" max="365" /></div>
+      </div>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="layers" :size="18" /> Bet features</h2>
+      <label class="tg">
+        <span><strong>Bet builder</strong><span class="muted small">Same-match combinations priced from the score model (football and ice hockey, before kick-off).</span></span>
+        <span class="switch"><input v-model="form.builderEnabled" type="checkbox" aria-label="Bet builder" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-bbm">Bet builder margin (0–0.5)</label><input id="s-bbm" v-model.number="form.builderMargin" class="input" type="number" step="0.01" min="0" max="0.5" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>Partial cash out</strong><span class="muted small">Let players cash out part of a bet and leave the rest riding.</span></span>
+        <span class="switch"><input v-model="form.partialCashoutEnabled" type="checkbox" aria-label="Partial cash out" /><span /></span>
       </label>
     </section>
 

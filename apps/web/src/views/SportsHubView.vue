@@ -10,17 +10,17 @@ const ui = useUi();
   <div class="page">
     <div class="page-title">
       <div>
-        <span class="eyebrow">Browse</span>
-        <h1>Sports</h1>
+        <span class="eyebrow">{{ $t('Browse') }}</span>
+        <h1>{{ $t('Sports') }}</h1>
       </div>
-      <RouterLink to="/results" class="section-link">Results →</RouterLink>
+      <RouterLink to="/results" class="section-link">{{ $t('Results →') }}</RouterLink>
     </div>
     <SportTiles large />
 
     <section v-for="s in ui.sports" :key="s.slug" class="card league-block">
       <header class="lb-head">
         <span class="lb-ico"><AppIcon :name="s.slug" :size="18" /></span>
-        <h2>{{ s.name }}</h2>
+        <h2>{{ $t(s.name) }}</h2>
         <RouterLink :to="`/s/${s.slug}`" class="section-link">All {{ s.name.toLowerCase() }} →</RouterLink>
       </header>
       <div class="cats">

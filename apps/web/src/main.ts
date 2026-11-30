@@ -12,6 +12,19 @@ import './styles/main.css';
 import App from './App.vue';
 import { router } from './router';
 import { registerServiceWorker } from './composables/usePwaInstall';
+import { t } from './i18n';
 
-createApp(App).use(createPinia()).use(router).mount('#app');
+const app = createApp(App).use(createPinia()).use(router);
+app.config.globalProperties.$t = t;
+app.mount('#app');
+
+// Installed app: keep the opening screen up briefly so it doesn't flash, then fade it out.
+const splash = document.getElementById('splash');
+if (splash) {
+  const wait = Math.max(0, 900 - performance.now());
+  setTimeout(() => {
+    splash.classList.add('gone');
+    setTimeout(() => splash.remove(), 400);
+  }, wait);
+}
 registerServiceWorker();

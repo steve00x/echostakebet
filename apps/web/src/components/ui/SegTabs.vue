@@ -32,7 +32,7 @@ async function onKey(e: KeyboardEvent, values: T[]) {
     >
       <span v-if="o.live" class="pulse" />
       <AppIcon v-else-if="o.icon" :name="o.icon" :size="15" />
-      {{ o.label }}
+      {{ $t(o.label) }}
       <span v-if="o.count != null" class="cnt num">{{ o.count }}</span>
     </button>
   </div>

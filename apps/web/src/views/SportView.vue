@@ -37,7 +37,7 @@ const allComps = computed(() => node.value?.categories.flatMap((c) => c.competit
       <span class="ico"><AppIcon :name="sport" :size="28" /></span>
       <div>
         <span class="eyebrow">
-          <RouterLink to="/sports">Sports</RouterLink>
+          <RouterLink to="/sports">{{ $t('Sports') }}</RouterLink>
           <template v-if="competition"> / <RouterLink :to="`/s/${sport}`">{{ node?.name ?? sport }}</RouterLink></template>
         </span>
         <h1>{{ competition ? comp?.name ?? competition : node?.name ?? sport }}</h1>
@@ -48,17 +48,17 @@ const allComps = computed(() => node.value?.categories.flatMap((c) => c.competit
       </div>
     </header>
 
-    <div v-if="!known" class="card empty">Unknown sport. <RouterLink to="/sports" class="section-link">Browse sports</RouterLink></div>
+    <div v-if="!known" class="card empty">{{ $t('Unknown sport.') }} <RouterLink to="/sports" class="section-link">{{ $t('Browse sports') }}</RouterLink></div>
     <template v-else>
-      <nav v-if="allComps.length > 1" class="leagues" aria-label="Competitions">
-        <RouterLink :to="`/s/${sport}`" class="chip" :class="{ active: !competition }">All leagues</RouterLink>
+      <nav v-if="allComps.length > 1" class="leagues" :aria-label="$t('Competitions')">
+        <RouterLink :to="`/s/${sport}`" class="chip" :class="{ active: !competition }">{{ $t('All leagues') }}</RouterLink>
         <RouterLink v-for="c in allComps" :key="c.slug" :to="`/s/${sport}/${c.slug}`" class="chip" :class="{ active: c.slug === competition }">
           {{ c.name }}
         </RouterLink>
       </nav>
-      <div class="seg" role="tablist" aria-label="Match filter">
+      <div class="seg" role="tablist" :aria-label="$t('Match filter')">
         <button v-for="t in tabs" :key="t.key" role="tab" class="seg-btn" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">
-          <span v-if="t.key === 'live'" class="pulse" />{{ t.label }}
+          <span v-if="t.key === 'live'" class="pulse" />{{ $t(t.label) }}
         </button>
       </div>
       <MatchList :sport="sport" :competition="competition" :tab="tab" :grouped="!competition" />

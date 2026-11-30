@@ -3,6 +3,8 @@ import { all, one, placeholders, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { grade } from '../lib/model.ts';
 import { getSettings, maxPayoutCents, taxOf } from './settings.ts';
+import { awardFreeBet, freeBetPayout, onBetLost, usableFreeBet } from './bonuses.ts';
+import { priceBuilder } from './builder.ts';
 import { notify } from './notifications.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
@@ -13,9 +15,14 @@ import {
 
 export interface PlaceBetInput {
   selections: { outcomeId: number; odds: number }[];
-  stake: number; // KES
+  stake: number; // KES (ignored for a free bet: the free bet's amount is the stake)
   acceptOddsChanges: boolean;
   idempotencyKey: string;
+  /** Use one of the player's free bets as the stake. */
+  freeBetId?: number | null;
+  /** Same-match bet builder; `builderOdds` is the price the player saw. */
+  builder?: boolean;
+  builderOdds?: number | null;
 }
 
 const SELECTION_SELECT = `
@@ -36,7 +43,8 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
   if (!settings.bettingEnabled) throw forbidden('BETTING_PAUSED', 'Betting is temporarily paused. Please try again shortly.');
   if (!input.selections.length) throw badRequest('NO_SELECTIONS', 'Add at least one selection');
   if (input.selections.length > MAX_SELECTIONS) throw badRequest('TOO_MANY_SELECTIONS', `Maximum ${MAX_SELECTIONS} selections`);
-  if (input.stake < settings.minStakeKes || input.stake > settings.maxStakeKes) {
+  const freeBet = input.freeBetId ? usableFreeBet(db, userId, input.freeBetId, now) : null;
+  if (!freeBet && (input.stake < settings.minStakeKes || input.stake > settings.maxStakeKes)) {
     throw badRequest('INVALID_STAKE', `Stake must be between KES ${settings.minStakeKes} and KES ${settings.maxStakeKes.toLocaleString()}`);
   }
 
@@ -47,8 +55,8 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
   const byId = new Map(rows.map((r) => [r.outcome_id as number, r]));
 
   const matchIds = rows.map((r) => r.match_id);
-  if (new Set(matchIds).size !== matchIds.length) {
-    throw badRequest('SAME_MATCH', 'Only one selection per match is allowed');
+  if (!input.builder && new Set(matchIds).size !== matchIds.length) {
+    throw badRequest('SAME_MATCH', 'Only one selection per match is allowed. Use Bet Builder to combine selections from one match.');
   }
 
   const unavailable = rows.filter(
@@ -67,22 +75,40 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
     throw conflict('ODDS_CHANGED', 'Odds have changed. Review and accept the new odds.', { changes: changed });
   }
 
-  const totalOdds = combineOdds(rows.map((r) => r.odds));
-  const stake = toCents(input.stake);
-  const breakdown = computePayout(stake, totalOdds, taxOf(settings), maxPayoutCents(settings));
+  let totalOdds = combineOdds(rows.map((r) => r.odds));
+  if (input.builder) {
+    const priced = priceBuilder(db, ids, now);
+    if (input.builderOdds != null && Math.abs(priced.odds - input.builderOdds) > 0.001 && !input.acceptOddsChanges) {
+      throw conflict('ODDS_CHANGED', 'The bet builder price has changed. Review and accept the new price.', { builderOdds: priced.odds });
+    }
+    totalOdds = priced.odds;
+  }
+  if (freeBet && totalOdds < freeBet.min_odds - 1e-9) {
+    throw badRequest('FREE_BET_MIN_ODDS', `This free bet needs total odds of at least ${Number(freeBet.min_odds).toFixed(2)}`);
+  }
+
+  const stake = freeBet ? (freeBet.amount as number) : toCents(input.stake);
+  // A free bet pays winnings only and carries no excise (the player paid no stake).
+  const breakdown = freeBet
+    ? { excise: 0, payout: freeBetPayout(stake, totalOdds, settings.whtRate, maxPayoutCents(settings)).payout }
+    : computePayout(stake, totalOdds, taxOf(settings), maxPayoutCents(settings));
 
   const betId = tx(db, () => {
-    if (balance(db, userId) < stake) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance. Please deposit.');
+    if (freeBet) {
+      const used = run(db, "UPDATE free_bets SET status = 'used' WHERE id = ? AND status = 'active'", freeBet.id);
+      if (used.changes !== 1) throw conflict('FREE_BET_USED', 'This free bet has already been used');
+    } else if (balance(db, userId) < stake) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance. Please deposit.');
     const { id } = run(
       db,
-      `INSERT INTO bets (user_id, kind, stake, excise, total_odds, potential_win, idempotency_key, created_at)
-       VALUES (?, 'sports', ?, ?, ?, ?, ?, ?)`,
-      userId, stake, breakdown.excise, totalOdds, breakdown.payout, input.idempotencyKey, now,
+      `INSERT INTO bets (user_id, kind, stake, excise, total_odds, potential_win, idempotency_key, created_at, free_bet_id, builder)
+       VALUES (?, 'sports', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      userId, stake, breakdown.excise, totalOdds, breakdown.payout, input.idempotencyKey, now, freeBet?.id ?? null, input.builder ? 1 : 0,
     );
     for (const r of rows) {
       run(db, 'INSERT INTO bet_selections (bet_id, match_id, outcome_id, odds) VALUES (?, ?, ?, ?)', id, r.match_id, r.outcome_id, r.odds);
     }
-    post(db, userId, -stake, 'bet_stake', `bet:${id}`, `Bet #${id} stake`, now);
+    if (freeBet) run(db, 'UPDATE free_bets SET used_bet_id = ? WHERE id = ?', id, freeBet.id);
+    else post(db, userId, -stake, 'bet_stake', `bet:${id}`, `Bet #${id} stake`, now);
     return id;
   });
   return { bet: getBet(db, userId, betId, now), duplicate: false };
@@ -101,6 +127,9 @@ function betSummary(b: Row) {
     wht: b.wht,
     createdAt: b.created_at,
     settledAt: b.settled_at,
+    freeBet: !!b.free_bet_id,
+    builder: !!b.builder,
+    cashedOutPart: b.cashed_out_part ?? 0,
   };
 }
 
@@ -140,6 +169,9 @@ export function getBet(db: DB, userId: number, betId: number, now = Date.now()) 
     pick: s.label,
     odds: s.placed_odds,
     status: s.sel_status,
+    outcomeId: s.outcome_id,
+    currentOdds: s.odds,
+    available: s.outcome_status === 'active' && s.match_status !== 'finished' && !(s.suspended_until > now),
   }));
   let jackpot = null;
   if (b.kind === 'jackpot') {
@@ -210,28 +242,37 @@ function evaluateBet(db: DB, betId: number, now: number): void {
   const link = `/mybets/${betId}`;
   if (sels.some((s) => s.status === 'lost')) {
     run(db, "UPDATE bets SET status = 'lost', settled_at = ? WHERE id = ?", now, betId);
-    notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} lost`, body: 'Better luck next time.', link }, now);
+    notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} lost`, body: 'Better luck next time.', link, event: 'bet_lost' }, now);
+    onBetLost(db, bet, now);
     return;
   }
   if (sels.some((s) => s.status === 'open')) return;
-  if (sels.every((s) => s.status === 'void')) {
-    run(db, "UPDATE bets SET status = 'void', payout = stake, settled_at = ? WHERE id = ?", now, betId);
-    post(db, bet.user_id, bet.stake, 'bet_refund', `bet:${betId}`, `Bet #${betId} voided - stake refunded`, now);
-    notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} voided`, body: `${formatKES(bet.stake)} has been refunded.`, link }, now);
+  // A bet builder is priced as one event, so any void leg voids the whole bet.
+  const allVoid = sels.every((s) => s.status === 'void') || (!!bet.builder && sels.some((s) => s.status === 'void'));
+  if (allVoid) {
+    if (bet.free_bet_id) {
+      run(db, "UPDATE bets SET status = 'void', payout = 0, settled_at = ? WHERE id = ?", now, betId);
+      awardFreeBet(db, bet.user_id, bet.stake, `Bet #${betId} was void, so your free bet is back`, `void:${betId}`, now);
+    } else {
+      run(db, "UPDATE bets SET status = 'void', payout = stake, settled_at = ? WHERE id = ?", now, betId);
+      post(db, bet.user_id, bet.stake, 'bet_refund', `bet:${betId}`, `Bet #${betId} voided - stake refunded`, now);
+      notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} voided`, body: `${formatKES(bet.stake)} has been refunded.`, link, event: 'bet_void' }, now);
+    }
     return;
   }
-  const odds = combineOdds(sels.filter((s) => s.status === 'won').map((s) => s.odds));
+  const odds = bet.builder ? bet.total_odds : combineOdds(sels.filter((s) => s.status === 'won').map((s) => s.odds));
   const s = getSettings(db);
-  const p = computePayout(bet.stake, odds, taxOf(s), maxPayoutCents(s));
+  const p = bet.free_bet_id ? freeBetPayout(bet.stake, odds, s.whtRate, maxPayoutCents(s)) : computePayout(bet.stake, odds, taxOf(s), maxPayoutCents(s));
   run(db, "UPDATE bets SET status = 'won', payout = ?, wht = ?, settled_at = ? WHERE id = ?", p.payout, p.wht, now, betId);
-  post(db, bet.user_id, p.payout, 'bet_payout', `bet:${betId}`, `Bet #${betId} won`, now);
-  notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} won!`, body: `${formatKES(p.payout)} has been added to your balance.`, link }, now);
+  if (p.payout > 0) post(db, bet.user_id, p.payout, 'bet_payout', `bet:${betId}`, `Bet #${betId} won${bet.free_bet_id ? ' (free bet)' : ''}`, now);
+  notify(db, bet.user_id, { kind: 'bet', title: `Bet #${betId} won!`, body: `${formatKES(p.payout)} has been added to your balance.`, link, event: 'bet_won' }, now);
 }
 
 const CASHOUT_MARGIN = 0.95;
 
+
 export function cashoutQuote(db: DB, bet: Row, now = Date.now()) {
-  if (bet.kind !== 'sports' || bet.status !== 'open') return null;
+  if (bet.kind !== 'sports' || bet.status !== 'open' || bet.free_bet_id || bet.builder) return null;
   const sels = all(
     db,
     `SELECT bs.odds AS placed, bs.status, o.odds AS current, o.status AS ostatus, m.suspended_until
@@ -257,7 +298,12 @@ export function cashoutQuote(db: DB, bet: Row, now = Date.now()) {
   return payout >= 100 ? { gross, wht, payout } : null;
 }
 
-export function acceptCashout(db: DB, userId: number, betId: number, expectedPayout: number, now = Date.now()) {
+/**
+ * Cash out all of a bet (fraction 1) or part of it. A partial cash-out pays
+ * that share of the current offer and leaves the rest of the stake riding:
+ * stake, excise and potential win shrink by the same share.
+ */
+export function acceptCashout(db: DB, userId: number, betId: number, expectedPayout: number, now = Date.now(), fraction = 1) {
   tx(db, () => {
     const bet = one(db, 'SELECT * FROM bets WHERE id = ? AND user_id = ?', betId, userId);
     if (!bet) throw notFound('Bet not found');
@@ -266,8 +312,26 @@ export function acceptCashout(db: DB, userId: number, betId: number, expectedPay
     if (q.payout < Math.floor(expectedPayout * 0.99)) {
       throw conflict('CASHOUT_CHANGED', 'The cashout amount has changed', { cashout: q });
     }
-    run(db, "UPDATE bets SET status = 'cashed_out', payout = ?, wht = ?, settled_at = ? WHERE id = ?", q.payout, q.wht, now, betId);
-    post(db, userId, q.payout, 'cashout', `bet:${betId}`, `Bet #${betId} cashed out`, now);
+    const s = getSettings(db);
+    if (fraction >= 0.999) {
+      run(db, "UPDATE bets SET status = 'cashed_out', payout = ?, wht = ?, settled_at = ? WHERE id = ?", q.payout, q.wht, now, betId);
+      post(db, userId, q.payout, 'cashout', `bet:${betId}`, `Bet #${betId} cashed out`, now);
+      return;
+    }
+    if (!s.partialCashoutEnabled) throw conflict('PARTIAL_OFF', 'Partial cash out is not available right now');
+    if (fraction < 0.1) throw badRequest('INVALID_FRACTION', 'Cash out at least 10%');
+    const keep = 1 - fraction;
+    const stake = Math.round(bet.stake * keep);
+    if (stake < s.minStakeKes * 100) throw badRequest('REMAINING_TOO_SMALL', `The stake left riding must be at least KES ${s.minStakeKes}. Cash out in full instead.`);
+    const part = Math.floor(q.payout * fraction);
+    const excise = Math.round(bet.excise * keep);
+    const potential = computePayout(stake, bet.total_odds, taxOf(s), maxPayoutCents(s)).payout;
+    run(
+      db,
+      'UPDATE bets SET stake = ?, excise = ?, potential_win = ?, cashed_out_part = cashed_out_part + ? WHERE id = ?',
+      stake, excise, potential, part, betId,
+    );
+    post(db, userId, part, 'cashout', `bet:${betId}`, `Bet #${betId} partly cashed out (${Math.round(fraction * 100)}%)`, now);
   });
   return getBet(db, userId, betId, now);
 }

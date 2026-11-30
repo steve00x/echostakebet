@@ -18,10 +18,10 @@ onMounted(load);
 
 <template>
   <div class="page narrow">
-    <div class="page-title"><h1>Transactions</h1></div>
+    <div class="page-title"><h1>{{ $t('Transactions') }}</h1></div>
     <section class="card">
       <div v-if="!items" style="padding: 12px"><div v-for="i in 5" :key="i" class="skeleton" style="height: 44px; margin-bottom: 8px" /></div>
-      <div v-else-if="!items.length" class="empty">No transactions yet.</div>
+      <div v-else-if="!items.length" class="empty">{{ $t('No transactions yet.') }}</div>
       <template v-else>
         <div v-for="t in items" :key="t.id" class="tx">
           <div>
@@ -31,7 +31,7 @@ onMounted(load);
           <div class="amt num" :class="t.amount >= 0 ? 'up' : 'down'">{{ t.amount >= 0 ? '+' : '−' }}{{ formatKESExact(Math.abs(t.amount)).replace('KES ', '') }}</div>
         </div>
         <div v-if="items.length < total" class="empty" style="padding: 12px">
-          <button class="btn btn-ghost btn-sm" @click="page++; load()">Load more</button>
+          <button class="btn btn-ghost btn-sm" @click="page++; load()">{{ $t('Load more') }}</button>
         </div>
       </template>
     </section>

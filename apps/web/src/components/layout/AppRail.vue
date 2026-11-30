@@ -24,7 +24,7 @@ const items = [
 </script>
 
 <template>
-  <nav class="rail" aria-label="Main">
+  <nav class="rail" :aria-label="$t('Main')">
     <BrandLogo compact :size="40" class="mark" />
     <div class="items">
       <RouterLink v-for="i in items" :key="i.to" :to="i.to" class="item" :class="{ on: i.match(route.path) }">
@@ -32,19 +32,19 @@ const items = [
           <AppIcon :name="i.icon" :size="21" />
           <span v-if="i.to === '/live' && liveCount" class="dot num">{{ liveCount }}</span>
         </span>
-        <span class="lbl">{{ i.label }}</span>
+        <span class="lbl">{{ $t(i.label) }}</span>
       </RouterLink>
     </div>
     <div class="items bottom">
       <RouterLink v-if="auth.user?.role === 'admin'" to="/admin" class="item" :class="{ on: route.path.startsWith('/admin') }">
-        <span class="ico"><AppIcon name="shield" :size="21" /></span><span class="lbl">Admin</span>
+        <span class="ico"><AppIcon name="shield" :size="21" /></span><span class="lbl">{{ $t('Admin') }}</span>
       </RouterLink>
       <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: route.path.startsWith('/account') || route.path.startsWith('/mybets') }">
-        <span class="ico"><AppIcon name="user" :size="21" /></span><span class="lbl">{{ auth.loggedIn ? 'Me' : 'Log in' }}</span>
+        <span class="ico"><AppIcon name="user" :size="21" /></span><span class="lbl">{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
       </RouterLink>
       <button class="item" :aria-label="ui.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'" @click="ui.toggleTheme()">
         <span class="ico"><AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="21" /></span>
-        <span class="lbl">{{ ui.theme === 'dark' ? 'Light' : 'Dark' }}</span>
+        <span class="lbl">{{ ui.theme === 'dark' ? $t('Light') : $t('Dark') }}</span>
       </button>
     </div>
   </nav>

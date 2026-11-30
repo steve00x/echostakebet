@@ -134,6 +134,7 @@ function toDTO(r: Row, now: number, main: MarketDTO | null): MatchDTO {
     suspended: r.suspended_until > now,
     voided: !!r.voided,
     real: r.source === 'oddsapi',
+    hasStream: !!r.stream_url,
     marketCount: r.market_count,
     mainMarket: main,
   };

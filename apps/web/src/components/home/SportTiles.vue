@@ -14,10 +14,10 @@ const HUES: Record<string, number> = { soccer: 14, basketball: 32, tennis: 78, '
     </template>
     <RouterLink v-for="s in ui.sports" :key="s.slug" :to="`/s/${s.slug}`" class="tile" :style="{ '--h': HUES[s.slug] ?? 260 }">
       <span class="ico"><AppIcon :name="s.slug" :size="large ? 26 : 22" /></span>
-      <span class="name">{{ s.name }}</span>
+      <span class="name">{{ $t(s.name) }}</span>
       <span class="meta">
-        <span v-if="s.liveCount" class="live"><span class="pulse" /> {{ s.liveCount }} live</span>
-        <span class="muted">{{ s.upcomingCount }} upcoming</span>
+        <span v-if="s.liveCount" class="live"><span class="pulse" /> {{ $t('{n} live', { n: s.liveCount }) }}</span>
+        <span class="muted">{{ $t('{n} upcoming', { n: s.upcomingCount }) }}</span>
       </span>
       <span v-if="large" class="leagues">{{ s.topCompetitions.map((c) => c.name).join(' · ') }}</span>
     </RouterLink>

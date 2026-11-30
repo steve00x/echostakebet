@@ -16,14 +16,14 @@ onMounted(async () => {
 <template>
   <section v-if="promos.length">
     <div class="section-head">
-      <h2>Offers &amp; features</h2>
-      <RouterLink to="/promotions" class="section-link">All offers →</RouterLink>
+      <h2>{{ $t('Offers & features') }}</h2>
+      <RouterLink to="/promotions" class="section-link">{{ $t('All offers →') }}</RouterLink>
     </div>
     <div class="strip">
       <RouterLink v-for="p in promos" :key="p.slug" :to="`/promotions/${p.slug}`" class="promo" :style="{ '--h': p.hue }">
         <span class="swatch" aria-hidden="true"><i /><i /><i /></span>
         <span>
-          <strong>{{ p.title }}</strong>
+          <strong>{{ $t(p.title) }}</strong>
           <span class="muted small">{{ p.summary }}</span>
         </span>
       </RouterLink>

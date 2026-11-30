@@ -155,17 +155,17 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
 <template>
   <div class="page crash">
     <div class="page-title">
-      <h1><AppIcon name="rocket" /> Crash</h1>
-      <span class="small muted">Original EchoStake game · provably fair</span>
+      <h1><AppIcon name="rocket" /> {{ $t('Crash') }}</h1>
+      <span class="small muted">{{ $t('Original EchoStake game · provably fair') }}</span>
       <button class="btn btn-ghost btn-sm snd" :aria-pressed="soundOn" :aria-label="soundOn ? 'Turn sound off' : 'Turn sound on'" :title="soundOn ? 'Sound on' : 'Sound off'" @click="sfx.toggle()">
         <AppIcon :name="soundOn ? 'volume' : 'mute'" :size="16" />
       </button>
-      <button class="btn btn-ghost btn-sm fair-btn" @click="openFair(history[0]?.roundId ?? null)"><AppIcon name="shield" :size="15" /> Fairness</button>
+      <button class="btn btn-ghost btn-sm fair-btn" @click="openFair(history[0]?.roundId ?? null)"><AppIcon name="shield" :size="15" /> {{ $t('Fairness') }}</button>
     </div>
 
     <div class="layout">
       <div class="main">
-        <div class="history" aria-label="Recent crash points">
+        <div class="history" :aria-label="$t('Recent crash points')">
           <button
             v-for="h in history"
             :key="h.roundId"
@@ -193,7 +193,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
             @change="bets[1] = $event"
             @remove="twoBets = false"
           />
-          <button v-else class="add card" type="button" @click="twoBets = true"><AppIcon name="plus" :size="16" /> Add a second bet</button>
+          <button v-else class="add card" type="button" @click="twoBets = true"><AppIcon name="plus" :size="16" /> {{ $t('Add a second bet') }}</button>
         </div>
       </div>
 
@@ -212,11 +212,11 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
 
         <template v-if="tab === 'all'">
           <div class="sum small">
-            <span><span class="muted">Staked</span> <strong class="num">{{ formatKES(roundStats.staked) }}</strong></span>
-            <span><span class="muted">Won</span> <strong class="num up">{{ formatKES(roundStats.won) }}</strong></span>
+            <span><span class="muted">{{ $t('Staked') }}</span> <strong class="num">{{ formatKES(roundStats.staked) }}</strong></span>
+            <span><span class="muted">{{ $t('Won') }}</span> <strong class="num up">{{ formatKES(roundStats.won) }}</strong></span>
           </div>
-          <div class="th small muted"><span>Player</span><span>Stake</span><span>x</span><span>Win</span></div>
-          <div v-if="!players.length" class="empty small">No bets yet this round.</div>
+          <div class="th small muted"><span>{{ $t('Player') }}</span><span>{{ $t('Stake') }}</span><span>x</span><span>{{ $t('Win') }}</span></div>
+          <div v-if="!players.length" class="empty small">{{ $t('No bets yet this round.') }}</div>
           <div v-for="(p, i) in players" :key="i" class="tr" :class="{ won: p.status === 'cashed_out', lost: p.status === 'lost' }">
             <span>{{ p.player }}</span>
             <span class="num">{{ formatKES(p.stake) }}</span>
@@ -226,26 +226,26 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
         </template>
 
         <template v-else-if="tab === 'mine'">
-          <div v-if="!auth.loggedIn" class="empty small">Log in to see your bets.</div>
-          <div v-else-if="!mine.length" class="empty small">No finished bets yet.</div>
+          <div v-if="!auth.loggedIn" class="empty small">{{ $t('Log in to see your bets.') }}</div>
+          <div v-else-if="!mine.length" class="empty small">{{ $t('No finished bets yet.') }}</div>
           <template v-else>
-            <div class="th small muted"><span>Round</span><span>Stake</span><span>x</span><span>Win</span></div>
+            <div class="th small muted"><span>{{ $t('Round') }}</span><span>{{ $t('Stake') }}</span><span>x</span><span>{{ $t('Win') }}</span></div>
             <button v-for="b in mine" :key="`${b.roundId}-${b.slot}`" class="tr link" :class="{ won: b.status === 'cashed_out', lost: b.status === 'lost' }" @click="openFair(b.roundId)">
               <span><span class="muted">{{ timeOf(b.at) }}</span> #{{ b.roundId }}<span v-if="b.slot" class="muted"> · 2</span></span>
               <span class="num">{{ formatKES(b.stake) }}</span>
               <span class="num">{{ b.status === 'cashed_out' ? `${b.cashoutAt?.toFixed(2)}x` : `${b.crashPoint?.toFixed(2) ?? '—'}x` }}</span>
-              <span class="num">{{ b.status === 'cashed_out' ? formatKES(b.payout) : 'Lost' }}</span>
+              <span class="num">{{ b.status === 'cashed_out' ? formatKES(b.payout) : $t('Lost') }}</span>
             </button>
           </template>
         </template>
 
         <template v-else>
           <div class="sub-tabs">
-            <button :class="{ on: topBy === 'wins' }" @click="topBy = 'wins'">Biggest wins</button>
-            <button :class="{ on: topBy === 'multiplier' }" @click="topBy = 'multiplier'">Highest cash-outs</button>
-            <span class="small muted">Last 24 h</span>
+            <button :class="{ on: topBy === 'wins' }" @click="topBy = 'wins'">{{ $t('Biggest wins') }}</button>
+            <button :class="{ on: topBy === 'multiplier' }" @click="topBy = 'multiplier'">{{ $t('Highest cash-outs') }}</button>
+            <span class="small muted">{{ $t('Last 24 h') }}</span>
           </div>
-          <div v-if="!top.length" class="empty small">No cash-outs in the last 24 hours.</div>
+          <div v-if="!top.length" class="empty small">{{ $t('No cash-outs in the last 24 hours.') }}</div>
           <button v-for="(b, i) in top" :key="`${b.roundId}-${i}`" class="top-row link" @click="openFair(b.roundId)">
             <span class="rank num">{{ i + 1 }}</span>
             <span class="who">
@@ -262,12 +262,12 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
     </div>
 
     <section class="card card-pad how">
-      <h2 class="small">How it works</h2>
+      <h2 class="small">{{ $t('How it works') }}</h2>
       <ol class="small muted">
-        <li>Place one or two bets before take-off. You can cancel a bet until the round starts.</li>
+        <li>{{ $t('Place one or two bets before take-off. You can cancel a bet until the round starts.') }}</li>
         <li>The multiplier climbs from 1.00x. Cash out any time to win stake × multiplier (taxes apply), or set an auto cash-out.</li>
-        <li>If the round crashes before you cash out, that bet is lost. Auto mode repeats your bet for the number of rounds you choose and stops on any error.</li>
-        <li>Every crash point is fixed before betting opens and can be checked with <button class="linkish" @click="openFair(history[0]?.roundId ?? null)">the fairness check</button>.</li>
+        <li>{{ $t('If the round crashes before you cash out, that bet is lost. Auto mode repeats your bet for the number of rounds you choose and stops on any error.') }}</li>
+        <li>{{ $t('Every crash point is fixed before betting opens and can be checked with') }} <button class="linkish" @click="openFair(history[0]?.roundId ?? null)">{{ $t('the fairness check') }}</button>.</li>
       </ol>
     </section>
 

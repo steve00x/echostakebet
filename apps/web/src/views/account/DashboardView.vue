@@ -47,6 +47,9 @@ const statusLabel = (s: string) => ({ open: 'Open', won: 'Won', lost: 'Lost', vo
 
 const links = [
   { to: '/mybets', label: 'My bets', icon: 'list', sub: 'Open & settled' },
+  { to: '/account/bonuses', label: 'Bonuses', icon: 'gift', sub: 'Free bets & offers' },
+  { to: '/account/referrals', label: 'Refer a friend', icon: 'users', sub: 'Earn free bets' },
+  { to: '/account/alerts', label: 'Alerts', icon: 'bell', sub: 'Push & SMS' },
   { to: '/account/transactions', label: 'Transactions', icon: 'wallet', sub: 'Wallet history' },
   { to: '/account/responsible-gaming', label: 'Play safe', icon: 'shield', sub: 'Limits & breaks' },
   { to: '/account/security', label: 'Security', icon: 'lock', sub: 'Password & account' },
@@ -63,12 +66,12 @@ async function logout() {
   <div v-if="auth.user" class="page dash">
     <header class="head">
       <div>
-        <span class="eyebrow">Dashboard</span>
+        <span class="eyebrow">{{ $t('Dashboard') }}</span>
         <h1>Hi, {{ auth.user.phone.slice(0, 4) }}•••{{ auth.user.phone.slice(-3) }}</h1>
       </div>
       <div class="head-actions">
-        <RouterLink v-if="auth.user.role === 'admin'" to="/admin" class="btn btn-violet btn-sm"><AppIcon name="shield" :size="16" /> Admin</RouterLink>
-        <button class="btn btn-ghost btn-sm" @click="logout"><AppIcon name="logout" :size="16" /> Log out</button>
+        <RouterLink v-if="auth.user.role === 'admin'" to="/admin" class="btn btn-violet btn-sm"><AppIcon name="shield" :size="16" /> {{ $t('Admin') }}</RouterLink>
+        <button class="btn btn-ghost btn-sm" @click="logout"><AppIcon name="logout" :size="16" /> {{ $t('Log out') }}</button>
       </div>
     </header>
 
@@ -76,13 +79,13 @@ async function logout() {
 
     <section class="wallet-card">
       <div>
-        <span class="wl">Wallet balance</span>
+        <span class="wl">{{ $t('Wallet balance') }}</span>
         <span class="wv num">{{ formatKES(auth.user.balance) }}</span>
         <span class="wl small">M-Pesa · {{ auth.user.phone }}</span>
       </div>
       <div class="wallet-btns">
-        <RouterLink to="/account/deposit" class="btn wbtn-primary"><AppIcon name="plus" :size="18" /> Deposit</RouterLink>
-        <RouterLink to="/account/withdraw" class="btn wbtn">Withdraw</RouterLink>
+        <RouterLink to="/account/deposit" class="btn wbtn-primary"><AppIcon name="plus" :size="18" /> {{ $t('Deposit') }}</RouterLink>
+        <RouterLink to="/account/withdraw" class="btn wbtn">{{ $t('Withdraw') }}</RouterLink>
       </div>
       <svg class="wave" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 50 Q 25 20 50 50 T 100 50 T 150 50 T 200 50" /><path d="M0 62 Q 25 32 50 62 T 100 62 T 150 62 T 200 62" />
@@ -91,31 +94,31 @@ async function logout() {
 
     <section class="foryou">
       <div class="card card-pad following">
-        <div class="section-head"><h2><AppIcon name="star" :size="18" /> Following</h2><RouterLink to="/centre" class="section-link">Find more →</RouterLink></div>
+        <div class="section-head"><h2><AppIcon name="star" :size="18" /> {{ $t('Following') }}</h2><RouterLink to="/centre" class="section-link">{{ $t('Find more →') }}</RouterLink></div>
         <div v-if="fav.count" class="chips">
           <RouterLink v-for="t in fav.data.teams" :key="`t${t.id}`" :to="`/centre/team/${t.slug}`" class="chip"><TeamCrest :name="t.name" :size="18" /> {{ t.name }}</RouterLink>
           <RouterLink v-for="c in fav.data.competitions" :key="`c${c.id}`" :to="`/centre/league/${c.slug}`" class="chip"><AppIcon :name="c.sport" :size="14" /> {{ c.name }}</RouterLink>
         </div>
-        <EmptyState v-else compact icon="star" title="Follow your teams" text="Tap the star on any team or league to get a personal feed and match alerts." />
+        <EmptyState v-else compact icon="star" :title="$t('Follow your teams')" text="Tap the star on any team or league to get a personal feed and match alerts." />
       </div>
       <div class="card feed">
-        <div class="section-head pad"><h2><AppIcon name="calendar" :size="18" /> Your matches</h2></div>
+        <div class="section-head pad"><h2><AppIcon name="calendar" :size="18" /> {{ $t('Your matches') }}</h2></div>
         <SkeletonBlock v-if="!feed" :rows="3" :height="40" :card="false" />
         <template v-else-if="feed.live.length || feed.upcoming.length || feed.results.length">
           <ScoreRow v-for="mm in [...feed.live, ...feed.upcoming].slice(0, 6)" :key="mm.id" :match="mm" />
           <template v-if="feed.results.length">
-            <div class="feed-sub">Latest results</div>
+            <div class="feed-sub">{{ $t('Latest results') }}</div>
             <ScoreRow v-for="mm in feed.results.slice(0, 3)" :key="mm.id" :match="mm" />
           </template>
         </template>
-        <EmptyState v-else compact icon="calendar" title="No matches yet" text="Matches for the teams and leagues you follow appear here." />
+        <EmptyState v-else compact icon="calendar" :title="$t('No matches yet')" text="Matches for the teams and leagues you follow appear here." />
       </div>
       <div class="card alerts">
-        <div class="section-head pad"><h2><AppIcon name="bell" :size="18" /> Latest alerts</h2><RouterLink to="/notifications" class="section-link">All →</RouterLink></div>
+        <div class="section-head pad"><h2><AppIcon name="bell" :size="18" /> {{ $t('Latest alerts') }}</h2><RouterLink to="/notifications" class="section-link">{{ $t('All →') }}</RouterLink></div>
         <RouterLink v-for="nn in notes.items.slice(0, 4)" :key="nn.id" :to="nn.link ?? '/notifications'" class="alert-row" :class="{ unread: !nn.read }">
-          <strong>{{ nn.title }}</strong><span class="muted small">{{ nn.body }}</span>
+          <strong>{{ $t(nn.title) }}</strong><span class="muted small">{{ nn.body }}</span>
         </RouterLink>
-        <EmptyState v-if="notes.loaded && !notes.items.length" compact icon="bell" title="No alerts yet" />
+        <EmptyState v-if="notes.loaded && !notes.items.length" compact icon="bell" :title="$t('No alerts yet')" />
       </div>
     </section>
 
@@ -126,40 +129,40 @@ async function logout() {
         <div v-for="i in 6" :key="i" class="skeleton" style="height: 92px; border-radius: var(--r-lg)" />
       </template>
       <template v-else>
-        <div class="stat"><div class="stat-label">Total staked</div><div class="stat-value">{{ formatKES(stats.totals.staked) }}</div><div class="stat-sub">{{ stats.totals.bets }} bet{{ stats.totals.bets === 1 ? '' : 's' }} · {{ stats.totals.crashRounds }} crash round{{ stats.totals.crashRounds === 1 ? '' : 's' }}</div></div>
-        <div class="stat"><div class="stat-label">Total returned</div><div class="stat-value">{{ formatKES(stats.totals.returned) }}</div><div class="stat-sub">Payouts, cash outs &amp; refunds</div></div>
+        <div class="stat"><div class="stat-label">{{ $t('Total staked') }}</div><div class="stat-value">{{ formatKES(stats.totals.staked) }}</div><div class="stat-sub">{{ stats.totals.bets }} bet{{ stats.totals.bets === 1 ? '' : 's' }} · {{ stats.totals.crashRounds }} crash round{{ stats.totals.crashRounds === 1 ? '' : 's' }}</div></div>
+        <div class="stat"><div class="stat-label">{{ $t('Total returned') }}</div><div class="stat-value">{{ formatKES(stats.totals.returned) }}</div><div class="stat-sub">{{ $t('Payouts, cash outs & refunds') }}</div></div>
         <div class="stat">
-          <div class="stat-label">Net result</div>
+          <div class="stat-label">{{ $t('Net result') }}</div>
           <div class="stat-value" :class="stats.totals.net >= 0 ? 'up' : 'down'">{{ stats.totals.net >= 0 ? '+' : '−' }}{{ formatKES(Math.abs(stats.totals.net)) }}</div>
-          <div class="stat-sub">{{ stats.totals.net >= 0 ? 'Ahead overall' : 'Behind overall' }}</div>
+          <div class="stat-sub">{{ stats.totals.net >= 0 ? $t('Ahead overall') : $t('Behind overall') }}</div>
         </div>
-        <div class="stat"><div class="stat-label">Win rate</div><div class="stat-value">{{ percent(stats.totals.winRate) }}</div><div class="stat-sub">Of settled sports bets</div></div>
-        <div class="stat"><div class="stat-label">Open bets</div><div class="stat-value">{{ stats.totals.openBets }}</div><div class="stat-sub"><RouterLink to="/mybets" class="section-link">View →</RouterLink></div></div>
-        <div class="stat"><div class="stat-label">Best payout</div><div class="stat-value">{{ formatKES(stats.totals.biggestWin) }}</div><div class="stat-sub">{{ stats.totals.bestCrash ? `Best crash ${stats.totals.bestCrash.toFixed(2)}x` : 'Single bet' }}</div></div>
+        <div class="stat"><div class="stat-label">{{ $t('Win rate') }}</div><div class="stat-value">{{ percent(stats.totals.winRate) }}</div><div class="stat-sub">{{ $t('Of settled sports bets') }}</div></div>
+        <div class="stat"><div class="stat-label">{{ $t('Open bets') }}</div><div class="stat-value">{{ stats.totals.openBets }}</div><div class="stat-sub"><RouterLink to="/mybets" class="section-link">{{ $t('View →') }}</RouterLink></div></div>
+        <div class="stat"><div class="stat-label">{{ $t('Best payout') }}</div><div class="stat-value">{{ formatKES(stats.totals.biggestWin) }}</div><div class="stat-sub">{{ stats.totals.bestCrash ? `Best crash ${stats.totals.bestCrash.toFixed(2)}x` : 'Single bet' }}</div></div>
       </template>
     </section>
 
     <div class="cols">
       <section class="card card-pad">
-        <div class="section-head"><h2>Last 14 days</h2></div>
+        <div class="section-head"><h2>{{ $t('Last 14 days') }}</h2></div>
         <GroupedBarChart
           v-if="stats && hasActivity"
-          title="Amount staked and returned per day, last 14 days"
+          :title="$t('Amount staked and returned per day, last 14 days')"
           :series="[{ name: 'Staked', color: 'var(--series-1)' }, { name: 'Returned', color: 'var(--series-2)' }]"
           :data="chartData"
           :format="formatKES"
           :axis-format="compactKES"
         />
-        <div v-else-if="stats" class="empty small">No betting activity in the last 14 days yet.</div>
+        <div v-else-if="stats" class="empty small">{{ $t('No betting activity in the last 14 days yet.') }}</div>
         <div v-else class="skeleton" style="height: 220px" />
       </section>
 
       <section class="card card-pad">
-        <div class="section-head"><h2>Recent bets</h2><RouterLink to="/mybets" class="section-link">All →</RouterLink></div>
+        <div class="section-head"><h2>{{ $t('Recent bets') }}</h2><RouterLink to="/mybets" class="section-link">{{ $t('All →') }}</RouterLink></div>
         <div v-if="!recent" class="skeleton" style="height: 200px" />
         <div v-else-if="!recent.length" class="empty small">
-          <p>No bets yet.</p>
-          <RouterLink to="/" class="btn btn-primary btn-sm">Find a match</RouterLink>
+          <p>{{ $t('No bets yet.') }}</p>
+          <RouterLink to="/" class="btn btn-primary btn-sm">{{ $t('Find a match') }}</RouterLink>
         </div>
         <RouterLink v-for="b in recent ?? []" :key="b.id" :to="`/mybets/${b.id}`" class="rb">
           <span>
@@ -174,7 +177,7 @@ async function logout() {
     <nav class="links">
       <RouterLink v-for="l in links" :key="l.to" :to="l.to" class="link card">
         <span class="lico"><AppIcon :name="l.icon" :size="20" /></span>
-        <span><strong>{{ l.label }}</strong><span class="muted small">{{ l.sub }}</span></span>
+        <span><strong>{{ $t(l.label) }}</strong><span class="muted small">{{ $t(l.sub) }}</span></span>
         <AppIcon name="chevron-right" :size="16" class="chev" />
       </RouterLink>
     </nav>

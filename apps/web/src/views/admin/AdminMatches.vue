@@ -4,13 +4,13 @@ import AdminPager from './AdminPager.vue';
 import { usePaged } from './usePaged';
 import AppIcon from '@/components/AppIcon.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
-import { ApiError, get, patch, post } from '@/api/client';
+import { ApiError, get, patch, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { formatKES, kickoff } from '@/utils/format';
 
 interface Row {
   id: number; sport: string; competition: string; home: string; away: string; startTime: number; status: string; minute: number;
-  homeScore: number; awayScore: number; suspended: boolean; voided: boolean; selections: number; openStake: number;
+  homeScore: number; awayScore: number; suspended: boolean; voided: boolean; selections: number; openStake: number; streamUrl: string | null;
 }
 interface CatalogComp { id: number; name: string; active: boolean }
 interface CatalogSport { slug: string; name: string; competitions: CatalogComp[] }
@@ -21,6 +21,18 @@ const q = ref('');
 const applied = ref('');
 const list = usePaged<Row>(() => `/admin/matches?status=${status.value}${applied.value ? `&q=${encodeURIComponent(applied.value)}` : ''}`, 'matches');
 const voiding = ref<Row | null>(null);
+const streaming = ref<Row | null>(null);
+const streamInput = ref('');
+function startStream(m: Row) {
+  streaming.value = m;
+  streamInput.value = m.streamUrl ?? '';
+}
+async function saveStream(clear = false) {
+  const m = streaming.value;
+  if (!m) return;
+  const url = clear ? null : streamInput.value.trim() || null;
+  if (await act(() => put(`/admin/matches/${m.id}/stream`, { url }), url ? 'Stream attached' : 'Stream removed')) streaming.value = null;
+}
 const reason = ref('');
 const busy = ref(false);
 
@@ -155,6 +167,16 @@ async function confirmVoid() {
         </div>
       </div>
 
+      <div v-if="streaming" class="confirm alert">
+        <p><strong>Live stream for {{ streaming.home }} v {{ streaming.away }}</strong> · Paste the embed link from your licensed stream provider. Players with a funded account see it in a Watch tab.</p>
+        <div class="row">
+          <input v-model="streamInput" class="input" type="url" placeholder="https://player.provider.com/embed/…" aria-label="Stream embed link" />
+          <button class="btn btn-ghost btn-sm" @click="streaming = null">Cancel</button>
+          <button v-if="streaming.streamUrl" class="btn btn-ghost btn-sm" :disabled="busy" @click="saveStream(true)">Remove</button>
+          <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || !streamInput.trim()" @click="saveStream()">Save</button>
+        </div>
+      </div>
+
       <div v-if="rescheduling" class="confirm alert">
         <p><strong>Reschedule {{ rescheduling.home }} v {{ rescheduling.away }}</strong></p>
         <div class="row">
@@ -185,6 +207,7 @@ async function confirmVoid() {
               <td class="r">
                 <template v-if="m.status !== 'finished'">
                   <button v-if="m.status === 'upcoming'" class="btn btn-ghost btn-sm" :disabled="busy" @click="startReschedule(m)">Reschedule</button>
+                  <button class="btn btn-ghost btn-sm" :disabled="busy" :title="m.streamUrl ? 'Stream attached' : 'Attach a stream'" @click="startStream(m)">{{ m.streamUrl ? 'Stream ✓' : 'Stream' }}</button>
                   <button class="btn btn-ghost btn-sm" :disabled="busy" @click="toggleSuspend(m)">{{ m.suspended ? 'Resume' : 'Suspend' }}</button>
                   <button class="btn btn-ghost btn-sm danger" :disabled="busy" @click="voiding = m">Void</button>
                 </template>

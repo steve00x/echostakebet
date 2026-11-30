@@ -7,6 +7,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, audit, getActiveUser } from './users.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
+import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { DarajaClient, DarajaError } from '../lib/daraja.ts';
@@ -199,6 +200,7 @@ export function handleStkCallback(db: DB, payload: StkCallback, now = Date.now()
       run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ?", String(items.MpesaReceiptNumber ?? ''), now, p.id);
       post(db, p.user_id, p.amount, 'deposit', `payment:${p.id}`, `M-Pesa deposit ${items.MpesaReceiptNumber ?? ''}`.trim(), now);
       notify(db, p.user_id, { kind: 'wallet', title: 'Deposit received', body: `${formatKES(p.amount)} is now in your wallet.`, link: '/account/transactions' }, now);
+      onDepositCompleted(db, p.user_id, p.amount, now);
     } else {
       run(db, "UPDATE payments SET status = 'failed', failure_reason = ?, completed_at = ? WHERE id = ?", cb.ResultDesc, now, p.id);
     }

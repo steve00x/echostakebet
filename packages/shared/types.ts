@@ -23,6 +23,8 @@ export interface MatchDTO {
   voided: boolean;
   /** True for real fixtures from the data feed (minute is approximate, no timeline). */
   real: boolean;
+  /** A provider stream is attached (players with a funded account can watch). */
+  hasStream?: boolean;
   marketCount: number;
   mainMarket: MarketDTO | null;
 }

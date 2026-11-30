@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { t } from '@/i18n';
 import AppIcon from '@/components/AppIcon.vue';
 import { ApiError, get, post } from '@/api/client';
 import type { Bet } from '@/api/types';
@@ -15,6 +16,9 @@ const bet = ref<Bet | null>(null);
 const error = ref<string | null>(null);
 const cashing = ref(false);
 const confirmCash = ref(false);
+/** Share of the bet to cash out, in percent (partial cash out). */
+const pct = ref(100);
+const partValue = computed(() => (bet.value?.cashout ? Math.floor((bet.value.cashout.payout * pct.value) / 100) : 0));
 
 async function load() {
   try {
@@ -28,11 +32,14 @@ async function cashout() {
   if (!bet.value?.cashout) return;
   cashing.value = true;
   try {
-    const r = await post<{ bet: Bet; balance: number }>(`/bets/${bet.value.id}/cashout`, { expectedPayout: bet.value.cashout.payout });
+    const fraction = pct.value / 100;
+    const r = await post<{ bet: Bet; balance: number }>(`/bets/${bet.value.id}/cashout`, { expectedPayout: bet.value.cashout.payout, fraction });
+    const paid = partValue.value;
     bet.value = r.bet;
     auth.setBalance(r.balance);
-    ui.toast(`Cashed out ${formatKES(r.bet.payout)}`, 'success');
+    ui.toast(fraction < 1 ? t('Cashed out {amount}. The rest of your bet is still riding.', { amount: formatKES(paid) }) : `Cashed out ${formatKES(r.bet.payout)}`, 'success');
     confirmCash.value = false;
+    pct.value = 100;
   } catch (e) {
     if (e instanceof ApiError && e.code === 'CASHOUT_CHANGED' && bet.value) {
       // Show the new offer and let the user confirm again.
@@ -60,41 +67,55 @@ onBeforeUnmount(() => clearInterval(timer));
 
 <template>
   <div class="page">
-    <RouterLink to="/mybets" class="back muted small"><AppIcon name="chevron-left" :size="16" /> My bets</RouterLink>
+    <RouterLink to="/mybets" class="back muted small"><AppIcon name="chevron-left" :size="16" /> {{ $t('My bets') }}</RouterLink>
     <div v-if="error" class="card empty">{{ error }}</div>
     <div v-else-if="!bet" class="skeleton" style="height: 260px" />
     <template v-else>
       <section class="card card-pad">
         <div class="top">
           <div>
-            <h1>{{ bet.kind === 'jackpot' ? bet.jackpot?.name : (bet.selections?.length ?? 0) > 1 ? 'Multi bet' : 'Single bet' }}</h1>
+            <h1>{{ bet.kind === 'jackpot' ? bet.jackpot?.name : (bet.selections?.length ?? 0) > 1 ? $t('Multi bet') : $t('Single bet') }}</h1>
             <p class="muted small">#{{ bet.id }} · {{ dateTime(bet.createdAt) }}</p>
+            <div v-if="bet.freeBet || bet.builder || bet.cashedOutPart" class="tags">
+              <span v-if="bet.freeBet" class="tag gold"><AppIcon name="gift" :size="13" /> {{ $t('Free bet') }}</span>
+              <span v-if="bet.builder" class="tag"><AppIcon name="layers" :size="13" /> {{ $t('Bet builder') }}</span>
+              <span v-if="bet.cashedOutPart" class="tag green">{{ $t('Partly cashed out {amount}', { amount: formatKES(bet.cashedOutPart) }) }}</span>
+            </div>
           </div>
           <span class="status-pill" :class="bet.status">{{ label(bet.status) }}</span>
         </div>
         <div class="grid">
-          <div class="kv"><span>Stake</span><strong>{{ formatKES(bet.stake) }}</strong></div>
-          <div class="kv"><span>Excise duty</span><strong>{{ formatKES(bet.excise) }}</strong></div>
-          <div v-if="bet.kind === 'sports'" class="kv"><span>Total odds</span><strong>{{ odds(bet.totalOdds) }}</strong></div>
-          <div class="kv"><span>{{ bet.status === 'open' ? 'Potential payout' : 'Payout' }}</span><strong>{{ formatKES(bet.status === 'open' ? bet.potentialWin : bet.payout) }}</strong></div>
-          <div v-if="bet.wht" class="kv"><span>Withholding tax</span><strong>{{ formatKES(bet.wht) }}</strong></div>
+          <div class="kv"><span>{{ $t('Stake') }}</span><strong>{{ formatKES(bet.stake) }}</strong></div>
+          <div class="kv"><span>{{ $t('Excise duty') }}</span><strong>{{ formatKES(bet.excise) }}</strong></div>
+          <div v-if="bet.kind === 'sports'" class="kv"><span>{{ $t('Total odds') }}</span><strong>{{ odds(bet.totalOdds) }}</strong></div>
+          <div class="kv"><span>{{ bet.status === 'open' ? $t('Potential payout') : $t('Payout') }}</span><strong>{{ formatKES(bet.status === 'open' ? bet.potentialWin : bet.payout) }}</strong></div>
+          <div v-if="bet.wht" class="kv"><span>{{ $t('Withholding tax') }}</span><strong>{{ formatKES(bet.wht) }}</strong></div>
         </div>
 
         <div v-if="bet.status === 'open' && bet.kind === 'sports'" class="cashout">
           <template v-if="bet.cashout">
+            <div v-if="ui.config.features.partialCashout && !confirmCash" class="part">
+              <label for="co-pct" class="small">{{ $t('How much to cash out') }}: <strong class="num">{{ pct }}%</strong></label>
+              <input id="co-pct" v-model.number="pct" type="range" min="10" max="100" step="10" :aria-valuetext="`${pct}% · ${formatKES(partValue)}`" />
+              <p v-if="pct < 100" class="small muted">{{ $t('{amount} now, and {rest}% of your bet keeps riding.', { amount: formatKES(partValue), rest: 100 - pct }) }}</p>
+            </div>
             <div v-if="!confirmCash" class="row">
-              <span>Cash out now for <strong class="num">{{ formatKES(bet.cashout.payout) }}</strong></span>
-              <button class="btn btn-primary btn-sm" @click="confirmCash = true">Cash out</button>
+              <span>{{ pct < 100 ? $t('Cash out {pct}% for', { pct }) : 'Cash out now for' }} <strong class="num">{{ formatKES(partValue) }}</strong></span>
+              <div class="btns">
+                <button class="btn btn-primary btn-sm" @click="confirmCash = true">{{ $t('Cash out') }}</button>
+              </div>
             </div>
             <div v-else class="row">
-              <span>Confirm cash out of <strong class="num">{{ formatKES(bet.cashout.payout) }}</strong>?</span>
+              <span>{{ $t('Confirm cash out of') }} <strong class="num">{{ formatKES(partValue) }}</strong>?</span>
               <div class="btns">
-                <button class="btn btn-ghost btn-sm" @click="confirmCash = false">Cancel</button>
-                <button class="btn btn-primary btn-sm" :disabled="cashing" @click="cashout">{{ cashing ? '…' : 'Confirm' }}</button>
+                <button class="btn btn-ghost btn-sm" @click="confirmCash = false">{{ $t('Cancel') }}</button>
+                <button class="btn btn-primary btn-sm" :disabled="cashing" @click="cashout">{{ cashing ? '…' : $t('Confirm') }}</button>
               </div>
             </div>
           </template>
-          <p v-else class="muted small">Cash out is unavailable while a selection is suspended or settled.</p>
+          <p v-else-if="bet.builder" class="muted small">{{ $t('Cash out is not available on bet builder bets.') }}</p>
+          <p v-else-if="bet.freeBet" class="muted small">{{ $t('Cash out is not available on free bets.') }}</p>
+          <p v-else class="muted small">{{ $t('Cash out is unavailable while a selection is suspended or settled.') }}</p>
         </div>
       </section>
 
@@ -169,52 +190,42 @@ onBeforeUnmount(() => clearInterval(timer));
   display: flex;
   gap: 6px;
 }
-.sel {
-  display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: 10px;
-  align-items: center;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
 }
-.mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--surface-3);
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--pill);
+  background: var(--surface-2);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 700;
 }
-.mark.won {
-  background: color-mix(in srgb, var(--success) 22%, transparent);
+.tag.gold {
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+  color: var(--text);
+}
+.tag.green {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
   color: var(--success);
 }
-.mark.lost {
-  background: color-mix(in srgb, var(--danger) 22%, transparent);
-  color: var(--danger);
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
 }
-.teams {
-  font-weight: 700;
+.part input {
+  width: 100%;
+  accent-color: var(--gold);
 }
-.odds,
-.pick {
-  font-weight: 800;
-}
-.pick {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r);
-  background: var(--coral);
-  color: var(--coral-ink);
-}
-@media (max-width: 480px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
+.part p {
+  margin: 0;
 }
 </style>

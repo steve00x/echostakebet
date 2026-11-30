@@ -48,31 +48,31 @@ async function reset() {
 
 <template>
   <section class="auth card">
-    <h1>Reset password</h1>
-    <p class="sub muted small">We'll send a reset code to your phone.</p>
+    <h1>{{ $t('Reset password') }}</h1>
+    <p class="sub muted small">{{ $t('We\'ll send a reset code to your phone.') }}</p>
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
     <form v-if="step === 'phone'" @submit.prevent="request">
       <div class="field">
-        <label for="phone">Phone number</label>
-        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" placeholder="07XX XXX XXX" required />
+        <label for="phone">{{ $t('Phone number') }}</label>
+        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" :placeholder="$t('07XX XXX XXX')" required />
       </div>
-      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || !phone">{{ busy ? 'Sending…' : 'Send reset code' }}</button>
+      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || !phone">{{ busy ? $t('Sending…') : $t('Send reset code') }}</button>
     </form>
 
     <form v-else @submit.prevent="reset">
       <div v-if="info" class="alert">{{ info }}</div>
-      <div v-if="devCode" class="alert alert-warn">SMS sending is off, so here is your code: <strong class="num">{{ devCode }}</strong>.</div>
+      <div v-if="devCode" class="alert alert-warn">{{ $t('SMS sending is off, so here is your code:') }} <strong class="num">{{ devCode }}</strong>.</div>
       <div class="field">
-        <label for="code">Reset code</label>
+        <label for="code">{{ $t('Reset code') }}</label>
         <input id="code" v-model="code" class="input num" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
       </div>
       <div class="field">
-        <label for="newpw">New password</label>
+        <label for="newpw">{{ $t('New password') }}</label>
         <input id="newpw" v-model="password" class="input" type="password" autocomplete="new-password" minlength="8" required />
       </div>
-      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || code.length !== 6 || password.length < 8">{{ busy ? 'Saving…' : 'Set new password' }}</button>
+      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || code.length !== 6 || password.length < 8">{{ busy ? $t('Saving…') : $t('Set new password') }}</button>
     </form>
-    <p class="alt"><RouterLink to="/login">Back to log in</RouterLink></p>
+    <p class="alt"><RouterLink to="/login">{{ $t('Back to log in') }}</RouterLink></p>
   </section>
 </template>

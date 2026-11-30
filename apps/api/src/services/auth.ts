@@ -11,6 +11,7 @@ export type OtpPurpose = 'verify' | 'reset';
 export type { SmsSender } from '../lib/sms.ts';
 export { consoleSms } from '../lib/sms.ts';
 import type { SmsSender } from '../lib/sms.ts';
+import { applyReferral } from './bonuses.ts';
 
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -40,13 +41,15 @@ function consumeOtp(db: DB, phone: string, purpose: OtpPurpose, code: string, no
   run(db, 'UPDATE otp_codes SET used = 1 WHERE id = ?', row.id);
 }
 
-export async function register(db: DB, sms: SmsSender, phone: string, password: string, now = Date.now()) {
+export async function register(db: DB, sms: SmsSender, phone: string, password: string, now = Date.now(), ref?: string) {
   if (!getSettings(db).registrationsEnabled) throw forbidden('REGISTRATION_CLOSED', 'New registrations are temporarily closed.');
   const existing = one(db, 'SELECT * FROM users WHERE phone = ?', phone);
   if (existing?.verified) throw conflict('PHONE_TAKEN', 'An account with this phone number already exists. Log in instead.');
   const hash = await hashPassword(password);
   if (existing) run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', hash, existing.id);
   else run(db, 'INSERT INTO users (phone, password_hash, created_at) VALUES (?, ?, ?)', phone, hash, now);
+  const user = one(db, 'SELECT id FROM users WHERE phone = ?', phone)!;
+  applyReferral(db, user.id, ref);
   return issueOtp(db, sms, phone, 'verify', now);
 }
 

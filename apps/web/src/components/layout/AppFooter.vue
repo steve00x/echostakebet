@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LangSwitch from './LangSwitch.vue';
 import { computed } from 'vue';
 import BrandLogo from '../BrandLogo.vue';
 import AppIcon from '../AppIcon.vue';
@@ -17,33 +18,33 @@ const pwa = usePwaInstall();
       <div class="about">
         <BrandLogo :size="30" />
         <p class="muted small">
-          Sports betting with live odds, jackpots and instant M-Pesa deposits and withdrawals.
+          {{ $t('Sports betting with live odds, jackpots and instant M-Pesa deposits and withdrawals.') }}
         </p>
         <p v-if="ui.brand.supportPhone || ui.brand.supportEmail" class="contact small">
           <a v-if="ui.brand.supportPhone" :href="`tel:${ui.brand.supportPhone.replace(/\s/g, '')}`"><AppIcon name="phone" :size="14" /> {{ ui.brand.supportPhone }}</a>
           <a v-if="ui.brand.supportEmail" :href="`mailto:${ui.brand.supportEmail}`"><AppIcon name="info" :size="14" /> {{ ui.brand.supportEmail }}</a>
         </p>
-        <button v-if="pwa.canInstall.value" class="btn btn-ghost btn-sm install" @click="pwa.install()"><AppIcon name="download" :size="16" /> Install the app</button>
+        <button v-if="pwa.canInstall.value" class="btn btn-ghost btn-sm install" @click="pwa.install()"><AppIcon name="download" :size="16" /> {{ $t('Install the app') }}</button>
       </div>
-      <nav class="cols" aria-label="Footer">
+      <nav class="cols" :aria-label="$t('Footer')">
         <div>
-          <strong>Bet</strong>
-          <RouterLink to="/sports">Sports</RouterLink>
-          <RouterLink to="/live">Live</RouterLink>
-          <RouterLink to="/jackpots">Jackpot</RouterLink>
-          <RouterLink to="/centre">Scores &amp; stats</RouterLink>
+          <strong>{{ $t('Bet') }}</strong>
+          <RouterLink to="/sports">{{ $t('Sports') }}</RouterLink>
+          <RouterLink to="/live">{{ $t('Live') }}</RouterLink>
+          <RouterLink to="/jackpots">{{ $t('Jackpot') }}</RouterLink>
+          <RouterLink to="/centre">{{ $t('Scores & stats') }}</RouterLink>
         </div>
         <div>
-          <strong>Help</strong>
-          <RouterLink to="/help">Help &amp; FAQ</RouterLink>
-          <RouterLink to="/legal/rules">Betting rules</RouterLink>
-          <RouterLink to="/legal/responsible-gaming">Responsible gaming</RouterLink>
-          <RouterLink to="/promotions">Promotions</RouterLink>
+          <strong>{{ $t('Help') }}</strong>
+          <RouterLink to="/help">{{ $t('Help & FAQ') }}</RouterLink>
+          <RouterLink to="/legal/rules">{{ $t('Betting rules') }}</RouterLink>
+          <RouterLink to="/legal/responsible-gaming">{{ $t('Responsible gaming') }}</RouterLink>
+          <RouterLink to="/promotions">{{ $t('Promotions') }}</RouterLink>
         </div>
         <div>
-          <strong>Legal</strong>
-          <RouterLink to="/legal/terms">Terms &amp; conditions</RouterLink>
-          <RouterLink to="/legal/privacy">Privacy policy</RouterLink>
+          <strong>{{ $t('Legal') }}</strong>
+          <RouterLink to="/legal/terms">{{ $t('Terms & conditions') }}</RouterLink>
+          <RouterLink to="/legal/privacy">{{ $t('Privacy policy') }}</RouterLink>
         </div>
       </nav>
     </div>
@@ -51,24 +52,26 @@ const pwa = usePwaInstall();
     <div class="rg">
       <span class="age">18+</span>
       <p class="small">
-        Gambling can be addictive. Only bet what you can afford to lose. Set deposit limits or take a break any time from
-        <RouterLink to="/account/responsible-gaming">Responsible gaming</RouterLink>.
+        {{ $t('Gambling can be addictive. Only bet what you can afford to lose. Set deposit limits or take a break any time from') }}
+        <RouterLink to="/account/responsible-gaming">{{ $t('Responsible gaming') }}</RouterLink>.
       </p>
     </div>
 
-    <ul class="trust" aria-label="Our commitments">
-      <li><span class="tb age-mini">18+</span><span>Adults only</span></li>
-      <li><AppIcon name="shield" :size="18" /><span>Responsible gaming tools</span></li>
-      <li><span class="tb mpesa">M</span><span>M-Pesa deposits &amp; withdrawals</span></li>
-      <li><AppIcon name="lock" :size="18" /><span>Encrypted &amp; secure</span></li>
-      <li><AppIcon name="check-circle" :size="18" /><span>Provably fair crash</span></li>
+    <ul class="trust" :aria-label="$t('Our commitments')">
+      <li><span class="tb age-mini">18+</span><span>{{ $t('Adults only') }}</span></li>
+      <li><AppIcon name="shield" :size="18" /><span>{{ $t('Responsible gaming tools') }}</span></li>
+      <li><span class="tb mpesa">M</span><span>{{ $t('M-Pesa deposits & withdrawals') }}</span></li>
+      <li><AppIcon name="lock" :size="18" /><span>{{ $t('Encrypted & secure') }}</span></li>
+      <li><AppIcon name="check-circle" :size="18" /><span>{{ $t('Provably fair crash') }}</span></li>
       <li v-if="ui.brand.licence"><AppIcon name="flag" :size="18" /><span>BCLB licence {{ ui.brand.licence }}</span></li>
     </ul>
 
     <p v-if="ui.testPayments" class="test small" role="note">
       <AppIcon name="info" :size="14" />
-      <span>Deposits and withdrawals are simulated, so no real money is moved.</span>
+      <span>{{ $t('Deposits and withdrawals are simulated, so no real money is moved.') }}</span>
     </p>
+
+    <div class="lang-row"><span class="small muted">Language / Lugha</span><LangSwitch full /></div>
 
     <p class="legal muted small">
       © {{ year }} {{ company }}<template v-if="ui.brand.licence"> · Licensed by the Betting Control and Licensing Board of Kenya, licence no. {{ ui.brand.licence }}</template><template v-if="ui.brand.address"> · {{ ui.brand.address }}</template>
@@ -77,6 +80,11 @@ const pwa = usePwaInstall();
 </template>
 
 <style scoped>
+.lang-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .footer {
   margin-top: 36px;
   padding: 24px 4px 12px;

@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { t } from '@/i18n';
 import { useRoute } from 'vue-router';
 import OddsButton from '@/components/sports/OddsButton.vue';
 import TeamCrest from '@/components/sports/TeamCrest.vue';
 import MatchTracker from '@/components/sports/MatchTracker.vue';
+import BuilderBar, { type Leg } from '@/components/sports/BuilderBar.vue';
+import { useAuth } from '@/stores/auth';
+import { useUi } from '@/stores/ui';
 import AppIcon from '@/components/AppIcon.vue';
 import SegTabs from '@/components/ui/SegTabs.vue';
 import MatchTimeline from '@/components/ui/MatchTimeline.vue';
@@ -20,7 +24,7 @@ import { useBetslip } from '@/stores/betslip';
 import { useRecent } from '@/stores/recent';
 import { kickoff, dateTime } from '@/utils/format';
 
-type Tab = 'markets' | 'timeline' | 'stats' | 'h2h' | 'lineups' | 'table';
+type Tab = 'markets' | 'watch' | 'timeline' | 'stats' | 'h2h' | 'lineups' | 'table';
 
 const route = useRoute();
 const live = useLive();
@@ -99,6 +103,7 @@ const tabs = computed(() => {
   const c = centre.value;
   return [
     { value: 'markets' as Tab, label: 'Markets', icon: 'ticket', count: match.value?.markets.length ?? null },
+    ...(match.value?.hasStream && match.value.status !== 'finished' ? [{ value: 'watch' as Tab, label: 'Watch', icon: 'live', live: match.value.status === 'live' }] : []),
     ...(c?.timelineSupported ? [{ value: 'timeline' as Tab, label: 'Timeline', icon: 'history' }] : []),
     ...(c?.stats ? [{ value: 'stats' as Tab, label: 'Stats', icon: 'chart' }] : []),
     { value: 'h2h' as Tab, label: 'Form & H2H', icon: 'compare' },
@@ -121,8 +126,53 @@ const statRows = computed(() => {
   ];
 });
 
+// ---- Bet builder: same-match selections priced together ----
+const auth = useAuth();
+const ui = useUi();
+const BUILDER_CODES = new Set(['1X2', 'WIN', 'DC', 'OU', 'OUA', 'TOTAL', 'BTTS', 'TTH', 'TTA', 'EXG', 'OE', 'CSH', 'CSA', 'CS', 'WM', 'RBTTS']);
+const builderOn = ref(false);
+const legs = ref<Leg[]>([]);
+const builderAvailable = computed(
+  () => !!ui.config.features.builder && !!match.value && ['soccer', 'icehockey'].includes(match.value.sport) && m.value?.status === 'upcoming',
+);
+const builderOk = (mk: MarketDTO) => BUILDER_CODES.has(mk.code) && !(mk.line != null && ['OU', 'OUA', 'TOTAL', 'TTH', 'TTA'].includes(mk.code) && mk.line % 1 === 0);
+function toggleBuilder() {
+  builderOn.value = !builderOn.value;
+  if (!builderOn.value) legs.value = [];
+}
+function builderPick(market: MarketDTO, o: OutcomeDTO) {
+  if (legs.value.some((l) => l.outcomeId === o.id)) {
+    legs.value = legs.value.filter((l) => l.outcomeId !== o.id);
+    return;
+  }
+  if (legs.value.length >= 6 && !legs.value.some((l) => l.marketId === market.id)) {
+    ui.toast(t('A bet builder can have up to 6 selections'), 'error');
+    return;
+  }
+  // One pick per market: choosing another outcome in the same market replaces it.
+  legs.value = [...legs.value.filter((l) => l.marketId !== market.id), { outcomeId: o.id, marketId: market.id, market: market.name, pick: labelFor(market, o), odds: o.odds }];
+}
+function onBuilderPlaced() {
+  legs.value = [];
+  builderOn.value = false;
+}
+
+// ---- Watch (provider stream) ----
+const streamUrl = ref<string | null>(null);
+const streamError = ref<string | null>(null);
+watch(tab, async (v) => {
+  if (v !== 'watch' || streamUrl.value || !auth.loggedIn) return;
+  streamError.value = null;
+  try {
+    streamUrl.value = (await get<{ url: string }>(`/matches/${id}/stream`)).url;
+  } catch (e) {
+    streamError.value = e instanceof Error ? e.message : t('The stream is not available right now');
+  }
+});
+
 function select(market: MarketDTO, o: OutcomeDTO) {
   if (!match.value) return;
+  if (builderOn.value) return builderPick(market, o);
   slip.toggle({
     outcomeId: o.id, matchId: match.value.id, home: match.value.home, away: match.value.away,
     market: market.name, pick: o.label, odds: o.odds, startTime: match.value.startTime,
@@ -149,7 +199,7 @@ onBeforeUnmount(() => clearInterval(timer));
 <template>
   <div class="page">
     <div v-if="error" class="card">
-      <EmptyState icon="info" title="Match not found" :text="error"><RouterLink to="/" class="btn btn-sm">Back to home</RouterLink></EmptyState>
+      <EmptyState icon="info" :title="$t('Match not found')" :text="error"><RouterLink to="/" class="btn btn-sm">{{ $t('Back to home') }}</RouterLink></EmptyState>
     </div>
     <template v-else-if="!match || !m">
       <div class="skeleton" style="height: 240px; border-radius: var(--r-lg)" />
@@ -164,9 +214,9 @@ onBeforeUnmount(() => clearInterval(timer));
         <div class="ripples" aria-hidden="true"><i /><i /><i /></div>
         <div class="state">
           <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />LIVE{{ match.real ? '' : ` ${m.minute}'` }}</span>
-          <span v-else-if="m.status === 'finished'" class="status-pill">{{ match.voided ? 'Void' : 'Full time' }}</span>
+          <span v-else-if="m.status === 'finished'" class="status-pill">{{ match.voided ? $t('Void') : $t('Full time') }}</span>
           <span v-else class="status-pill open" :title="dateTime(match.startTime)">{{ kickoff(match.startTime) }}</span>
-          <span v-if="m.suspended" class="status-pill suspended">Markets paused</span>
+          <span v-if="m.suspended" class="status-pill suspended">{{ $t('Markets paused') }}</span>
         </div>
         <div class="teams">
           <div class="side">
@@ -186,11 +236,11 @@ onBeforeUnmount(() => clearInterval(timer));
         </div>
         <div v-if="goals.length" class="scorers">
           <span>
-            <template v-for="g in goals.filter((x) => x.side === 'home')" :key="g.id">{{ g.player ?? 'Goal' }} {{ g.minute }}'<br /></template>
+            <template v-for="g in goals.filter((x) => x.side === 'home')" :key="g.id">{{ g.player ?? $t('Goal') }} {{ g.minute }}'<br /></template>
           </span>
           <AppIcon name="soccer" :size="14" />
           <span>
-            <template v-for="g in goals.filter((x) => x.side === 'away')" :key="g.id">{{ g.player ?? 'Goal' }} {{ g.minute }}'<br /></template>
+            <template v-for="g in goals.filter((x) => x.side === 'away')" :key="g.id">{{ g.player ?? $t('Goal') }} {{ g.minute }}'<br /></template>
           </span>
         </div>
         <div v-if="m.status === 'live'" class="timeline">
@@ -219,12 +269,19 @@ onBeforeUnmount(() => clearInterval(timer));
 
       <!-- Markets -->
       <template v-if="tab === 'markets'">
-        <div class="seg sub" role="tablist" aria-label="Market groups">
+        <div v-if="builderAvailable" class="bb-toggle" :class="{ on: builderOn }">
+          <span class="bb-text">
+            <strong><AppIcon name="layers" :size="16" /> {{ $t('Bet builder') }}</strong>
+            <span class="small muted">{{ builderOn ? $t('Tap selections from different markets to combine them.') : $t('Combine selections from this match into one bet.') }}</span>
+          </span>
+          <span class="switch"><input type="checkbox" :checked="builderOn" :aria-label="$t('Bet builder')" @change="toggleBuilder" /><span /></span>
+        </div>
+        <div class="seg sub" role="tablist" :aria-label="$t('Market groups')">
           <button v-for="g in groups" :key="g.key" role="tab" class="seg-btn" :class="{ active: group === g.key }" :aria-selected="group === g.key" @click="group = g.key">
-            {{ g.label }} <span class="gcount num">{{ g.count }}</span>
+            {{ $t(g.label) }} <span class="gcount num">{{ g.count }}</span>
           </button>
         </div>
-        <section v-for="(market, i) in markets" :key="market.id" class="market card rise" :class="{ closed: collapsed.has(market.id) }" :style="{ '--i': Math.min(i, 12) }">
+        <section v-for="(market, i) in markets" :key="market.id" class="market card rise" :class="{ closed: collapsed.has(market.id), 'bb-off': builderOn && !builderOk(market) }" :style="{ '--i': Math.min(i, 12) }">
           <button class="mk-head" :aria-expanded="!collapsed.has(market.id)" @click="toggleMarket(market.id)">
             <h2 class="mk-title">{{ market.name }}</h2>
             <AppIcon name="chevron-down" :size="16" class="chev" />
@@ -234,20 +291,46 @@ onBeforeUnmount(() => clearInterval(timer));
               v-for="o in market.outcomes.map((x) => live.outcome(x))"
               :key="o.id"
               :odds="o.odds"
-              :status="m.status === 'finished' || m.suspended ? 'suspended' : o.status"
-              :selected="slip.isSelected(o.id)"
+              :status="m.status === 'finished' || m.suspended || (builderOn && !builderOk(market)) ? 'suspended' : o.status"
+              :selected="builderOn ? legs.some((l) => l.outcomeId === o.id) : slip.isSelected(o.id)"
               :label="labelFor(market, o)"
               @select="select(market, o)"
             />
           </div>
         </section>
-        <div v-if="!markets.length" class="card"><EmptyState compact icon="ticket" title="No markets" text="Betting markets aren't available for this match." /></div>
+        <div v-if="!markets.length" class="card"><EmptyState compact icon="ticket" :title="$t('No markets')" text="Betting markets aren't available for this match." /></div>
+        <BuilderBar v-if="builderOn" :legs="legs" @remove="(id) => (legs = legs.filter((l) => l.outcomeId !== id))" @clear="legs = []" @placed="onBuilderPlaced" />
       </template>
+
+      <!-- Watch -->
+      <section v-else-if="tab === 'watch'" class="card watch">
+        <div v-if="!auth.loggedIn" class="watch-msg">
+          <AppIcon name="live" :size="28" />
+          <p>{{ $t('Log in to watch this match.') }}</p>
+          <RouterLink :to="{ name: 'login', query: { redirect: $route.fullPath } }" class="btn btn-primary btn-sm">{{ $t('Log in') }}</RouterLink>
+        </div>
+        <div v-else-if="streamError" class="watch-msg">
+          <AppIcon name="info" :size="28" />
+          <p>{{ streamError }}</p>
+          <RouterLink to="/account/deposit" class="btn btn-primary btn-sm">{{ $t('Deposit') }}</RouterLink>
+        </div>
+        <div v-else-if="!streamUrl" class="skeleton" style="aspect-ratio: 16 / 9" />
+        <iframe
+          v-else
+          :src="streamUrl"
+          class="player"
+          :title="`${match.home} v ${match.away}`"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allowfullscreen
+          referrerpolicy="origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+        />
+      </section>
 
       <!-- Timeline -->
       <section v-else-if="tab === 'timeline'" class="card card-pad">
         <MatchTimeline v-if="centre && centre.events.length" :events="centre.events" :home="match.home" :away="match.away" />
-        <EmptyState v-else compact icon="history" title="Nothing has happened yet" text="Goals, cards and key moments appear here once the match starts." />
+        <EmptyState v-else compact icon="history" :title="$t('Nothing has happened yet')" text="Goals, cards and key moments appear here once the match starts." />
       </section>
 
       <!-- Stats -->
@@ -262,21 +345,21 @@ onBeforeUnmount(() => clearInterval(timer));
             <div class="fh"><TeamCrest :name="side === 'home' ? match.home : match.away" :size="26" /><strong>{{ side === 'home' ? match.home : match.away }}</strong></div>
             <FormPills :form="centre.form[side]" />
             <div class="kvs">
-              <div class="kv"><span>Played</span><strong>{{ centre.season[side].played }}</strong></div>
+              <div class="kv"><span>{{ $t('Played') }}</span><strong>{{ centre.season[side].played }}</strong></div>
               <div class="kv"><span>W-D-L</span><strong>{{ centre.season[side].won }}-{{ centre.season[side].drawn }}-{{ centre.season[side].lost }}</strong></div>
-              <div class="kv"><span>Scored / game</span><strong>{{ centre.season[side].goalsFor }}</strong></div>
-              <div class="kv"><span>Conceded / game</span><strong>{{ centre.season[side].goalsAgainst }}</strong></div>
+              <div class="kv"><span>{{ $t('Scored / game') }}</span><strong>{{ centre.season[side].goalsFor }}</strong></div>
+              <div class="kv"><span>{{ $t('Conceded / game') }}</span><strong>{{ centre.season[side].goalsAgainst }}</strong></div>
             </div>
           </section>
         </div>
         <section class="card card-pad">
-          <h2 class="sec">Head to head</h2>
+          <h2 class="sec">{{ $t('Head to head') }}</h2>
           <div class="h2h">
             <div><span class="big num">{{ centre.h2h.summary.aWins }}</span><span class="muted small">{{ match.home }}</span></div>
-            <div><span class="big num">{{ centre.h2h.summary.draws }}</span><span class="muted small">Draws</span></div>
+            <div><span class="big num">{{ centre.h2h.summary.draws }}</span><span class="muted small">{{ $t('Draws') }}</span></div>
             <div><span class="big num">{{ centre.h2h.summary.bWins }}</span><span class="muted small">{{ match.away }}</span></div>
           </div>
-          <EmptyState v-if="!centre.h2h.meetings.length" compact icon="history" title="First meeting" text="These teams haven't played each other yet." />
+          <EmptyState v-if="!centre.h2h.meetings.length" compact icon="history" :title="$t('First meeting')" text="These teams haven't played each other yet." />
           <RouterLink v-for="h in centre.h2h.meetings" :key="h.matchId" :to="`/m/${h.matchId}`" class="meet">
             <span class="muted small">{{ dateTime(h.date) }} · {{ h.competition }}</span>
             <span><strong>{{ h.home }}</strong> <span class="num sc">{{ h.homeScore }}-{{ h.awayScore }}</span> <strong>{{ h.away }}</strong></span>
@@ -291,7 +374,7 @@ onBeforeUnmount(() => clearInterval(timer));
           <RouterLink v-for="p in centre.lineups[side]?.starters ?? []" :key="p.id" :to="`/centre/player/${p.id}`" class="lp">
             <span class="no num">{{ p.number }}</span><span class="pn">{{ p.name }}</span><span class="pos">{{ p.position }}</span>
           </RouterLink>
-          <div class="subs-h">Substitutes</div>
+          <div class="subs-h">{{ $t('Substitutes') }}</div>
           <RouterLink v-for="p in centre.lineups[side]?.subs ?? []" :key="p.id" :to="`/centre/player/${p.id}`" class="lp sub">
             <span class="no num">{{ p.number }}</span><span class="pn">{{ p.name }}</span><span class="pos">{{ p.position }}</span>
           </RouterLink>
@@ -309,6 +392,57 @@ onBeforeUnmount(() => clearInterval(timer));
 </template>
 
 <style scoped>
+.bb-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.bb-toggle.on {
+  border-color: color-mix(in srgb, var(--violet) 55%, var(--border));
+  background: color-mix(in srgb, var(--violet) 9%, var(--surface));
+}
+.bb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bb-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.market.bb-off {
+  opacity: 0.45;
+}
+.watch {
+  overflow: hidden;
+}
+.player {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #000;
+}
+.watch-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.watch-msg p {
+  margin: 0;
+  max-width: 420px;
+}
 .back {
   display: inline-flex;
   align-items: center;

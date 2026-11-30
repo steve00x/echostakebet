@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { all, one, run, tx } from '../db.ts';
 import { parse } from '../lib/validate.ts';
+import { config } from '../config.ts';
+import { awardFreeBet } from '../services/bonuses.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { requireUser } from '../lib/http.ts';
 import { bus } from '../lib/events.ts';
@@ -119,6 +121,31 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { balance: balance(db, id) };
   });
 
+  app.post('/admin/users/:id/free-bets', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const body = parse(z.object({ amountKes: z.number().int().min(1).max(100_000), days: z.number().int().min(1).max(90).default(7), reason }), req.body);
+    if (!one(db, 'SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', id)) throw notFound('User not found');
+    const fbId = awardFreeBet(db, id, body.amountKes * 100, body.reason, null, Date.now(), { days: body.days });
+    audit(db, id, 'free_bet_granted', { adminId, amount: body.amountKes * 100, reason: body.reason, freeBetId: fbId }, req.ip);
+    return { freeBetId: fbId };
+  });
+
+  app.put('/admin/matches/:id/stream', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const { url } = parse(z.object({ url: z.string().trim().url().startsWith('https://', 'Stream links must use https://').max(500).nullable() }), req.body);
+    if (!one(db, 'SELECT id FROM matches WHERE id = ?', id)) throw notFound('Match not found');
+    if (url && !config.streamOrigins.includes(new URL(url).origin)) {
+      throw badRequest('STREAM_ORIGIN', config.streamOrigins.length
+        ? `Stream links must come from: ${config.streamOrigins.join(', ')}`
+        : 'Add your stream provider to STREAM_ALLOWED_ORIGINS in the server settings first.');
+    }
+    run(db, 'UPDATE matches SET stream_url = ? WHERE id = ?', url, id);
+    audit(db, null, 'stream_set', { adminId, matchId: id, url }, req.ip);
+    return { ok: true };
+  });
+
   // ---- Bets ----
   app.get('/admin/bets', async (req) => {
     await admin(req);
@@ -169,7 +196,7 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
       matches: rows.map((m) => ({
         id: m.id, sport: m.sport, competition: m.competition, home: m.home, away: m.away, startTime: m.start_time,
         status: m.status, minute: Math.floor(m.clock), homeScore: m.home_score, awayScore: m.away_score,
-        suspended: m.suspended_until > now, voided: !!m.voided, selections: m.selections, openStake: m.open_stake,
+        suspended: m.suspended_until > now, voided: !!m.voided, selections: m.selections, openStake: m.open_stake, streamUrl: m.stream_url ?? null,
       })),
     };
   });

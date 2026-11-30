@@ -49,24 +49,24 @@ async function remove() {
 
 <template>
   <div class="page narrow">
-    <div class="page-title"><h1>Password &amp; account</h1></div>
+    <div class="page-title"><h1>{{ $t('Password & account') }}</h1></div>
     <section class="card card-pad">
-      <h2>Change password</h2>
+      <h2>{{ $t('Change password') }}</h2>
       <div v-if="error" class="alert alert-error">{{ error }}</div>
       <form @submit.prevent="change">
-        <div class="field"><label for="cur">Current password</label><input id="cur" v-model="current" class="input" type="password" autocomplete="current-password" required /></div>
-        <div class="field"><label for="new">New password</label><input id="new" v-model="next" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
+        <div class="field"><label for="cur">{{ $t('Current password') }}</label><input id="cur" v-model="current" class="input" type="password" autocomplete="current-password" required /></div>
+        <div class="field"><label for="new">{{ $t('New password') }}</label><input id="new" v-model="next" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
         <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || next.length < 8 || !current">Update password</button>
       </form>
     </section>
     <section class="card card-pad danger-zone">
-      <h2>Delete account</h2>
-      <p class="muted small">Withdraw your balance first. Deleting your account is permanent and signs you out everywhere.</p>
+      <h2>{{ $t('Delete account') }}</h2>
+      <p class="muted small">{{ $t('Withdraw your balance first. Deleting your account is permanent and signs you out everywhere.') }}</p>
       <div v-if="delError" class="alert alert-error">{{ delError }}</div>
       <form @submit.prevent="remove">
-        <div class="field"><label for="dpw">Password</label><input id="dpw" v-model="delPw" class="input" type="password" autocomplete="current-password" required /></div>
-        <div class="field"><label for="dc">Type DELETE to confirm</label><input id="dc" v-model="delConfirm" class="input" autocomplete="off" required /></div>
-        <button class="btn btn-danger" :aria-busy="busy" :disabled="busy || delConfirm !== 'DELETE' || !delPw">Delete my account</button>
+        <div class="field"><label for="dpw">{{ $t('Password') }}</label><input id="dpw" v-model="delPw" class="input" type="password" autocomplete="current-password" required /></div>
+        <div class="field"><label for="dc">{{ $t('Type DELETE to confirm') }}</label><input id="dc" v-model="delConfirm" class="input" autocomplete="off" required /></div>
+        <button class="btn btn-danger" :aria-busy="busy" :disabled="busy || delConfirm !== 'DELETE' || !delPw">{{ $t('Delete my account') }}</button>
       </form>
     </section>
   </div>

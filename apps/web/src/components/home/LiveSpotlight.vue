@@ -42,8 +42,8 @@ onBeforeUnmount(() => clearInterval(timer));
 <template>
   <section class="spot">
     <div class="section-head">
-      <h2><span class="pulse" /> {{ mode === 'live' ? 'Live pulse' : 'Kicking off soon' }}</h2>
-      <RouterLink to="/live" class="section-link">All live →</RouterLink>
+      <h2><span class="pulse" /> {{ mode === 'live' ? $t('Live pulse') : $t('Kicking off soon') }}</h2>
+      <RouterLink to="/live" class="section-link">{{ $t('All live →') }}</RouterLink>
     </div>
     <div class="track">
       <template v-if="matches === null">
@@ -75,7 +75,7 @@ onBeforeUnmount(() => clearInterval(timer));
           />
         </div>
       </article>
-      <div v-if="matches && !matches.length" class="card empty" style="flex: 1">No matches right now.</div>
+      <div v-if="matches && !matches.length" class="card empty" style="flex: 1">{{ $t('No matches right now.') }}</div>
     </div>
   </section>
 </template>

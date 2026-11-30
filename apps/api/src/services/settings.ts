@@ -24,6 +24,28 @@ export const settingsSchema = z.object({
   feedDailyBudget: z.number().int().min(0).max(100_000),
   /** Accept bets on real matches that are in play (needs fresh odds, costs more credits). */
   feedInPlay: z.boolean(),
+
+  // ---- Bonuses (all paid as free bets) ----
+  /** First deposit bonus: a free bet worth this share of the first deposit, up to the cap. */
+  welcomeBonusEnabled: z.boolean(),
+  welcomeBonusPct: z.number().min(0).max(2),
+  welcomeBonusMaxKes: z.number().int().min(0).max(1_000_000),
+  welcomeMinDepositKes: z.number().int().min(1).max(1_000_000),
+  /** If a player's first sports bet loses, refund the stake as a free bet up to the cap. */
+  firstBetRefundEnabled: z.boolean(),
+  firstBetRefundMaxKes: z.number().int().min(0).max(1_000_000),
+  /** Refer a friend: free bet for the referrer when the friend's first deposit reaches the minimum. */
+  referralEnabled: z.boolean(),
+  referralRewardKes: z.number().int().min(0).max(1_000_000),
+  referralMinDepositKes: z.number().int().min(1).max(1_000_000),
+  freeBetMinOdds: z.number().min(1).max(100),
+  freeBetDays: z.number().int().min(1).max(365),
+
+  // ---- Bet features ----
+  builderEnabled: z.boolean(),
+  /** Margin on bet builder prices (on top of the fair model price). */
+  builderMargin: z.number().min(0).max(0.5),
+  partialCashoutEnabled: z.boolean(),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -43,6 +65,20 @@ const defaults = (): PlatformSettings => ({
   derivedExtraMargin: 0.04,
   feedDailyBudget: 240,
   feedInPlay: false,
+  welcomeBonusEnabled: true,
+  welcomeBonusPct: 1,
+  welcomeBonusMaxKes: 200,
+  welcomeMinDepositKes: 100,
+  firstBetRefundEnabled: true,
+  firstBetRefundMaxKes: 100,
+  referralEnabled: true,
+  referralRewardKes: 100,
+  referralMinDepositKes: 100,
+  freeBetMinOdds: 1.5,
+  freeBetDays: 7,
+  builderEnabled: true,
+  builderMargin: 0.12,
+  partialCashoutEnabled: true,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();

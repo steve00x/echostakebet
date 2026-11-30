@@ -39,6 +39,8 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
         fontSrc: ["'self'", 'data:'],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         frameAncestors: ["'none'"],
+        // Live-stream embeds from the licensed provider(s) only.
+        frameSrc: ["'self'", ...config.streamOrigins],
       },
     },
     crossOriginEmbedderPolicy: false,

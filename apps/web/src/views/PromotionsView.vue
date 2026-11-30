@@ -11,15 +11,15 @@ onMounted(async () => {
 
 <template>
   <div class="page">
-    <div class="page-title"><h1>Promotions</h1></div>
+    <div class="page-title"><h1>{{ $t('Promotions') }}</h1></div>
     <div v-if="!promos" class="grid"><div v-for="i in 4" :key="i" class="skeleton" style="height: 180px" /></div>
     <div v-else class="grid">
       <RouterLink v-for="p in promos" :key="p.slug" :to="`/promotions/${p.slug}`" class="promo card" :style="{ '--h': p.hue }">
         <div class="art" />
         <div class="body">
-          <h2>{{ p.title }}</h2>
+          <h2>{{ $t(p.title) }}</h2>
           <p class="muted small">{{ p.summary }}</p>
-          <span class="more">Learn more →</span>
+          <span class="more">{{ $t('Learn more →') }}</span>
         </div>
       </RouterLink>
     </div>

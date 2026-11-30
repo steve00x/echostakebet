@@ -9,6 +9,7 @@ import { useUi } from '@/stores/ui';
 import { computePayout } from '@shared/money';
 import { formatKES } from '@/utils/format';
 import { load, save } from '@/utils/storage';
+import { t } from '@/i18n';
 import type { MyBet, Phase, Slot } from './types';
 
 const props = defineProps<{ slot: Slot; phase: Phase | undefined; roundId: number | undefined; bet: MyBet | null; multiplier: number; removable?: boolean }>();
@@ -54,13 +55,13 @@ const action = computed<Action>(() => {
 const label = computed(() => {
   const stake = formatKES(prefs.stake * 100);
   switch (action.value) {
-    case 'login': return 'Log in to play';
-    case 'cashout': return `Cash out ${formatKES(potential.value)}`;
-    case 'cancel': return `Cancel ${formatKES(live.value!.stake)}`;
-    case 'unqueue': return 'Waiting for next round · Cancel';
-    case 'stop': return `Stop auto (${autoLeft.value} left)`;
-    case 'bet': return prefs.mode === 'auto' ? `Start auto · ${stake}` : `Bet ${stake}`;
-    default: return prefs.mode === 'auto' ? `Start auto · ${stake}` : `Bet ${stake} next round`;
+    case 'login': return t('Log in to play');
+    case 'cashout': return t('Cash out {amount}', { amount: formatKES(potential.value) });
+    case 'cancel': return t('Cancel {amount}', { amount: formatKES(live.value!.stake) });
+    case 'unqueue': return t('Waiting for next round · Cancel');
+    case 'stop': return t('Stop auto ({n} left)', { n: autoLeft.value });
+    case 'bet': return prefs.mode === 'auto' ? t('Start auto · {stake}', { stake }) : t('Bet {stake}', { stake });
+    default: return prefs.mode === 'auto' ? t('Start auto · {stake}', { stake }) : t('Bet {stake} next round', { stake });
   }
 });
 
@@ -173,8 +174,8 @@ const result = computed(() => {
   <section class="bp card" :class="{ armed: active && phase === 'running' }" :aria-label="`Bet ${slot + 1}`">
     <header>
       <div class="modes" role="tablist" :aria-label="`Bet ${slot + 1} mode`">
-        <button role="tab" :aria-selected="prefs.mode === 'manual'" :class="{ on: prefs.mode === 'manual' }" :disabled="locked" @click="prefs.mode = 'manual'">Manual</button>
-        <button role="tab" :aria-selected="prefs.mode === 'auto'" :class="{ on: prefs.mode === 'auto' }" :disabled="locked" @click="prefs.mode = 'auto'">Auto</button>
+        <button role="tab" :aria-selected="prefs.mode === 'manual'" :class="{ on: prefs.mode === 'manual' }" :disabled="locked" @click="prefs.mode = 'manual'">{{ $t('Manual') }}</button>
+        <button role="tab" :aria-selected="prefs.mode === 'auto'" :class="{ on: prefs.mode === 'auto' }" :disabled="locked" @click="prefs.mode = 'auto'">{{ $t('Auto') }}</button>
       </div>
       <span class="slot muted small">Bet {{ slot + 1 }}</span>
       <button v-if="removable" class="rm" type="button" :disabled="locked" :aria-label="`Remove bet ${slot + 1}`" @click="emit('remove')">−</button>
@@ -183,9 +184,9 @@ const result = computed(() => {
     <div class="row">
       <div class="stake">
         <div class="stake-in">
-          <button type="button" :disabled="locked" aria-label="Halve stake" @click="setStake(prefs.stake / 2)">½</button>
+          <button type="button" :disabled="locked" :aria-label="$t('Halve stake')" @click="setStake(prefs.stake / 2)">½</button>
           <input v-model.number="prefs.stake" class="num" type="number" inputmode="numeric" :min="limits.minStakeKes" :max="limits.maxStakeKes" :disabled="locked" :aria-label="`Bet ${slot + 1} stake in KES`" :aria-invalid="!stakeValid" />
-          <button type="button" :disabled="locked" aria-label="Double stake" @click="setStake(prefs.stake * 2)">2×</button>
+          <button type="button" :disabled="locked" :aria-label="$t('Double stake')" @click="setStake(prefs.stake * 2)">2×</button>
         </div>
         <div class="quick">
           <button v-for="q in QUICK" :key="q" type="button" class="num" :class="{ on: prefs.stake === q }" :disabled="locked" @click="prefs.stake = q">{{ q.toLocaleString() }}</button>
@@ -194,15 +195,15 @@ const result = computed(() => {
       <button class="go" :class="`a-${action}`" :aria-busy="busy" :disabled="busy" @click="onAction">
         <span>{{ label }}</span>
         <small v-if="action === 'cashout'" class="num">{{ multiplier.toFixed(2) }}x</small>
-        <small v-else-if="action === 'cancel'">Before take-off</small>
+        <small v-else-if="action === 'cancel'">{{ $t('Before take-off') }}</small>
       </button>
     </div>
 
     <div class="opts">
       <label v-if="prefs.mode === 'manual'" class="check small">
-        <input v-model="prefs.useAuto" type="checkbox" :disabled="locked" /> <span>Auto cash-out</span>
+        <input v-model="prefs.useAuto" type="checkbox" :disabled="locked" /> <span>{{ $t('Auto cash-out') }}</span>
       </label>
-      <span v-else class="small muted">Cash out at</span>
+      <span v-else class="small muted">{{ $t('Cash out at') }}</span>
       <input v-if="prefs.mode === 'auto' || prefs.useAuto" v-model.number="prefs.auto" class="mult num" type="number" step="0.01" :min="limits.minAuto" :max="limits.maxAuto" :disabled="locked" :aria-label="`Bet ${slot + 1} auto cash-out multiplier`" :aria-invalid="!autoValid" />
       <span v-if="prefs.mode === 'auto' || prefs.useAuto" class="small muted">x</span>
       <template v-if="prefs.mode === 'auto'">
@@ -213,7 +214,7 @@ const result = computed(() => {
       </template>
     </div>
 
-    <p v-if="result" class="res small" :class="result.kind" role="status">{{ result.text }}</p>
+    <p v-if="result" class="res small" :class="result.kind" role="status">{{ $t(result.text) }}</p>
     <p v-else-if="active && live?.autoCashout" class="res small muted">Auto cash-out at {{ live.autoCashout.toFixed(2) }}x</p>
   </section>
 </template>

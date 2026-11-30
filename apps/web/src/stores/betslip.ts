@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { ApiError, get, newIdempotencyKey, post } from '@/api/client';
-import type { Bet } from '@/api/types';
+import type { Bet, FreeBet } from '@/api/types';
 import { combineOdds, computePayout, toCents } from '@shared/money';
 import { load, save } from '@/utils/storage';
 import { useLive } from './live';
@@ -31,10 +31,24 @@ export const useBetslip = defineStore('betslip', () => {
   const unavailable = ref<Set<number>>(new Set());
   const lastBet = ref<Bet | null>(null);
   let idemKey = newIdempotencyKey();
+  /** The player's unused free bets, and the one chosen as this bet's stake (if any). */
+  const freeBets = ref<FreeBet[]>([]);
+  const freeBetId = ref<number | null>(null);
+  const freeBet = computed(() => freeBets.value.find((f) => f.id === freeBetId.value) ?? null);
+
+  async function loadFreeBets() {
+    try {
+      freeBets.value = (await get<{ active: FreeBet[] }>('/bonuses')).active;
+      if (freeBetId.value && !freeBet.value) freeBetId.value = null;
+    } catch {
+      freeBets.value = [];
+      freeBetId.value = null;
+    }
+  }
 
   const live = useLive();
 
-  watch([selections, stake, acceptAny], () => {
+  watch([selections, stake, acceptAny, freeBetId], () => {
     save(KEY, { selections: selections.value, stake: stake.value, acceptAny: acceptAny.value });
     idemKey = newIdempotencyKey();
     error.value = null;
@@ -53,7 +67,16 @@ export const useBetslip = defineStore('betslip', () => {
   const totalOdds = computed(() => combineOdds(items.value.map((i) => i.current)));
   const hasChanges = computed(() => items.value.some((i) => i.changed));
   const hasUnavailable = computed(() => items.value.some((i) => i.status !== 'active'));
-  const breakdown = computed(() => computePayout(toCents(stake.value || 0), count.value ? totalOdds.value : 0, useUi().config.tax));
+  const breakdown = computed(() => {
+    const tax = useUi().config.tax;
+    const fb = freeBet.value;
+    if (!fb) return { ...computePayout(toCents(stake.value || 0), count.value ? totalOdds.value : 0, tax), free: false };
+    // A free bet pays the winnings only (the stake was ours) and has no excise.
+    const gross = Math.round(fb.amount * (count.value ? totalOdds.value : 0));
+    const winnings = Math.max(0, gross - fb.amount);
+    const wht = Math.round(winnings * tax.wht);
+    return { stake: fb.amount, excise: 0, netStake: fb.amount, gross, winnings, wht, payout: winnings - wht, free: true };
+  });
 
   const isSelected = (outcomeId: number) => selections.value.some((s) => s.outcomeId === outcomeId);
 
@@ -101,11 +124,16 @@ export const useBetslip = defineStore('betslip', () => {
     try {
       const r = await post<{ bet: Bet; balance: number }>('/bets', {
         selections: selections.value.map((s) => ({ outcomeId: s.outcomeId, odds: s.odds })),
-        stake: stake.value,
+        stake: freeBet.value ? freeBet.value.amount / 100 : stake.value,
         acceptOddsChanges: acceptAny.value,
         idempotencyKey: idemKey,
+        freeBetId: freeBetId.value,
       });
       lastBet.value = r.bet;
+      if (freeBetId.value) {
+        freeBetId.value = null;
+        void loadFreeBets();
+      }
       clear();
       return r;
     } catch (e) {
@@ -137,6 +165,7 @@ export const useBetslip = defineStore('betslip', () => {
 
   return {
     selections, stake, acceptAny, placing, error, lastBet, items, count, totalOdds, hasChanges, hasUnavailable, breakdown,
+    freeBets, freeBetId, freeBet, loadFreeBets,
     isSelected, toggle, remove, clear, acceptChanges, removeUnavailable, place, share, loadShared,
   };
 });

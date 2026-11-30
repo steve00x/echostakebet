@@ -68,6 +68,40 @@ function migrate(db: DB): void {
     db.exec('PRAGMA foreign_keys = ON');
   }
   db.exec('CREATE INDEX IF NOT EXISTS crash_bets_user ON crash_bets(user_id, id)');
+  // ---- Player features: bonuses, referrals, push, partial cash-out, bet builder, edit bet, streams ----
+  db.exec(`CREATE TABLE IF NOT EXISTS free_bets (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    amount INTEGER NOT NULL,
+    min_odds REAL NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'used', 'expired', 'revoked')),
+    expires_at INTEGER NOT NULL,
+    source_key TEXT UNIQUE,
+    used_bet_id INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS free_bets_user ON free_bets(user_id, status)');
+  db.exec(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS push_user ON push_subscriptions(user_id)');
+  addColumn('users', 'referral_code', 'TEXT');
+  addColumn('users', 'referred_by', 'INTEGER');
+  addColumn('users', 'prefs', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_referral ON users(referral_code) WHERE referral_code IS NOT NULL');
+  addColumn('bets', 'free_bet_id', 'INTEGER');
+  addColumn('bets', 'builder', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('bets', 'parent_bet_id', 'INTEGER');
+  addColumn('bets', 'cashed_out_part', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('matches', 'stream_url', 'TEXT');
+  addColumn('matches', 'reminded', 'INTEGER NOT NULL DEFAULT 0');
+
   // Refresh the original crash promo copy on databases seeded before the redesign.
   db.prepare("UPDATE promotions SET title = 'Ride the Comet', summary = 'Our original crash game: two bets a round, cash out before it crashes.' WHERE slug = 'crash-rocket' AND summary LIKE '%flies away%'").run();
   db.exec("CREATE INDEX IF NOT EXISTS crash_bets_wins ON crash_bets(status, created_at)");

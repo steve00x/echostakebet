@@ -42,9 +42,12 @@ watch(
     if (id) {
       favorites.load();
       notes.load();
+      slip.loadFreeBets();
     } else {
       favorites.clear();
       notes.clear();
+      slip.freeBets = [];
+      slip.freeBetId = null;
     }
   },
 );
@@ -54,7 +57,10 @@ onMounted(() => {
   ui.applyTheme();
   ui.loadConfig();
   ui.loadSports();
-  live.connect();
+  // A new free bet (promo notification) shows up in the betslip straight away.
+  live.connect().on('notification', (n: { kind: string }) => {
+    if (n.kind === 'promo' && auth.loggedIn) slip.loadFreeBets();
+  });
   timers.push(setInterval(() => auth.refreshMe(), 30_000));
   timers.push(setInterval(() => ui.loadSports(), 60_000));
 });

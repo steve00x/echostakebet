@@ -17,10 +17,10 @@ const total = computed(() => ui.sports.reduce((n, s) => n + s.liveCount, 0));
   <div class="page">
     <header class="hero">
       <div>
-        <span class="eyebrow">In play</span>
-        <h1>Live now <span class="count num">{{ total }}</span></h1>
+        <span class="eyebrow">{{ $t('In play') }}</span>
+        <h1>{{ $t('Live now') }} <span class="count num">{{ total }}</span></h1>
       </div>
-      <span class="conn small" :class="{ on: live.connected }"><span class="pulse" /> {{ live.connected ? 'Streaming odds' : 'Connecting…' }}</span>
+      <span class="conn small" :class="{ on: live.connected }"><span class="pulse" /> {{ live.connected ? $t('Streaming odds') : $t('Connecting…') }}</span>
     </header>
     <SportChips base="/live" :active="sport ?? null" show-all all-to="/live" />
     <MatchList :sport="sport" tab="live" :limit="50" empty-text="No live matches right now. New fixtures kick off every few minutes." />

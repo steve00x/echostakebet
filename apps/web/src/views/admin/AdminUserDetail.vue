@@ -22,6 +22,8 @@ const error = ref<string | null>(null);
 const adjAmount = ref<number | null>(null);
 const adjReason = ref('');
 const susReason = ref('');
+const fbAmount = ref<number | null>(null);
+const fbReason = ref('');
 const busy = ref(false);
 
 async function load() {
@@ -41,6 +43,20 @@ async function adjust() {
     adjAmount.value = null;
     adjReason.value = '';
     await load();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : 'Failed', 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function grantFreeBet() {
+  busy.value = true;
+  try {
+    await post(`/admin/users/${route.params.id}/free-bets`, { amountKes: fbAmount.value, reason: fbReason.value });
+    ui.toast('Free bet sent. The player has been notified.', 'success');
+    fbAmount.value = null;
+    fbReason.value = '';
   } catch (e) {
     ui.toast(e instanceof ApiError ? e.message : 'Failed', 'error');
   } finally {
@@ -115,6 +131,14 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
               <input id="adj" v-model.number="adjAmount" class="input" type="number" step="1" placeholder="e.g. 500 or -200" />
               <input v-model="adjReason" class="input" placeholder="Reason" aria-label="Adjustment reason" />
               <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || !adjAmount || adjReason.trim().length < 3">Apply</button>
+            </div>
+          </form>
+          <form @submit.prevent="grantFreeBet">
+            <label class="small muted" for="fb">Give a free bet (KES, valid 7 days)</label>
+            <div class="row">
+              <input id="fb" v-model.number="fbAmount" class="input" type="number" min="1" max="100000" step="1" placeholder="e.g. 100" />
+              <input v-model="fbReason" class="input" placeholder="Reason the player will see" aria-label="Free bet reason" />
+              <button class="btn btn-sm" :aria-busy="busy" :disabled="busy || !fbAmount || fbReason.trim().length < 3">Send</button>
             </div>
           </form>
           <div v-if="d.user.role !== 'admin' || d.user.suspended">

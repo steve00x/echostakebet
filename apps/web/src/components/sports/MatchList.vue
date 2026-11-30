@@ -95,7 +95,7 @@ watch(() => [props.sport, props.competition, props.tab], () => load());
     </div>
     <div v-else-if="error" class="card empty">
       <p>{{ error }}</p>
-      <button class="btn btn-sm" @click="load()">Try again</button>
+      <button class="btn btn-sm" @click="load()">{{ $t('Try again') }}</button>
     </div>
     <div v-else-if="!visible.length" class="card empty">{{ emptyText }}</div>
     <template v-else>
@@ -105,7 +105,7 @@ watch(() => [props.sport, props.competition, props.tab], () => load());
             <span class="gico"><AppIcon :name="g.sport" :size="16" /></span>
             <span>
               <span class="gcat">{{ g.category }}</span>
-              <strong>{{ g.title }}</strong>
+              <strong>{{ $t(g.title) }}</strong>
             </span>
           </RouterLink>
           <span class="gcount num">{{ g.matches.length }}</span>

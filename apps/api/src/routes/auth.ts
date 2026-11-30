@@ -26,10 +26,15 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   app.post('/auth/register', { config: authRateLimit }, async (req) => {
     const body = parse(
-      z.object({ phone, password, acceptTerms: z.literal(true, { message: 'You must accept the terms' }), confirmAge: z.literal(true, { message: 'You must be 18 or older' }) }),
+      z.object({
+        phone, password,
+        acceptTerms: z.literal(true, { message: 'You must accept the terms' }),
+        confirmAge: z.literal(true, { message: 'You must be 18 or older' }),
+        ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional().catch(undefined),
+      }),
       req.body,
     );
-    const devCode = await auth.register(db, sms, body.phone, body.password);
+    const devCode = await auth.register(db, sms, body.phone, body.password, Date.now(), body.ref);
     return { phone: maskPhone(body.phone), otpSent: true, ...dev(devCode) };
   });
 
