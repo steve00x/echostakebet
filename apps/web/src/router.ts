@@ -63,6 +63,7 @@ const routes: RouteRecordRaw[] = [
     ],
   },
 
+  { path: '/help', name: 'help', component: () => import('./views/HelpView.vue'), meta: { title: 'Help & FAQ' } },
   { path: '/legal/:page?', name: 'legal', component: () => import('./views/LegalView.vue'), meta: { title: 'Legal' } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: 'Not found' } },
 ];

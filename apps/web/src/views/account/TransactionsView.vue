@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { get } from '@/api/client';
-import { dateTime, formatKES } from '@/utils/format';
+import { dateTime, formatKESExact } from '@/utils/format';
 
 interface Tx { id: number; amount: number; kind: string; description: string; createdAt: number }
 const items = ref<Tx[] | null>(null);
@@ -28,7 +28,7 @@ onMounted(load);
             <div class="desc">{{ t.description }}</div>
             <div class="muted small">{{ dateTime(t.createdAt) }}</div>
           </div>
-          <div class="amt num" :class="t.amount >= 0 ? 'up' : 'down'">{{ t.amount >= 0 ? '+' : '−' }}{{ formatKES(Math.abs(t.amount)).replace('KES ', '') }}</div>
+          <div class="amt num" :class="t.amount >= 0 ? 'up' : 'down'">{{ t.amount >= 0 ? '+' : '−' }}{{ formatKESExact(Math.abs(t.amount)).replace('KES ', '') }}</div>
         </div>
         <div v-if="items.length < total" class="empty" style="padding: 12px">
           <button class="btn btn-ghost btn-sm" @click="page++; load()">Load more</button>

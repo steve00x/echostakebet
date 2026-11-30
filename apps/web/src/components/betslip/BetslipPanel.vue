@@ -186,7 +186,7 @@ function done(goToBets: boolean) {
         <button
           class="btn btn-block place"
           :class="action.kind === 'place' ? 'btn-primary' : action.kind === 'accept' ? 'btn-primary' : 'btn-primary'"
-          :disabled="slip.placing || (action.kind === 'place' && !!stakeError)"
+          :aria-busy="slip.placing" :disabled="slip.placing || (action.kind === 'place' && !!stakeError)"
           @click="primary"
         >
           {{ slip.placing ? 'Placing…' : action.label }}

@@ -65,7 +65,7 @@ const short = (h: string) => `${h.slice(0, 16)}…${h.slice(-8)}`;
         point from it, so the result cannot be changed after bets are placed. This check runs in your browser, not on our server.
       </p>
 
-      <p v-if="loading" class="small muted">Loading round…</p>
+      <div v-if="loading" class="skeleton" style="height: 120px; border-radius: var(--r)" aria-label="Loading round" />
       <template v-else-if="round">
         <dl class="facts small">
           <div><dt>Crash point</dt><dd class="num">{{ round.crashPoint != null ? `${round.crashPoint.toFixed(2)}x` : 'In progress' }}</dd></div>

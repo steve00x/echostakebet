@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
 import { usePaged } from './usePaged';
-import { dateTime, formatKES } from '@/utils/format';
+import { dateTime, formatKESExact } from '@/utils/format';
 import { useUi } from '@/stores/ui';
 
 const ui = useUi();
@@ -28,7 +28,7 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
             <td class="num">#{{ p.id }}</td>
             <td><RouterLink :to="`/admin/users/${p.userId}`" class="section-link">{{ p.phone }}</RouterLink></td>
             <td>{{ p.direction === 'deposit' ? 'Deposit' : 'Withdrawal' }}</td>
-            <td class="r num" :class="p.direction === 'deposit' ? 'up' : ''">{{ p.direction === 'deposit' ? '+' : '−' }}{{ formatKES(p.amount) }}</td>
+            <td class="r num" :class="p.direction === 'deposit' ? 'up' : ''">{{ p.direction === 'deposit' ? '+' : '−' }}{{ formatKESExact(p.amount) }}</td>
             <td><span class="status-pill" :class="p.status">{{ p.status }}</span></td>
             <td class="muted">{{ p.receipt || p.failureReason || '—' }}</td>
             <td class="muted">{{ dateTime(p.createdAt) }}</td>

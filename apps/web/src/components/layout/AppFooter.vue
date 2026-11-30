@@ -3,10 +3,12 @@ import { computed } from 'vue';
 import BrandLogo from '../BrandLogo.vue';
 import AppIcon from '../AppIcon.vue';
 import { useUi } from '@/stores/ui';
+import { usePwaInstall } from '@/composables/usePwaInstall';
 
 const ui = useUi();
 const company = computed(() => ui.brand.company || 'EchoStake');
 const year = new Date().getFullYear();
+const pwa = usePwaInstall();
 </script>
 
 <template>
@@ -21,6 +23,7 @@ const year = new Date().getFullYear();
           <a v-if="ui.brand.supportPhone" :href="`tel:${ui.brand.supportPhone.replace(/\s/g, '')}`"><AppIcon name="phone" :size="14" /> {{ ui.brand.supportPhone }}</a>
           <a v-if="ui.brand.supportEmail" :href="`mailto:${ui.brand.supportEmail}`"><AppIcon name="info" :size="14" /> {{ ui.brand.supportEmail }}</a>
         </p>
+        <button v-if="pwa.canInstall.value" class="btn btn-ghost btn-sm install" @click="pwa.install()"><AppIcon name="download" :size="16" /> Install the app</button>
       </div>
       <nav class="cols" aria-label="Footer">
         <div>
@@ -32,6 +35,7 @@ const year = new Date().getFullYear();
         </div>
         <div>
           <strong>Help</strong>
+          <RouterLink to="/help">Help &amp; FAQ</RouterLink>
           <RouterLink to="/legal/rules">Betting rules</RouterLink>
           <RouterLink to="/legal/responsible-gaming">Responsible gaming</RouterLink>
           <RouterLink to="/promotions">Promotions</RouterLink>
@@ -51,6 +55,15 @@ const year = new Date().getFullYear();
         <RouterLink to="/account/responsible-gaming">Responsible gaming</RouterLink>.
       </p>
     </div>
+
+    <ul class="trust" aria-label="Our commitments">
+      <li><span class="tb age-mini">18+</span><span>Adults only</span></li>
+      <li><AppIcon name="shield" :size="18" /><span>Responsible gaming tools</span></li>
+      <li><span class="tb mpesa">M</span><span>M-Pesa deposits &amp; withdrawals</span></li>
+      <li><AppIcon name="lock" :size="18" /><span>Encrypted &amp; secure</span></li>
+      <li><AppIcon name="check-circle" :size="18" /><span>Provably fair crash</span></li>
+      <li v-if="ui.brand.licence"><AppIcon name="flag" :size="18" /><span>BCLB licence {{ ui.brand.licence }}</span></li>
+    </ul>
 
     <p v-if="ui.testPayments" class="test small" role="note">
       <AppIcon name="info" :size="14" />
@@ -92,6 +105,9 @@ const year = new Date().getFullYear();
   gap: 6px;
   color: var(--text);
   font-weight: 600;
+}
+.install {
+  margin-top: 12px;
 }
 .cols {
   display: grid;
@@ -158,6 +174,48 @@ const year = new Date().getFullYear();
 }
 .legal {
   margin: 0;
+}
+.trust {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trust li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 8px;
+  border-radius: var(--pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.trust li > :first-child {
+  color: var(--text);
+}
+.tb {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 800;
+  font-family: var(--display);
+}
+.trust .age-mini {
+  border: 1.5px solid var(--danger);
+  color: var(--danger);
+}
+.trust .mpesa {
+  background: #4caf50;
+  color: #fff;
+  font-size: 12px;
 }
 @media (max-width: 760px) {
   .top {

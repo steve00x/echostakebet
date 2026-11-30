@@ -56,7 +56,7 @@ async function remove() {
       <form @submit.prevent="change">
         <div class="field"><label for="cur">Current password</label><input id="cur" v-model="current" class="input" type="password" autocomplete="current-password" required /></div>
         <div class="field"><label for="new">New password</label><input id="new" v-model="next" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
-        <button class="btn btn-primary" :disabled="busy || next.length < 8 || !current">Update password</button>
+        <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || next.length < 8 || !current">Update password</button>
       </form>
     </section>
     <section class="card card-pad danger-zone">
@@ -66,7 +66,7 @@ async function remove() {
       <form @submit.prevent="remove">
         <div class="field"><label for="dpw">Password</label><input id="dpw" v-model="delPw" class="input" type="password" autocomplete="current-password" required /></div>
         <div class="field"><label for="dc">Type DELETE to confirm</label><input id="dc" v-model="delConfirm" class="input" autocomplete="off" required /></div>
-        <button class="btn btn-danger" :disabled="busy || delConfirm !== 'DELETE' || !delPw">Delete my account</button>
+        <button class="btn btn-danger" :aria-busy="busy" :disabled="busy || delConfirm !== 'DELETE' || !delPw">Delete my account</button>
       </form>
     </section>
   </div>

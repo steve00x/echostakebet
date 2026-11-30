@@ -51,7 +51,7 @@ async function takeBreak() {
       <p v-if="auth.user?.dailyDepositLimit" class="small">Current limit: <strong>{{ formatKES(auth.user.dailyDepositLimit) }}</strong></p>
       <form class="row" @submit.prevent="saveLimit()">
         <input v-model.number="limit" class="input" type="number" min="10" max="1000000" placeholder="Amount in KES" aria-label="Daily deposit limit" required />
-        <button class="btn btn-primary" :disabled="busy || !limit">Save</button>
+        <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || !limit">Save</button>
         <button v-if="auth.user?.dailyDepositLimit" type="button" class="btn btn-ghost" :disabled="busy" @click="saveLimit(true)">Remove</button>
       </form>
     </section>
@@ -72,7 +72,7 @@ async function takeBreak() {
         <p>You won't be able to bet or deposit for {{ days === 1 ? '24 hours' : `${days} days` }}. Continue?</p>
         <div class="row">
           <button class="btn btn-ghost btn-sm" @click="confirmBreak = false">Cancel</button>
-          <button class="btn btn-danger btn-sm" :disabled="busy" @click="takeBreak">Yes, start break</button>
+          <button class="btn btn-danger btn-sm" :aria-busy="busy" :disabled="busy" @click="takeBreak">Yes, start break</button>
         </div>
       </div>
     </section>

@@ -11,10 +11,12 @@ import MenuSheet from './components/layout/MenuSheet.vue';
 import AppFooter from './components/layout/AppFooter.vue';
 import BottomSheet from './components/BottomSheet.vue';
 import ToastStack from './components/ToastStack.vue';
+import RouteProgress from './components/layout/RouteProgress.vue';
 import BetslipPanel from './components/betslip/BetslipPanel.vue';
 import { useUi } from './stores/ui';
 import { useLive } from './stores/live';
 import { useAuth } from './stores/auth';
+import { useBetslip } from './stores/betslip';
 
 const ui = useUi();
 const live = useLive();
@@ -25,7 +27,10 @@ const favorites = useFavorites();
 const notes = useNotifications();
 
 const isAdmin = computed(() => route.matched.some((r) => r.meta.layout === 'admin'));
-const showSlip = computed(() => !isAdmin.value && route.name !== 'betslip');
+// The betslip column belongs on betting pages; elsewhere it appears only once it has picks.
+const BETTING_PAGES = new Set(['home', 'sports', 'sport', 'competition', 'match', 'live', 'live-sport', 'search', 'share']);
+const slip = useBetslip();
+const showSlip = computed(() => !isAdmin.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
 const announcementHidden = ref(false);
 
 // Per-user data and the socket's private room follow the signed-in account.
@@ -58,6 +63,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
 
 <template>
   <div class="shell">
+    <RouteProgress />
     <AppRail />
     <div class="frame">
       <TopBar />

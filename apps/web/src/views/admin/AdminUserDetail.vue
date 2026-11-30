@@ -5,7 +5,7 @@ import GroupedBarChart from '@/components/charts/GroupedBarChart.vue';
 import { ApiError, get, post } from '@/api/client';
 import type { UserStats } from '@/api/types';
 import { useUi } from '@/stores/ui';
-import { compactKES, dateTime, dayLabel, formatKES, odds, percent } from '@/utils/format';
+import { compactKES, dateTime, dayLabel, formatKES, formatKESExact, odds, percent } from '@/utils/format';
 
 interface Detail {
   user: { id: number; phone: string; role: string; verified: boolean; createdAt: number; suspended: boolean; suspendedReason: string | null; excludedUntil: number | null; dailyDepositLimit: number | null; balance: number };
@@ -84,7 +84,7 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
         </div>
         <div class="bal">
           <span class="stat-label">Balance</span>
-          <span class="stat-value">{{ formatKES(d.user.balance) }}</span>
+          <span class="stat-value">{{ formatKESExact(d.user.balance) }}</span>
         </div>
       </section>
 
@@ -114,14 +114,14 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
             <div class="row">
               <input id="adj" v-model.number="adjAmount" class="input" type="number" step="1" placeholder="e.g. 500 or -200" />
               <input v-model="adjReason" class="input" placeholder="Reason" aria-label="Adjustment reason" />
-              <button class="btn btn-primary btn-sm" :disabled="busy || !adjAmount || adjReason.trim().length < 3">Apply</button>
+              <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || !adjAmount || adjReason.trim().length < 3">Apply</button>
             </div>
           </form>
           <div v-if="d.user.role !== 'admin' || d.user.suspended">
             <label class="small muted" for="sus">{{ d.user.suspended ? 'Reinstate account' : 'Suspend account (logs the user out everywhere)' }}</label>
             <div class="row">
               <input id="sus" v-model="susReason" class="input" placeholder="Reason" />
-              <button v-if="!d.user.suspended" class="btn btn-danger btn-sm" :disabled="busy || susReason.trim().length < 3" @click="setSuspended(true)">Suspend</button>
+              <button v-if="!d.user.suspended" class="btn btn-danger btn-sm" :aria-busy="busy" :disabled="busy || susReason.trim().length < 3" @click="setSuspended(true)">Suspend</button>
               <button v-else class="btn btn-sm" :disabled="busy" @click="setSuspended(false)">Reinstate</button>
             </div>
           </div>

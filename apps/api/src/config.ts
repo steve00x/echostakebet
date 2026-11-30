@@ -52,6 +52,8 @@ export const config = {
     licence: env.BCLB_LICENCE_NUMBER ?? '',
     supportPhone: env.SUPPORT_PHONE ?? '',
     supportEmail: env.SUPPORT_EMAIL ?? '',
+    /** WhatsApp number for the chat button, e.g. 254712345678 (digits only). */
+    whatsapp: (env.SUPPORT_WHATSAPP ?? '').replace(/\D/g, ''),
     address: env.COMPANY_ADDRESS ?? '',
   },
 

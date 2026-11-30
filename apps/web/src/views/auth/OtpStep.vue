@@ -40,7 +40,7 @@ async function resend() {
       />
     </div>
     <slot />
-    <button class="btn btn-primary btn-block" type="submit" :disabled="busy || code.length !== 6">{{ busy ? 'Checking…' : 'Verify' }}</button>
+    <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || code.length !== 6">{{ busy ? 'Checking…' : 'Verify' }}</button>
     <p class="small center">
       Didn't get it? <button type="button" class="link" @click="resend">Resend code</button>
     </p>

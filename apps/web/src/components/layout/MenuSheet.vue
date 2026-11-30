@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { usePwaInstall } from '@/composables/usePwaInstall';
 import { useRouter } from 'vue-router';
 import BottomSheet from '../BottomSheet.vue';
 import AppIcon from '../AppIcon.vue';
 import { useUi } from '@/stores/ui';
 import { useAuth } from '@/stores/auth';
-import { formatKES } from '@/utils/format';
+import { formatKESExact } from '@/utils/format';
 
 const ui = useUi();
 const auth = useAuth();
@@ -22,6 +23,11 @@ async function logout() {
   router.push('/');
 }
 
+const pwa = usePwaInstall();
+async function installApp() {
+  if (await pwa.install()) ui.toast('EchoStake was added to your home screen', 'success');
+}
+
 const products = [
   { to: '/live', label: 'Live', icon: 'live' },
   { to: '/centre', label: 'Scores', icon: 'scoreboard' },
@@ -29,6 +35,8 @@ const products = [
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy' },
   { to: '/crash', label: 'Crash', icon: 'rocket' },
   { to: '/promotions', label: 'Offers', icon: 'gift' },
+  { to: '/results', label: 'Results', icon: 'list' },
+  { to: '/help', label: 'Help', icon: 'help' },
 ];
 </script>
 
@@ -38,7 +46,7 @@ const products = [
       <div v-if="auth.user" class="account card">
         <div>
           <div class="muted small">{{ auth.user.phone }}</div>
-          <div class="bal num">{{ formatKES(auth.user.balance) }}</div>
+          <div class="bal num">{{ formatKESExact(auth.user.balance) }}</div>
         </div>
         <div class="acts">
           <button class="btn btn-primary btn-sm" @click="go('/account/deposit')">Deposit</button>
@@ -65,6 +73,7 @@ const products = [
           <button v-if="auth.user.role === 'admin'" class="li admin" @click="go('/admin')"><AppIcon name="shield" :size="18" />Admin console</button>
           <button class="li" @click="go('/account/responsible-gaming')"><AppIcon name="shield" :size="18" />Responsible gaming</button>
         </template>
+        <button v-if="pwa.canInstall.value" class="li install" @click="installApp"><AppIcon name="download" :size="18" />Install the EchoStake app</button>
         <button class="li" @click="ui.toggleTheme()">
           <AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="18" />{{ ui.theme === 'dark' ? 'Light theme' : 'Dark theme' }}
         </button>

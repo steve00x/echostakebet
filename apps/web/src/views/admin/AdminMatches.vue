@@ -140,7 +140,7 @@ async function confirmVoid() {
           </div>
           <div class="nf-actions">
             <button type="button" class="btn btn-ghost btn-sm" @click="showNew = false">Cancel</button>
-            <button class="btn btn-primary btn-sm" :disabled="busy || !nf.competitionId || !nf.home || !nf.away || !nf.start">Schedule fixture</button>
+            <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || !nf.competitionId || !nf.home || !nf.away || !nf.start">Schedule fixture</button>
           </div>
           <p class="muted small hint">Odds are priced automatically from team ratings. A team can't play twice within 3 hours.</p>
         </form>
@@ -151,7 +151,7 @@ async function confirmVoid() {
         <div class="row">
           <input v-model="reason" class="input" placeholder="Reason (e.g. fixture cancelled)" aria-label="Void reason" />
           <button class="btn btn-ghost btn-sm" @click="voiding = null">Cancel</button>
-          <button class="btn btn-danger btn-sm" :disabled="busy || reason.trim().length < 3" @click="confirmVoid">Void match</button>
+          <button class="btn btn-danger btn-sm" :aria-busy="busy" :disabled="busy || reason.trim().length < 3" @click="confirmVoid">Void match</button>
         </div>
       </div>
 
@@ -160,7 +160,7 @@ async function confirmVoid() {
         <div class="row">
           <input v-model="newStart" class="input" type="datetime-local" aria-label="New kick-off" />
           <button class="btn btn-ghost btn-sm" @click="rescheduling = null">Cancel</button>
-          <button class="btn btn-primary btn-sm" :disabled="busy || !newStart" @click="saveReschedule">Save</button>
+          <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || !newStart" @click="saveReschedule">Save</button>
         </div>
       </div>
 

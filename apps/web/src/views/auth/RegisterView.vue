@@ -99,7 +99,7 @@ async function verify(code: string) {
           <RouterLink to="/legal/privacy" target="_blank" style="color: var(--coral)">Privacy Policy</RouterLink></span>
       </label>
       <p v-if="touched && errors.terms" class="field-error">{{ errors.terms }}</p>
-      <button class="btn btn-primary btn-block" type="submit" :disabled="busy">{{ busy ? 'Creating account…' : 'Register' }}</button>
+      <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy">{{ busy ? 'Creating account…' : 'Register' }}</button>
       <p class="alt">Already have an account? <RouterLink :to="{ name: 'login', query: route.query }">Log in</RouterLink></p>
     </form>
   </section>

@@ -79,7 +79,7 @@ async function create() {
         <label class="check"><input v-model="form.featured" type="checkbox" /> Feature on homepage</label>
         <div class="row">
           <button type="button" class="btn btn-ghost btn-sm" @click="showCreate = false">Cancel</button>
-          <button class="btn btn-primary btn-sm" :disabled="busy || teamList.length < 4 || !form.name.trim() || !form.category.trim()">Create league</button>
+          <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || teamList.length < 4 || !form.name.trim() || !form.category.trim()">Create league</button>
         </div>
       </form>
     </Transition>
@@ -105,7 +105,7 @@ async function create() {
                 <td>
                   <form v-if="editing === c.id" class="inline" @submit.prevent="saveName(c)">
                     <input v-model="editName" class="input sm" aria-label="League name" />
-                    <button class="btn btn-primary btn-sm" :disabled="busy || editName.trim().length < 2">Save</button>
+                    <button class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || editName.trim().length < 2">Save</button>
                     <button type="button" class="btn btn-ghost btn-sm" @click="editing = null">Cancel</button>
                   </form>
                   <span v-else class="nm">

@@ -1,4 +1,4 @@
-export { formatKES } from '@shared/money';
+export { formatKES, formatKESExact } from '@shared/money';
 
 const TZ = 'Africa/Nairobi';
 const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ });

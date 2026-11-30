@@ -11,5 +11,7 @@ import '@fontsource/space-grotesk/700.css';
 import './styles/main.css';
 import App from './App.vue';
 import { router } from './router';
+import { registerServiceWorker } from './composables/usePwaInstall';
 
 createApp(App).use(createPinia()).use(router).mount('#app');
+registerServiceWorker();

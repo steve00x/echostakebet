@@ -5,7 +5,7 @@ import { get, post } from '@/api/client';
 import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
-import { formatKES } from '@/utils/format';
+import { formatKES, formatKESExact } from '@/utils/format';
 
 const auth = useAuth();
 const ui = useUi();
@@ -59,7 +59,7 @@ async function respond(approve: boolean) {
 function finish(balance: number) {
   clearInterval(poll);
   auth.setBalance(balance);
-  if (payment.value?.status === 'completed') ui.toast(`${formatKES(payment.value.amount)} deposited`, 'success');
+  if (payment.value?.status === 'completed') ui.toast(`${formatKESExact(payment.value.amount)} deposited`, 'success');
 }
 
 function reset() {
@@ -90,7 +90,7 @@ onBeforeUnmount(() => clearInterval(poll));
           <label for="ph">M-Pesa number</label>
           <input id="ph" v-model="phone" class="input" type="tel" inputmode="tel" required />
         </div>
-        <button class="btn btn-primary btn-block" type="submit" :disabled="busy || !amount">{{ busy ? 'Sending request…' : `Deposit ${amount ? formatKES(amount * 100) : ''}` }}</button>
+        <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !amount">{{ busy ? 'Sending request…' : `Deposit ${amount ? formatKES(amount * 100) : ''}` }}</button>
       </form>
       <p v-if="ui.testPayments" class="muted small note">
         <AppIcon name="info" :size="14" /> Payments are simulated and no money is moved.
@@ -106,7 +106,7 @@ onBeforeUnmount(() => clearInterval(poll));
       <template v-if="payment.status === 'pending'">
         <div class="spinner" aria-hidden="true" />
         <h2>Check your phone</h2>
-        <p class="muted">We sent an M-Pesa prompt for <strong>{{ formatKES(payment.amount) }}</strong> to {{ payment.phone }}. Enter your PIN on your phone to complete.</p>
+        <p class="muted">We sent an M-Pesa prompt for <strong>{{ formatKESExact(payment.amount) }}</strong> to {{ payment.phone }}. Enter your PIN on your phone to complete.</p>
         <p v-if="!ui.testPayments" class="muted small">No prompt? Check that your phone is on and unlocked, then try again in a minute. This page updates automatically.</p>
 
         <div v-if="ui.config.payments.simulated" class="sim">
@@ -114,14 +114,14 @@ onBeforeUnmount(() => clearInterval(poll));
           <p class="small muted">No real prompt is sent. Choose how the customer responds:</p>
           <div class="sim-btns">
             <button class="btn btn-ghost" :disabled="busy" @click="respond(false)">Decline</button>
-            <button class="btn btn-primary" :disabled="busy" @click="respond(true)">Approve payment</button>
+            <button class="btn btn-primary" :aria-busy="busy" :disabled="busy" @click="respond(true)">Approve payment</button>
           </div>
         </div>
       </template>
       <template v-else-if="payment.status === 'completed'">
         <div class="result ok"><AppIcon name="check" :size="30" /></div>
         <h2>Deposit successful</h2>
-        <p class="muted">{{ formatKES(payment.amount) }} has been added to your balance.<br />Receipt {{ payment.receipt }}</p>
+        <p class="muted">{{ formatKESExact(payment.amount) }} has been added to your balance.<br />Receipt {{ payment.receipt }}</p>
         <div class="sim-btns">
           <button class="btn btn-ghost" @click="reset">Deposit again</button>
           <RouterLink to="/" class="btn btn-primary">Start betting</RouterLink>

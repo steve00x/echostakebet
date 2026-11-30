@@ -31,7 +31,7 @@ npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 
 Everything is switched by `apps/api/.env` (see `.env.example`). No code changes are needed.
 
-1. **Operator details:** set `COMPANY_NAME`, `BCLB_LICENCE_NUMBER`, `SUPPORT_PHONE`, `SUPPORT_EMAIL` and `COMPANY_ADDRESS`. They appear in the footer and legal pages.
+1. **Operator details:** set `COMPANY_NAME`, `BCLB_LICENCE_NUMBER`, `SUPPORT_PHONE`, `SUPPORT_EMAIL`, `SUPPORT_WHATSAPP` (digits only, e.g. 254712345678) and `COMPANY_ADDRESS`. They appear in the footer, the Help page (WhatsApp chat button) and the legal pages. `PUBLIC_BASE_URL` also makes link previews (WhatsApp, Facebook, X) use full image URLs.
 2. **M-Pesa (Daraja):**
    - Set `MPESA_MODE=daraja`, `MPESA_ENV=sandbox`, the consumer key and secret, shortcode and passkey (STK Push), the B2C shortcode, initiator name and security credential, plus `PUBLIC_BASE_URL` (https) and a long `MPESA_CALLBACK_SECRET`.
    - Restart, then use **Admin → Integrations → Test connection**.

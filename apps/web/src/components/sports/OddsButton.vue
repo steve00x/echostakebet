@@ -13,7 +13,7 @@ watch(
     if (o === undefined || n === o) return;
     flash.value = n > o ? 'up' : 'down';
     clearTimeout(timer);
-    timer = setTimeout(() => (flash.value = null), 2500);
+    timer = setTimeout(() => (flash.value = null), 4000);
   },
 );
 </script>
@@ -92,6 +92,30 @@ watch(
 }
 .flash-down {
   animation: flash-down 1.2s var(--ease);
+}
+/* Corner marker: green top-right when the price rises, red bottom-right when it falls. */
+.flash-up::after,
+.flash-down::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+}
+.flash-up::after {
+  top: 3px;
+  border-top: 7px solid var(--success);
+}
+.flash-down::after {
+  bottom: 3px;
+  border-bottom: 7px solid var(--danger);
+}
+.flash-up {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+.flash-down {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 .arrow {
   font-size: 12px;

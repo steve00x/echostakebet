@@ -13,6 +13,7 @@ import { useLive } from '@/stores/live';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 import { load, save } from '@/utils/storage';
+import { sfx, soundOn } from '@/utils/crashSound';
 
 const auth = useAuth();
 const live = useLive();
@@ -50,8 +51,10 @@ async function loadMine() {
   }
   try {
     const r = await get<{ bets: MyBet[]; balance: number }>('/crash/me');
-    bets[0] = r.bets.find((b) => b.slot === 0) ?? null;
-    bets[1] = r.bets.find((b) => b.slot === 1) ?? null;
+    // Keep a settled bet from the previous round so its result stays visible.
+    const keep = (slot: Slot) => (bets[slot] && bets[slot]!.status !== 'active' ? bets[slot] : null);
+    bets[0] = r.bets.find((b) => b.slot === 0) ?? keep(0);
+    bets[1] = r.bets.find((b) => b.slot === 1) ?? keep(1);
     if (bets[1]) twoBets.value = true;
     auth.setBalance(r.balance);
   } catch {
@@ -75,6 +78,11 @@ async function loadList() {
   }
 }
 watch([tab, topBy, () => auth.loggedIn], loadList);
+// A cash-out mid-round shows up in "My bets" straight away.
+watch(
+  () => [bets[0]?.status, bets[1]?.status],
+  () => tab.value === 'mine' && loadList(),
+);
 
 const roundStats = computed(() => ({
   count: players.value.length,
@@ -105,13 +113,25 @@ onMounted(async () => {
   const onState = (s: CrashStateDTO) => {
     const prev = state.value;
     applyState(s);
+    if (prev && prev.phase !== s.phase) {
+      if (s.phase === 'running') sfx.takeoff();
+      else if (s.phase === 'crashed') sfx.crash();
+    }
     if (s.phase === 'betting' && prev?.roundId !== s.roundId) players.value = [];
     if (s.phase === 'crashed') {
       loadMine();
       if (tab.value !== 'all') loadList();
     }
   };
-  const onPlayers = (p: Player[]) => (players.value = p);
+  const onPlayers = (p: Player[]) => {
+    players.value = p;
+    // An auto cash-out is settled on the server; fetch it straight away so the result shows instantly.
+    const due = ([0, 1] as Slot[]).some((sl) => {
+      const b = bets[sl];
+      return state.value?.phase === 'running' && b?.status === 'active' && b.autoCashout != null && multiplier.value >= b.autoCashout;
+    });
+    if (due) loadMine();
+  };
   sock.on('crash:state', onState);
   sock.on('crash:players', onPlayers);
   socketOff = () => {
@@ -121,6 +141,12 @@ onMounted(async () => {
 });
 
 watch(() => auth.loggedIn, loadMine);
+watch(
+  () => [bets[0]?.status, bets[1]?.status] as const,
+  (now, before) => {
+    if (now.some((st, i) => st === 'cashed_out' && before[i] === 'active')) sfx.cashout();
+  },
+);
 onBeforeUnmount(() => socketOff?.());
 
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -131,6 +157,9 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
     <div class="page-title">
       <h1><AppIcon name="rocket" /> Crash</h1>
       <span class="small muted">Original EchoStake game · provably fair</span>
+      <button class="btn btn-ghost btn-sm snd" :aria-pressed="soundOn" :aria-label="soundOn ? 'Turn sound off' : 'Turn sound on'" :title="soundOn ? 'Sound on' : 'Sound off'" @click="sfx.toggle()">
+        <AppIcon :name="soundOn ? 'volume' : 'mute'" :size="16" />
+      </button>
       <button class="btn btn-ghost btn-sm fair-btn" @click="openFair(history[0]?.roundId ?? null)"><AppIcon name="shield" :size="15" /> Fairness</button>
     </div>
 
@@ -204,7 +233,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
             <button v-for="b in mine" :key="`${b.roundId}-${b.slot}`" class="tr link" :class="{ won: b.status === 'cashed_out', lost: b.status === 'lost' }" @click="openFair(b.roundId)">
               <span><span class="muted">{{ timeOf(b.at) }}</span> #{{ b.roundId }}<span v-if="b.slot" class="muted"> · 2</span></span>
               <span class="num">{{ formatKES(b.stake) }}</span>
-              <span class="num">{{ b.status === 'cashed_out' ? `${b.cashoutAt?.toFixed(2)}x` : `${b.crashPoint.toFixed(2)}x` }}</span>
+              <span class="num">{{ b.status === 'cashed_out' ? `${b.cashoutAt?.toFixed(2)}x` : `${b.crashPoint?.toFixed(2) ?? '—'}x` }}</span>
               <span class="num">{{ b.status === 'cashed_out' ? formatKES(b.payout) : 'Lost' }}</span>
             </button>
           </template>
@@ -221,7 +250,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
             <span class="rank num">{{ i + 1 }}</span>
             <span class="who">
               <strong>{{ b.player }}</strong>
-              <span class="small muted">Bet {{ formatKES(b.stake) }} · round crashed at {{ b.crashPoint.toFixed(2) }}x</span>
+              <span class="small muted">Bet {{ formatKES(b.stake) }} · {{ b.crashPoint != null ? `round crashed at ${b.crashPoint.toFixed(2)}x` : 'round in progress' }}</span>
             </span>
             <span class="amt">
               <strong class="num up">{{ formatKES(b.payout) }}</strong>
@@ -257,6 +286,14 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.snd {
+  margin-left: auto;
+  width: 34px;
+  padding: 0;
+}
+.snd + .fair-btn {
+  margin-left: 0;
 }
 .fair-btn {
   margin-left: auto;

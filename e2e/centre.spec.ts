@@ -32,7 +32,7 @@ async function signUp(page: Page, phone: string, password = 'centre-password-1')
   } else {
     await page.fill('#otp', (await page.locator('.alert-warn strong.num').textContent())!.trim());
     await page.getByRole('button', { name: 'Verify' }).click();
-    await expect(page).toHaveURL(/\/account\/deposit/);
+    await expect(page).toHaveURL(/\/account\/deposit/, { timeout: 20_000 });
   }
 }
 

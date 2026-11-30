@@ -18,7 +18,7 @@ const DEFAULT_CONFIG: PublicConfig = {
   features: { betting: true, crash: true, registrations: true },
   announcement: null,
   testMode: { payments: true, sms: true },
-  brand: { company: '', licence: '', supportPhone: '', supportEmail: '', address: '' },
+  brand: { company: '', licence: '', supportPhone: '', supportEmail: '', whatsapp: '', address: '' },
 };
 
 export const useUi = defineStore('ui', () => {

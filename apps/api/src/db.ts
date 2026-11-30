@@ -68,6 +68,8 @@ function migrate(db: DB): void {
     db.exec('PRAGMA foreign_keys = ON');
   }
   db.exec('CREATE INDEX IF NOT EXISTS crash_bets_user ON crash_bets(user_id, id)');
+  // Refresh the original crash promo copy on databases seeded before the redesign.
+  db.prepare("UPDATE promotions SET title = 'Ride the Comet', summary = 'Our original crash game: two bets a round, cash out before it crashes.' WHERE slug = 'crash-rocket' AND summary LIKE '%flies away%'").run();
   db.exec("CREATE INDEX IF NOT EXISTS crash_bets_wins ON crash_bets(status, created_at)");
 }
 

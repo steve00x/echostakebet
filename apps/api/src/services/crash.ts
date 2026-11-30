@@ -146,7 +146,8 @@ export class CrashGame {
     const order = by === 'wins' ? 'cb.payout DESC' : 'cb.cashout_at DESC, cb.payout DESC';
     return all(
       this.db,
-      `SELECT cb.round_id, cb.stake, cb.cashout_at, cb.payout, cb.created_at, u.phone, r.crash_point
+      `SELECT cb.round_id, cb.stake, cb.cashout_at, cb.payout, cb.created_at, u.phone,
+              CASE WHEN r.crashed_at IS NOT NULL THEN r.crash_point END AS crash_point
          FROM crash_bets cb JOIN users u ON u.id = cb.user_id JOIN crash_rounds r ON r.id = cb.round_id
         WHERE cb.status = 'cashed_out' AND cb.created_at >= ? AND cb.cashout_at > 1
         ORDER BY ${order} LIMIT ?`,
@@ -157,13 +158,17 @@ export class CrashGame {
     }));
   }
 
-  /** A player's recent crash bets (finished rounds only). */
+  /**
+   * A player's settled crash bets: finished rounds, plus cash-outs in the round
+   * still in flight. The crash point stays hidden until that round ends.
+   */
   myHistory(userId: number, limit = 30) {
     return all(
       this.db,
-      `SELECT cb.round_id, cb.slot, cb.stake, cb.auto_cashout, cb.cashout_at, cb.payout, cb.status, cb.created_at, r.crash_point
+      `SELECT cb.round_id, cb.slot, cb.stake, cb.auto_cashout, cb.cashout_at, cb.payout, cb.status, cb.created_at,
+              CASE WHEN r.crashed_at IS NOT NULL THEN r.crash_point END AS crash_point
          FROM crash_bets cb JOIN crash_rounds r ON r.id = cb.round_id
-        WHERE cb.user_id = ? AND r.crashed_at IS NOT NULL ORDER BY cb.id DESC LIMIT ?`,
+        WHERE cb.user_id = ? AND (r.crashed_at IS NOT NULL OR cb.status = 'cashed_out') ORDER BY cb.id DESC LIMIT ?`,
       userId, limit,
     ).map((b) => ({
       roundId: b.round_id, slot: b.slot, stake: b.stake, autoCashout: b.auto_cashout, cashoutAt: b.cashout_at,

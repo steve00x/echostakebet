@@ -46,6 +46,12 @@ export function computePayout(
 }
 
 const fmt = new Intl.NumberFormat('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 });
+/** "KES 100" for whole shillings, "KES 89.60" when there are cents. */
 export function formatKES(cents: number): string {
+  return `KES ${Math.round(cents) % 100 === 0 ? whole.format(Math.round(cents) / 100) : fmt.format(cents / 100)}`;
+}
+/** Always two decimals: wallet balances, statements and receipts. */
+export function formatKESExact(cents: number): string {
   return `KES ${fmt.format(cents / 100)}`;
 }

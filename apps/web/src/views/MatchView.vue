@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import OddsButton from '@/components/sports/OddsButton.vue';
 import TeamCrest from '@/components/sports/TeamCrest.vue';
+import MatchTracker from '@/components/sports/MatchTracker.vue';
 import AppIcon from '@/components/AppIcon.vue';
 import SegTabs from '@/components/ui/SegTabs.vue';
 import MatchTimeline from '@/components/ui/MatchTimeline.vue';
@@ -87,6 +88,11 @@ const groups = computed(() => {
     .filter((d) => d.count > 0 || d.key === 'all');
 });
 const isFootball = computed(() => match.value?.sport === 'soccer');
+/** Live 1X2 / match-winner prices, used for the tracker's win-chance bar. */
+const winOdds = computed(() => {
+  const mk = match.value?.markets.find((x) => x.code === '1X2' || x.code === 'WIN');
+  return mk ? mk.outcomes.map((o) => live.outcome(o)) : [];
+});
 const goals = computed(() => (centre.value?.events ?? []).filter((e) => e.type === 'goal'));
 
 const tabs = computed(() => {
@@ -193,6 +199,21 @@ onBeforeUnmount(() => clearInterval(timer));
           <span class="num">{{ match.duration }}'</span>
         </div>
       </section>
+
+      <MatchTracker
+        v-if="m.status === 'live'"
+        :sport="match.sport"
+        :home="match.home"
+        :away="match.away"
+        :home-score="m.homeScore"
+        :away-score="m.awayScore"
+        :minute="m.minute"
+        :duration="match.duration"
+        :real="!!match.real"
+        :events="centre?.events ?? []"
+        :stats="centre?.stats ?? null"
+        :win-odds="m.suspended ? [] : winOdds"
+      />
 
       <SegTabs v-model="tab" label="Match sections" :options="tabs" />
 

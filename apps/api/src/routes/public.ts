@@ -14,6 +14,7 @@ import {
   compareTeams, competitionCentre, dayFixtures, leaders, listTeams, matchCentre, playerProfile, teamProfile,
 } from '../services/centre.ts';
 import { CRASH_LIMITS } from '../services/crash.ts';
+import { popularPicks } from '../services/popular.ts';
 import { config } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -101,6 +102,8 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   app.get('/jackpots', async () => jackpotOverview(db));
+
+  app.get('/popular', async () => ({ picks: popularPicks(db) }));
 
   app.get('/promotions', async () => ({
     promotions: all(db, 'SELECT * FROM promotions ORDER BY sort').map(promoDTO),

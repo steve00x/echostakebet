@@ -6,7 +6,7 @@ import AppIcon from '../AppIcon.vue';
 import NotificationBell from '../ui/NotificationBell.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
-import { formatKES } from '@/utils/format';
+import { formatKESExact } from '@/utils/format';
 
 const auth = useAuth();
 const ui = useUi();
@@ -34,7 +34,7 @@ function search() {
           <div class="wallet">
             <RouterLink to="/account" class="bal" aria-label="Balance">
               <span class="bal-label">Balance</span>
-              <span class="num">{{ formatKES(auth.user.balance) }}</span>
+              <span class="num">{{ formatKESExact(auth.user.balance) }}</span>
             </RouterLink>
             <RouterLink to="/account/deposit" class="topup" aria-label="Deposit"><AppIcon name="plus" :size="18" /><span>Deposit</span></RouterLink>
           </div>

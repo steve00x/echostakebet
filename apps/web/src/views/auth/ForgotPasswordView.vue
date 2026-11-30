@@ -57,7 +57,7 @@ async function reset() {
         <label for="phone">Phone number</label>
         <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" placeholder="07XX XXX XXX" required />
       </div>
-      <button class="btn btn-primary btn-block" :disabled="busy || !phone">{{ busy ? 'Sending…' : 'Send reset code' }}</button>
+      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || !phone">{{ busy ? 'Sending…' : 'Send reset code' }}</button>
     </form>
 
     <form v-else @submit.prevent="reset">
@@ -71,7 +71,7 @@ async function reset() {
         <label for="newpw">New password</label>
         <input id="newpw" v-model="password" class="input" type="password" autocomplete="new-password" minlength="8" required />
       </div>
-      <button class="btn btn-primary btn-block" :disabled="busy || code.length !== 6 || password.length < 8">{{ busy ? 'Saving…' : 'Set new password' }}</button>
+      <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || code.length !== 6 || password.length < 8">{{ busy ? 'Saving…' : 'Set new password' }}</button>
     </form>
     <p class="alt"><RouterLink to="/login">Back to log in</RouterLink></p>
   </section>

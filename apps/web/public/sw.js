@@ -1,0 +1,70 @@
+// EchoStake service worker: makes the app installable and keeps it usable on a
+// flaky connection. Live data (API, sockets) is never cached.
+const VERSION = 'es-v1';
+const SHELL = `${VERSION}-shell`;
+const ASSETS = `${VERSION}-assets`;
+const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js'];
+
+const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline · EchoStake</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f0c17;color:#fff;font-family:system-ui,sans-serif;text-align:center;padding:24px}
+img{width:64px;height:64px}h1{font-size:22px;margin:18px 0 8px}p{opacity:.7;margin:0 0 20px}button{border:0;border-radius:999px;padding:12px 22px;font-weight:700;background:#ff5a4e;color:#fff;font-size:15px}</style></head>
+<body><div><img src="/favicon.svg" alt=""><h1>You're offline</h1><p>Check your connection. Your bets and balance are safe.</p><button onclick="location.reload()">Try again</button></div></body></html>`;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io')) return; // always live
+
+  // Pages: network first so a new release shows straight away; cached shell when offline.
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) caches.open(SHELL).then((c) => c.put('/', res.clone()));
+          return res;
+        })
+        .catch(async () => (await caches.match('/')) || new Response(OFFLINE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+    );
+    return;
+  }
+
+  // Hashed build assets never change: cache first.
+  if (url.pathname.startsWith('/assets/')) {
+    e.respondWith(
+      caches.match(req).then(
+        (hit) => hit || fetch(req).then((res) => {
+          if (res.ok) caches.open(ASSETS).then((c) => c.put(req, res.clone()));
+          return res;
+        }),
+      ),
+    );
+    return;
+  }
+
+  // Everything else (icons, manifest): serve cached, refresh in the background.
+  e.respondWith(
+    caches.match(req).then((hit) => {
+      const net = fetch(req)
+        .then((res) => {
+          if (res.ok) caches.open(SHELL).then((c) => c.put(req, res.clone()));
+          return res;
+        })
+        .catch(() => hit);
+      return hit || net;
+    }),
+  );
+});

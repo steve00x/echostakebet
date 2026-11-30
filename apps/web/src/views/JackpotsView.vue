@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="submit">
             <div v-if="error" class="alert alert-error">{{ error }}</div>
-            <button class="btn btn-gold btn-block" :disabled="busy || !complete" @click="submit">
+            <button class="btn btn-gold btn-block" :aria-busy="busy" :disabled="busy || !complete" @click="submit">
               {{ !auth.loggedIn ? 'Log in to play' : busy ? 'Placing…' : complete ? `Place entry ${formatKES(current.stake)}` : `Pick all ${current.matches.length} matches` }}
             </button>
           </div>

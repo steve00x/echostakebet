@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useBetslip } from '@/stores/betslip';
 import { useUi } from '@/stores/ui';
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -24,7 +25,7 @@ onMounted(async () => {
 
 <template>
   <div class="card empty">
-    <template v-if="status === 'loading'">Loading shared betslip…</template>
+    <template v-if="status === 'loading'"><SkeletonBlock :rows="3" :height="56" /><span class="sr-only">Loading shared betslip</span></template>
     <template v-else>
       <p>This share link is invalid or has expired.</p>
       <RouterLink to="/" class="btn btn-sm">Go to home</RouterLink>

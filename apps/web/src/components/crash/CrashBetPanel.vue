@@ -158,12 +158,14 @@ watch(() => auth.loggedIn, (v) => {
 
 const setStake = (v: number) => (prefs.stake = Math.min(limits.value.maxStakeKes, Math.max(limits.value.minStakeKes, Math.round(v))));
 const locked = computed(() => active.value || autoOn.value || queued.value);
+// The latest settled bet stays on show (marked "Last round") until a new one is placed.
 const result = computed(() => {
-  const b = live.value;
-  if (!b || b.status === 'active') return null;
+  const b = props.bet;
+  if (!b || b.status === 'active' || (live.value && live.value !== b)) return null;
+  const prefix = b.roundId === props.roundId ? '' : 'Last round: ';
   return b.status === 'cashed_out'
-    ? { kind: 'won', text: `Won ${formatKES(b.payout)} at ${b.cashoutAt?.toFixed(2)}x` }
-    : { kind: 'lost', text: `Lost ${formatKES(b.stake)}` };
+    ? { kind: 'won', text: `${prefix}Won ${formatKES(b.payout)} at ${b.cashoutAt?.toFixed(2)}x` }
+    : { kind: 'lost', text: `${prefix}Lost ${formatKES(b.stake)}` };
 });
 </script>
 
@@ -189,7 +191,7 @@ const result = computed(() => {
           <button v-for="q in QUICK" :key="q" type="button" class="num" :class="{ on: prefs.stake === q }" :disabled="locked" @click="prefs.stake = q">{{ q.toLocaleString() }}</button>
         </div>
       </div>
-      <button class="go btn btn-block" :class="`a-${action}`" :disabled="busy" @click="onAction">
+      <button class="go" :class="`a-${action}`" :aria-busy="busy" :disabled="busy" @click="onAction">
         <span>{{ label }}</span>
         <small v-if="action === 'cashout'" class="num">{{ multiplier.toFixed(2) }}x</small>
         <small v-else-if="action === 'cancel'">Before take-off</small>
@@ -333,11 +335,16 @@ header {
   color: var(--text);
   background: var(--surface-3);
 }
-button:disabled {
+button:disabled:not([aria-busy='true']) {
   opacity: 0.55;
 }
 .go {
+  width: 100%;
   min-height: 74px;
+  cursor: pointer;
+  font-family: inherit;
+  align-items: center;
+  transition: filter 0.15s var(--ease), transform 0.1s var(--ease);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -353,6 +360,12 @@ button:disabled {
   font-size: var(--fs-xs);
   font-weight: 700;
   opacity: 0.85;
+}
+.go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.go:active:not(:disabled) {
+  transform: scale(0.98);
 }
 .a-bet,
 .a-queue,

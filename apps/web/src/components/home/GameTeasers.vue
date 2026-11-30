@@ -35,7 +35,7 @@ const closesIn = computed(() => (jackpot.value ? countdown(jackpot.value.closesA
     </RouterLink>
     <RouterLink to="/crash" class="teaser cr">
       <span class="tag"><AppIcon name="rocket" :size="15" /> Crash</span>
-      <span class="big">Cash out before<br />it flies away</span>
+      <span class="big">Cash out before<br />it crashes</span>
       <span class="hist">
         <span v-for="(h, i) in crashHistory" :key="i" class="h num" :class="h >= 2 ? 'hi' : 'lo'">{{ h.toFixed(2) }}x</span>
         <span v-if="!crashHistory.length" class="sub">New round every few seconds</span>

@@ -75,7 +75,7 @@ async function verify(code: string) {
         </div>
       </div>
       <RouterLink to="/forgot-password" class="forgot">Forgot password?</RouterLink>
-      <button class="btn btn-primary btn-block" type="submit" :disabled="busy || !phone || !password">{{ busy ? 'Logging in…' : 'Log in' }}</button>
+      <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !phone || !password">{{ busy ? 'Logging in…' : 'Log in' }}</button>
       <p class="alt">New to EchoStake? <RouterLink :to="{ name: 'register', query: route.query }">Create an account</RouterLink></p>
     </form>
   </section>

@@ -281,9 +281,39 @@ code {
   transform: scale(0.97);
 }
 
+/* Unavailable: keep the colour and the label readable, just quieter. */
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.62;
+  filter: saturate(0.7);
   cursor: not-allowed;
+}
+
+/* Working: full colour plus a spinner, so it never looks broken. */
+button[aria-busy='true'],
+button[aria-busy='true']:disabled {
+  opacity: 1;
+  filter: none;
+  cursor: progress;
+}
+button[aria-busy='true']::before {
+  content: '';
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: btn-spin 0.7s linear infinite;
+}
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy='true']::before {
+    animation-duration: 2s;
+  }
 }
 
 .btn-primary {

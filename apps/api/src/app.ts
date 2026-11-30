@@ -4,10 +4,11 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { config } from './config.ts';
 import { AppError } from './lib/errors.ts';
+import { pageMeta, renderIndex } from './lib/seo.ts';
 import type { AppContext } from './context.ts';
 import { authRoutes } from './routes/auth.ts';
 import { publicRoutes } from './routes/public.ts';
@@ -72,12 +73,32 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
   // Serve the built SPA when present (production / `npm start`).
   const dist = resolve(process.cwd(), config.webDist);
   if (existsSync(resolve(dist, 'index.html'))) {
-    await app.register(fastifyStatic, { root: dist, wildcard: false, maxAge: '1h' });
+    // index: false so every page, including "/", goes through the handler below
+    // and gets its own link-preview tags.
+    await app.register(fastifyStatic, {
+      root: dist,
+      wildcard: false,
+      maxAge: '1h',
+      index: false,
+      setHeaders: (res, path) => {
+        // Hashed bundles never change; the service worker must always be re-checked.
+        if (/[\\/]assets[\\/]/.test(path)) res.header('cache-control', 'public, max-age=31536000, immutable');
+        else if (/sw\.js$|manifest\.webmanifest$/.test(path)) res.header('cache-control', 'no-cache');
+      },
+    });
+    const indexFile = resolve(dist, 'index.html');
+    let template = { mtime: 0, html: '' };
+    const page = () => {
+      const mtime = statSync(indexFile).mtimeMs;
+      if (mtime !== template.mtime) template = { mtime, html: readFileSync(indexFile, 'utf8') };
+      return template.html;
+    };
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/') || req.method !== 'GET') {
         return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
       }
-      return reply.header('cache-control', 'no-cache').sendFile('index.html');
+      const html = renderIndex(page(), pageMeta(ctx.db, req.url), req.url, config.publicBaseUrl);
+      return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(html);
     });
   } else {
     app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } }));

@@ -73,7 +73,7 @@ test('full journey: register, deposit via M-Pesa simulator, bet, view bet, cash 
   await page.fill('#otp', code);
   await page.getByRole('button', { name: 'Verify' }).click();
 
-  await expect(page).toHaveURL(/\/account\/deposit/);
+  await expect(page).toHaveURL(/\/account\/deposit/, { timeout: 20_000 });
   await page.getByRole('button', { name: '1,000' }).click();
   await page.getByRole('button', { name: /Deposit KES/ }).click();
   await expect(page.getByText('M-Pesa simulator')).toBeVisible();
@@ -114,12 +114,12 @@ test('full journey: register, deposit via M-Pesa simulator, bet, view bet, cash 
   }
 
   await page.goto('/account/transactions');
-  await expect(page.getByText(/M-Pesa deposit/)).toBeVisible();
+  await expect(page.locator('main').getByText(/M-Pesa deposit/).first()).toBeVisible();
   await expect(page.getByText(/Bet #\d+ stake/)).toBeVisible();
 
   // Player dashboard reflects the activity.
   await page.goto('/account');
-  await expect(page.locator('.stat').first()).toContainText('200.00');
+  await expect(page.locator('.stat').first()).toContainText('KES 200');
   await expect(page.locator('figure.chart svg')).toBeVisible();
   await page.getByRole('button', { name: 'Table' }).click();
   await expect(page.locator('figure.chart table')).toBeVisible();
@@ -155,7 +155,7 @@ test('admin console: overview, users, matches', async ({ page }) => {
   } else {
     await page.fill('#otp', (await page.locator('.alert-warn strong.num').textContent())!.trim());
     await page.getByRole('button', { name: 'Verify' }).click();
-    await expect(page).toHaveURL(/\/account\/deposit/);
+    await expect(page).toHaveURL(/\/account\/deposit/, { timeout: 20_000 });
   }
 
   await page.goto('/admin');

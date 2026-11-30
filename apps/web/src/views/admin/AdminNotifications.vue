@@ -95,7 +95,7 @@ async function send() {
           <span>Send to <strong>{{ AUDIENCES.find((a) => a.value === form.audience)?.label }}</strong>? This can't be undone.</span>
           <span class="btns">
             <button type="button" class="btn btn-ghost btn-sm" @click="confirm = false">Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="send">{{ busy ? 'Sending…' : 'Send now' }}</button>
+            <button type="button" class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy" @click="send">{{ busy ? 'Sending…' : 'Send now' }}</button>
           </span>
         </div>
         <button v-else class="btn btn-primary btn-sm" :disabled="!valid">Review &amp; send</button>

@@ -4,6 +4,8 @@ import LiveSpotlight from '@/components/home/LiveSpotlight.vue';
 import SportTiles from '@/components/home/SportTiles.vue';
 import GameTeasers from '@/components/home/GameTeasers.vue';
 import PromoStrip from '@/components/home/PromoStrip.vue';
+import HeroCarousel from '@/components/home/HeroCarousel.vue';
+import PopularBets from '@/components/home/PopularBets.vue';
 import MatchList from '@/components/sports/MatchList.vue';
 import RecentlyViewed from '@/components/ui/RecentlyViewed.vue';
 import AppIcon from '@/components/AppIcon.vue';
@@ -25,13 +27,8 @@ const tab = ref('upcoming');
 
 <template>
   <div class="page home">
-    <section class="welcome">
-      <div>
-        <span class="eyebrow">{{ auth.user ? 'Welcome back' : 'Feel every moment' }}</span>
-        <h1>Every match has a pulse.</h1>
-      </div>
-      <RouterLink v-if="!auth.loggedIn" to="/register" class="btn btn-primary">Join EchoStake</RouterLink>
-    </section>
+    <h1 class="sr-only">EchoStake: sports betting, live odds and jackpots</h1>
+    <HeroCarousel />
 
     <LiveSpotlight />
 
@@ -50,6 +47,8 @@ const tab = ref('upcoming');
         <AppIcon name="chevron-right" :size="16" class="chev" />
       </RouterLink>
     </nav>
+
+    <PopularBets />
 
     <RecentlyViewed />
 

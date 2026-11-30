@@ -408,6 +408,25 @@ describe('crash', () => {
     expect(round.serverSeed).toHaveLength(64);
   });
 
+  it('lists a mid-round cash-out without revealing the crash point', async () => {
+    const t = await makeApp();
+    const { token, userId } = await registerUser(t);
+    fund(t.db, userId, 100);
+    t.crash.newRound(Date.now());
+    run(t.db, 'UPDATE crash_rounds SET crash_point = 40 WHERE id = ?', t.crash.round!.id);
+    t.crash.round!.crash_point = 40;
+    await t.app.inject({ method: 'POST', url: '/api/v1/crash/bets', headers: auth(token), payload: { stake: 50 } });
+    t.crash.tick(t.crash.round!.betting_ends_at);
+    t.crash.cashout(userId, 0, t.crash.round!.started_at + 12_000);
+    expect(t.crash.phase).toBe('running');
+
+    const hist = (await t.app.inject({ url: '/api/v1/crash/history', headers: auth(token) })).json().items;
+    expect(hist).toHaveLength(1);
+    expect(hist[0]).toMatchObject({ status: 'cashed_out', crashPoint: null });
+    const top = (await t.app.inject({ url: '/api/v1/crash/top?by=wins' })).json().items;
+    expect(top[0].crashPoint).toBeNull();
+  });
+
   it('hides the seed of a round that has not finished', async () => {
     const t = await makeApp();
     t.crash.newRound(Date.now());

@@ -119,7 +119,7 @@ export interface PublicConfig {
   features: { betting: boolean; crash: boolean; registrations: boolean };
   dataSource?: 'simulated' | 'oddsapi';
   testMode?: { payments: boolean; sms: boolean };
-  brand?: { company: string; licence: string; supportPhone: string; supportEmail: string; address: string };
+  brand?: { company: string; licence: string; supportPhone: string; supportEmail: string; whatsapp: string; address: string };
   announcement: { text: string; level: 'info' | 'warning' } | null;
 }
 

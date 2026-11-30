@@ -72,8 +72,8 @@ export const UPCOMING_TARGET: Record<string, number> = {
 export const PROMOTIONS = [
   {
     slug: 'crash-rocket',
-    title: 'Ride the Rocket',
-    summary: 'Our original crash game: cash out before the rocket flies away.',
+    title: 'Ride the Comet',
+    summary: 'Our original crash game: two bets a round, cash out before it crashes.',
     body: 'Every round the multiplier climbs from 1.00x. Cash out at any moment to lock in your stake times the multiplier, or set an auto cash-out. Each round is provably fair: we publish a hash of the round seed before betting opens and reveal the seed when the round ends.',
     cta_label: 'Play Crash',
     cta_link: '/crash',
