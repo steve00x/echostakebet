@@ -57,7 +57,7 @@ async function load() {
 
 const m = computed(() => (match.value ? live.match(match.value) : null));
 const progress = computed(() => (m.value && match.value ? Math.min(100, (m.value.minute / match.value.duration) * 100) : 0));
-const MAIN = ['1X2', 'WIN', 'DC'];
+const MAIN = ['1X2', 'WIN', 'DC', 'DNB', 'AH'];
 const markets = computed(() =>
   (match.value?.markets ?? []).filter((mk) => group.value === 'all' || (group.value === 'main') === MAIN.includes(mk.code)),
 );
@@ -100,7 +100,7 @@ function select(market: MarketDTO, o: OutcomeDTO) {
 
 const labelFor = (market: MarketDTO, o: OutcomeDTO) => {
   if (!match.value) return o.label;
-  const twoWay = market.code === '1X2' || market.code === 'WIN';
+  const twoWay = market.code === '1X2' || market.code === 'WIN' || market.code === 'DNB';
   if (twoWay && o.code === '1') return match.value.home;
   if (twoWay && o.code === '2') return match.value.away;
   if (o.code === 'X') return 'Draw';
@@ -132,7 +132,7 @@ onBeforeUnmount(() => clearInterval(timer));
       <section class="board" :class="{ live: m.status === 'live' }">
         <div class="ripples" aria-hidden="true"><i /><i /><i /></div>
         <div class="state">
-          <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />LIVE {{ m.minute }}'</span>
+          <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />LIVE{{ match.real ? '' : ` ${m.minute}'` }}</span>
           <span v-else-if="m.status === 'finished'" class="status-pill">{{ match.voided ? 'Void' : 'Full time' }}</span>
           <span v-else class="status-pill open" :title="dateTime(match.startTime)">{{ kickoff(match.startTime) }}</span>
           <span v-if="m.suspended" class="status-pill suspended">Markets paused</span>

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { all, one, placeholders, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
-import { isWinner } from '../lib/model.ts';
+import { grade } from '../lib/model.ts';
 import { getSettings, maxPayoutCents, taxOf } from './settings.ts';
 import { notify } from './notifications.ts';
 import { balance, post } from './wallet.ts';
@@ -173,7 +173,7 @@ export function settleMatch(db: DB, matchId: number, now = Date.now()): void {
     );
     const set = db.prepare('UPDATE outcomes SET status = ? WHERE id = ?');
     for (const o of outcomes) {
-      set.run(isWinner(o.market, o.code, o.line, m.home_score, m.away_score) ? 'won' : 'lost', o.id);
+      set.run(grade(o.market, o.code, o.line, m.home_score, m.away_score), o.id);
     }
     run(
       db,

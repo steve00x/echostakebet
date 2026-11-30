@@ -21,6 +21,8 @@ export interface MatchDTO {
   awayScore: number;
   suspended: boolean;
   voided: boolean;
+  /** True for real fixtures from the data feed (minute is approximate, no timeline). */
+  real: boolean;
   marketCount: number;
   mainMarket: MarketDTO | null;
 }

@@ -8,17 +8,27 @@ import { handleB2CResult, SimulatedMpesa } from './services/payments.ts';
 import { CrashGame } from './services/crash.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
+import { Feed, leaguesFor } from './services/feed.ts';
+import { OddsApiClient } from './lib/oddsapi.ts';
 
 assertProductionConfig();
 
 const db = openDb(config.dbFile);
-if (seed(db)) console.log('[seed] created demo sports data');
+if (seed(db)) console.log(`[seed] created ${config.dataSource === 'oddsapi' ? 'base' : 'demo sports'} data`);
+
+let feed: Feed | null = null;
+if (config.dataSource === 'oddsapi') {
+  // Real data only: hide any fictional competitions left in this database.
+  db.exec('UPDATE competitions SET active = 0 WHERE external_key IS NULL');
+  feed = new Feed(db, new OddsApiClient(), leaguesFor(config.oddsApi.leagues));
+  if (!config.oddsApi.key) console.warn('[feed] DATA_SOURCE=oddsapi but ODDS_API_KEY is empty');
+}
 
 const payments = new SimulatedMpesa();
 payments.onB2CResult = (r) => handleB2CResult(db, r);
 
 const crash = new CrashGame(db);
-const app = await buildApp({ db, sms: consoleSms, payments, crash }, { logger: true });
+const app = await buildApp({ db, sms: consoleSms, payments, crash, feed }, { logger: true });
 
 await app.listen({ port: config.port, host: config.host });
 
@@ -43,8 +53,10 @@ bus.on('crash:players', (p) => io.emit('crash:players', p));
 const engine = new Engine(db);
 engine.start();
 crash.start();
+feed?.start();
 
 const shutdown = async () => {
+  feed?.stop();
   engine.stop();
   crash.stop();
   io.close();

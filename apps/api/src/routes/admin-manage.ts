@@ -197,6 +197,25 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     return r;
   });
 
+  // ---- Real-data feed ----
+  app.get('/admin/feed', async (req) => {
+    await admin(req);
+    return ctx.feed ? { mode: 'oddsapi', ...ctx.feed.status() } : { mode: 'simulated' };
+  });
+
+  app.post('/admin/feed/sync/:key', async (req) => {
+    const adminId = await admin(req);
+    if (!ctx.feed) throw badRequest('NO_FEED', 'The real-data feed is not enabled (DATA_SOURCE=oddsapi)');
+    const { key } = parse(z.object({ key: z.string().regex(/^[a-z0-9_]{3,60}$/) }), req.params);
+    try {
+      await ctx.feed.syncNow(key);
+    } catch (e) {
+      throw badRequest('SYNC_FAILED', e instanceof Error ? e.message : 'Sync failed');
+    }
+    audit(db, adminId, 'feed_sync', { league: key }, req.ip);
+    return { mode: 'oddsapi', ...ctx.feed.status() };
+  });
+
   // ---- Platform settings ----
   app.get('/admin/settings', async (req) => {
     await admin(req);

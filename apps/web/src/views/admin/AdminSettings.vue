@@ -10,6 +10,7 @@ interface Settings {
   bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean;
   minStakeKes: number; maxStakeKes: number; maxPayoutKes: number; exciseRate: number; whtRate: number;
   announcement: string; announcementLevel: 'info' | 'warning';
+  oddsMargin: number; feedDailyBudget: number; feedInPlay: boolean;
 }
 
 const ui = useUi();
@@ -70,6 +71,19 @@ function reset() {
         <div class="field"><label for="s-wht">Withholding tax (0–0.5)</label><input id="s-wht" v-model.number="form.whtRate" class="input" type="number" step="0.005" min="0" max="0.5" /></div>
       </div>
       <p v-if="invalid" class="field-error">Minimum stake cannot exceed maximum stake.</p>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="trend" :size="18" /> Real-data feed</h2>
+      <p class="muted small">Applies when the server runs with DATA_SOURCE=oddsapi.</p>
+      <div class="grid">
+        <div class="field"><label for="s-margin">Odds margin (0–0.25)</label><input id="s-margin" v-model.number="form.oddsMargin" class="input" type="number" step="0.005" min="0" max="0.25" /></div>
+        <div class="field"><label for="s-budget">Daily credit budget</label><input id="s-budget" v-model.number="form.feedDailyBudget" class="input" type="number" min="0" step="10" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>In-play betting on real matches</strong><span class="muted small">Keeps markets open during play and refreshes odds every 10 minutes per league (much higher credit use). Off: markets close at kick-off.</span></span>
+        <span class="switch"><input v-model="form.feedInPlay" type="checkbox" aria-label="In-play betting on real matches" /><span /></span>
+      </label>
     </section>
 
     <section class="card card-pad">

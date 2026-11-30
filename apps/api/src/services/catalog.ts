@@ -133,6 +133,7 @@ function toDTO(r: Row, now: number, main: MarketDTO | null): MatchDTO {
     awayScore: r.away_score,
     suspended: r.suspended_until > now,
     voided: !!r.voided,
+    real: r.source === 'oddsapi',
     marketCount: r.market_count,
     mainMarket: main,
   };
@@ -246,7 +247,8 @@ export function sportsTree(db: DB) {
        (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status IN ('upcoming','live')) AS count
      FROM competitions c JOIN categories cat ON cat.id = c.category_id WHERE c.active = 1 ORDER BY cat.name, c.name`,
   );
-  return sports.map((s) => {
+  // Sports without any active competition (e.g. not covered by the real feed) are hidden.
+  return sports.filter((s) => comps.some((c) => c.sport_id === s.id)).map((s) => {
     const mine = comps.filter((c) => c.sport_id === s.id);
     const categories = [...new Set(mine.map((c) => c.category as string))].map((name) => ({
       name,

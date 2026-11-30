@@ -20,6 +20,15 @@ export const config = {
   msPerSimMinute: Number(env.MS_PER_SIM_MINUTE ?? 4000),
   engineTickMs: 2000,
   webDist: env.WEB_DIST ?? '../web/dist',
+  /** "simulated" = fictional world; "oddsapi" = real fixtures/odds/scores from The Odds API. */
+  dataSource: (env.DATA_SOURCE ?? 'simulated') as 'simulated' | 'oddsapi',
+  oddsApi: {
+    key: env.ODDS_API_KEY ?? '',
+    baseUrl: env.ODDS_API_URL ?? 'https://api.the-odds-api.com/v4',
+    region: env.ODDS_API_REGION ?? 'eu',
+    /** Comma-separated league keys; empty = the default set in feed-leagues.ts. */
+    leagues: (env.ODDS_API_LEAGUES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+  },
   /** Requests per minute per IP across the API. */
   apiRateLimit: Number(env.API_RATE_LIMIT ?? 600),
   /** Requests per minute per IP on login/register/OTP routes. */

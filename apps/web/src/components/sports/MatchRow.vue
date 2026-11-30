@@ -34,7 +34,7 @@ function select(o: OutcomeDTO) {
   <article class="row" :class="{ finished: m.status === 'finished', live: m.status === 'live' }">
     <RouterLink :to="`/m/${match.id}`" class="clock" :aria-label="`${match.home} v ${match.away} details`">
       <template v-if="m.status === 'live'">
-        <span class="live-tag"><span class="pulse" />{{ m.minute }}'</span>
+        <span class="live-tag"><span class="pulse" />{{ match.real ? 'LIVE' : `${m.minute}'` }}</span>
         <span class="bar"><span :style="{ width: progress + '%' }" /></span>
       </template>
       <template v-else-if="m.status === 'finished'">

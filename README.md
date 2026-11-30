@@ -27,6 +27,22 @@ npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 - **Type**: Space Grotesk for display text and all numbers and odds; Manrope for interface text. Both are self-hosted.
 - **Layout**: a left navigation rail on desktop, and on mobile a bottom bar with a floating betslip button in the middle. Pages include a Sports hub, matches grouped by league with generated team crests, and a betslip styled as a ticket stub.
 
+## Real sports data (The Odds API)
+
+Set these in `apps/api/.env` and restart:
+
+```
+DATA_SOURCE=oddsapi
+ODDS_API_KEY=...            # never commit this
+DB_FILE=data/echostake-live.db
+```
+
+- **What it imports:** real fixtures, bookmaker odds and final scores for 14 leagues: the Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, Europa League, Championship, League One, FA Cup, EFL Cup, NBA, EuroLeague and NHL. Change the set with `ODDS_API_LEAGUES`.
+- **Pricing:** each bookmaker's price has its margin removed, the results are averaged, and EchoStake's own margin is applied (Admin → Settings). Markets offered are 1X2 / Winner, Double Chance and the main totals line.
+- **Bets:** in-play markets close at kick-off unless in-play betting is switched on. Bets settle automatically from final scores. Matches with no final score 14 hours after kick-off are voided and refunded.
+- **Credits:** fixture lists are free. Odds refresh more often as kick-off approaches. Score checks for live leagues get priority. Spending stays within the daily budget (Admin → Settings), and Admin → Data feed shows credits, per-league sync status and a "Sync now" button.
+- **Limits:** this feed has no match events, line-ups or player stats. Real matches show "LIVE" without a minute, and real league tables are built from results recorded since you started.
+
 ## Sports Centre & analytics
 
 - **Scores & fixtures** (`/centre`): live scores, a 7-day fixtures and results date strip, and filters by sport and status.

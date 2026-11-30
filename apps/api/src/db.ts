@@ -31,6 +31,12 @@ function migrate(db: DB): void {
   addColumn('matches', 'stats', 'TEXT');
   addColumn('sports', 'active', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('competitions', 'active', 'INTEGER NOT NULL DEFAULT 1');
+  // Real-data feed: where a fixture came from and its id at the provider.
+  addColumn('matches', 'source', "TEXT NOT NULL DEFAULT 'sim'");
+  addColumn('matches', 'external_id', 'TEXT');
+  addColumn('competitions', 'external_key', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS matches_external ON matches(external_id) WHERE external_id IS NOT NULL');
+  db.exec('CREATE INDEX IF NOT EXISTS matches_source ON matches(source, status)');
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>

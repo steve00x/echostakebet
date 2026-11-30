@@ -34,6 +34,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       payments: { ...LIMITS, simulated: ctx.payments.simulated },
       crash: CRASH_LIMITS,
       features: { betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled },
+      dataSource: ctx.feed ? 'oddsapi' : 'simulated',
       announcement: s.announcement ? { text: s.announcement, level: s.announcementLevel } : null,
     };
   });

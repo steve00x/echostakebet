@@ -13,15 +13,18 @@ export function clearWorldCaches(): void {
   ratingCache.clear();
 }
 
-/** Creates a team (and a squad for football) if it does not exist yet. Returns its id. */
-export function ensureTeam(db: DB, sportId: number, competitionId: number, name: string): number {
+/**
+ * Creates a team if it does not exist yet. Fictional football teams get a
+ * generated squad; real teams (from a data feed) never do.
+ */
+export function ensureTeam(db: DB, sportId: number, competitionId: number, name: string, opts: { squad?: boolean } = {}): number {
   const existing = one(db, 'SELECT id FROM teams WHERE sport_id = ? AND name = ?', sportId, name);
   if (existing) return existing.id;
   const sport = one(db, 'SELECT slug FROM sports WHERE id = ?', sportId)!;
   let slug = slugify(name);
   if (one(db, 'SELECT 1 FROM teams WHERE slug = ?', slug)) slug = `${slug}-${sport.slug}`;
   const { id } = run(db, 'INSERT INTO teams (sport_id, competition_id, name, slug, rating) VALUES (?, ?, ?, ?, ?)', sportId, competitionId, name, slug, teamRating(name));
-  if (sport.slug === 'soccer') {
+  if (sport.slug === 'soccer' && opts.squad !== false) {
     SQUAD.forEach((s, i) =>
       run(db, 'INSERT INTO players (team_id, name, position, number, squad_index) VALUES (?, ?, ?, ?, ?)', id, playerName(name, i), s.position, s.number, i),
     );

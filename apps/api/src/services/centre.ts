@@ -208,7 +208,8 @@ export function matchCentre(db: DB, matchId: number) {
     season: { home: teamSeason(db, m.sport_id, m.home), away: teamSeason(db, m.sport_id, m.away) },
     table,
     lineups: m.sport_slug === 'soccer' ? { home: lineup(db, m.sport_id, m.home), away: lineup(db, m.sport_id, m.away) } : null,
-    timelineSupported: threeWay(m.sport_slug),
+    // Real fixtures come from an odds feed without match events.
+    timelineSupported: threeWay(m.sport_slug) && m.source !== 'oddsapi',
   };
 }
 
@@ -355,7 +356,12 @@ export function competitionCentre(db: DB, slug: string, now = Date.now()) {
   const results = withMainMarkets(db, all(db, `${MATCH_SELECT} WHERE m.competition_id = ? AND m.status = 'finished' ORDER BY m.start_time DESC LIMIT 12`, c.id), now);
   const fixtures = withMainMarkets(db, all(db, `${MATCH_SELECT} WHERE m.competition_id = ? AND m.status IN ('upcoming','live') ORDER BY m.start_time LIMIT 12`, c.id), now);
   return {
-    competition: { id: c.id, slug: c.slug, name: c.name, category: c.category, sport: c.sport_slug, sportName: c.sport_name, threeWay: threeWay(c.sport_slug) },
+    competition: {
+      id: c.id, slug: c.slug, name: c.name, category: c.category, sport: c.sport_slug, sportName: c.sport_name, threeWay: threeWay(c.sport_slug),
+      // Real leagues: the table is built from results EchoStake has recorded, not the official standings.
+      real: !!c.external_key,
+      recordedSince: c.external_key ? ((one(db, `SELECT MIN(start_time) AS t FROM matches m WHERE m.competition_id = ? AND ${FINISHED}`, c.id)?.t as number | null) ?? null) : null,
+    },
     table: standings(db, c.id),
     summary,
     results,

@@ -117,6 +117,7 @@ export interface PublicConfig {
   payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean };
   crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
   features: { betting: boolean; crash: boolean; registrations: boolean };
+  dataSource?: 'simulated' | 'oddsapi';
   announcement: { text: string; level: 'info' | 'warning' } | null;
 }
 

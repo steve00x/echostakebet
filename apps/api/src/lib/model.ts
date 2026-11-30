@@ -129,29 +129,52 @@ export function probabilities(sport: SportDef, s: MatchState, lines: Record<stri
 export const MARGIN = 0.06;
 
 /** Converts a probability to decimal odds, or null when the outcome is (nearly) decided. */
-export function priceOdds(p: number): number | null {
+export function priceOdds(p: number, margin = MARGIN): number | null {
   if (!(p > 0.01 && p < 0.985)) return null;
-  const o = 1 / (p * (1 + MARGIN));
+  const o = 1 / (p * (1 + margin));
   return Math.min(100, Math.max(1.01, Math.round(o * 100) / 100));
 }
 
-/** Whether an outcome won, given the final score. */
-export function isWinner(market: string, outcome: string, line: number | null, h: number, a: number): boolean {
+export type Grade = 'won' | 'lost' | 'void';
+
+/**
+ * Grades an outcome from the final score. Every supported market can be settled
+ * from the final score alone. Pushes (exact whole-number lines, a draw in
+ * Draw No Bet, a level two-way "Winner") are void and the stake is returned.
+ */
+export function grade(market: string, outcome: string, line: number | null, h: number, a: number): Grade {
+  const r = (won: boolean): Grade => (won ? 'won' : 'lost');
   switch (market) {
     case '1X2':
+      return r(outcome === '1' ? h > a : outcome === '2' ? h < a : h === a);
     case 'WIN':
-      return outcome === '1' ? h > a : outcome === '2' ? h < a : h === a;
+      return h === a ? 'void' : r(outcome === '1' ? h > a : h < a);
+    case 'DNB':
+      return h === a ? 'void' : r(outcome === '1' ? h > a : h < a);
     case 'DC':
-      return outcome === '1X' ? h >= a : outcome === '12' ? h !== a : h <= a;
+      return r(outcome === '1X' ? h >= a : outcome === '12' ? h !== a : h <= a);
     case 'OU':
-    case 'TOTAL':
-      return outcome === 'over' ? h + a > (line ?? 0) : h + a < (line ?? 0);
+    case 'OUA':
+    case 'TOTAL': {
+      const total = h + a;
+      const l = line ?? 0;
+      return total === l ? 'void' : r(outcome === 'over' ? total > l : total < l);
+    }
+    case 'AH': {
+      // Line is the home handicap: home covers when (h - a) + line > 0.
+      const adj = h - a + (line ?? 0);
+      return adj === 0 ? 'void' : r(outcome === '1' ? adj > 0 : adj < 0);
+    }
     case 'BTTS':
-      return outcome === 'yes' ? h > 0 && a > 0 : !(h > 0 && a > 0);
+      return r(outcome === 'yes' ? h > 0 && a > 0 : !(h > 0 && a > 0));
     default:
-      return false;
+      return 'lost';
   }
 }
+
+/** Whether an outcome won, given the final score. */
+export const isWinner = (market: string, outcome: string, line: number | null, h: number, a: number): boolean =>
+  grade(market, outcome, line, h, a) === 'won';
 
 function samplePoisson(l: number, rng: Rng): number {
   const L = Math.exp(-l);

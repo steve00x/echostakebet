@@ -30,14 +30,15 @@ export function tick(db: DB, now: number, rng: Rng = Math.random): { odds: OddsU
   const odds: OddsUpdate[] = [];
   const matches: MatchUpdate[] = [];
 
+  // Only fictional ("sim") matches are simulated; real fixtures are driven by the feed.
   // Kick-offs.
-  for (const m of all(db, "SELECT * FROM matches WHERE status = 'upcoming' AND start_time <= ?", now)) {
+  for (const m of all(db, "SELECT * FROM matches WHERE source = 'sim' AND status = 'upcoming' AND start_time <= ?", now)) {
     const sport = sportDefById(db, m.sport_id);
     run(db, "UPDATE matches SET status = 'live', stats = ? WHERE id = ?", sport.slug === 'soccer' ? JSON.stringify(emptyStats()) : null, m.id);
     notifyTeamFollowers(db, m.sport_id, [m.home, m.away], { kind: 'match', title: 'Kick-off', body: `${m.home} v ${m.away} has started.`, link: `/m/${m.id}` }, now);
   }
 
-  for (const m of all(db, "SELECT * FROM matches WHERE status = 'live'")) {
+  for (const m of all(db, "SELECT * FROM matches WHERE source = 'sim' AND status = 'live'")) {
     const sport = sportDefById(db, m.sport_id);
     const clock = Math.min(sport.duration, Math.max(0, (now - m.start_time) / config.msPerSimMinute));
     const state: SimState = {
@@ -75,13 +76,13 @@ export function tick(db: DB, now: number, rng: Rng = Math.random): { odds: OddsU
   }
 
   // Small pre-match drift so the betslip's odds-change handling is exercised.
-  for (const m of all(db, "SELECT * FROM matches WHERE status = 'upcoming' ORDER BY RANDOM() LIMIT 3")) {
+  for (const m of all(db, "SELECT * FROM matches WHERE source = 'sim' AND status = 'upcoming' ORDER BY RANDOM() LIMIT 3")) {
     m.strength = Math.max(-2, Math.min(2, m.strength + (rng() - 0.5) * 0.08));
     run(db, 'UPDATE matches SET strength = ? WHERE id = ?', m.strength, m.id);
     odds.push(...repriceMatch(db, m, now));
   }
 
-  ensureFixtures(db, now, rng);
+  if (config.dataSource === 'simulated') ensureFixtures(db, now, rng);
   ensureJackpot(db, now);
   expireStalePayments(db, now);
   return { odds, matches };
@@ -119,7 +120,7 @@ function scheduleFixtures(db: DB, sportSlug: string, count: number, startAt: (i:
 export function ensureFixtures(db: DB, now: number, rng: Rng = Math.random): void {
   for (const sport of SPORTS) {
     const target = UPCOMING_TARGET[sport.slug] ?? 10;
-    const have = Number(one(db, "SELECT COUNT(*) AS n FROM matches m JOIN sports s ON s.id = m.sport_id WHERE s.slug = ? AND m.status = 'upcoming'", sport.slug)?.n ?? 0);
+    const have = Number(one(db, "SELECT COUNT(*) AS n FROM matches m JOIN sports s ON s.id = m.sport_id WHERE s.slug = ? AND m.source = 'sim' AND m.status = 'upcoming'", sport.slug)?.n ?? 0);
     if (have >= target) continue;
     scheduleFixtures(db, sport.slug, target - have, () => {
       const offset = rng() < 0.4 ? 3 * 60_000 + rng() * 57 * 60_000 : 3600_000 + rng() * 47 * 3600_000;
@@ -129,12 +130,19 @@ export function ensureFixtures(db: DB, now: number, rng: Rng = Math.random): voi
 }
 
 /** Seeds reference data, the fictional world and an initial spread of fixtures. Idempotent. */
-export function seed(db: DB, now = Date.now(), rng: Rng = Math.random): boolean {
+export function seed(db: DB, now = Date.now(), rng: Rng = Math.random, source: 'simulated' | 'oddsapi' = config.dataSource): boolean {
   if (one(db, 'SELECT id FROM sports LIMIT 1')) {
-    ensureWorld(db, now, rng); // upgrades databases created before teams/history existed
+    if (source === 'simulated') ensureWorld(db, now, rng); // upgrades databases created before teams/history existed
     return false;
   }
   SPORTS.forEach((s, i) => run(db, 'INSERT INTO sports (slug, name, sort) VALUES (?, ?, ?)', s.slug, s.name, i));
+  if (source === 'oddsapi') {
+    // Real-data mode: competitions, teams and fixtures come from the feed.
+    PROMOTIONS.forEach((p, i) =>
+      run(db, 'INSERT INTO promotions (slug, title, summary, body, cta_label, cta_link, hue, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p.slug, p.title, p.summary, p.body, p.cta_label, p.cta_link, p.hue, i),
+    );
+    return true;
+  }
   for (const c of COMPETITIONS) {
     const sportId = one(db, 'SELECT id FROM sports WHERE slug = ?', c.sport)!.id;
     run(db, 'INSERT OR IGNORE INTO categories (sport_id, name) VALUES (?, ?)', sportId, c.category);

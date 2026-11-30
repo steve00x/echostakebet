@@ -15,7 +15,7 @@ const winner = computed(() => (m.value.status === 'finished' ? (m.value.homeScor
 <template>
   <RouterLink :to="`/m/${match.id}`" class="sr" :class="m.status">
     <span class="st">
-      <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />{{ m.minute }}'</span>
+      <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />{{ match.real ? 'LIVE' : `${m.minute}'` }}</span>
       <span v-else-if="m.status === 'finished'" class="ft">{{ match.voided ? 'Void' : 'FT' }}</span>
       <span v-else class="num">{{ time }}</span>
     </span>

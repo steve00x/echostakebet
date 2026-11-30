@@ -52,7 +52,7 @@ onBeforeUnmount(() => clearInterval(timer));
       <article v-for="raw in matches ?? []" v-else :key="raw.id" class="spot-card" :class="{ live: live.match(raw).status === 'live' }">
         <RouterLink :to="`/m/${raw.id}`" class="top">
           <span class="comp">{{ raw.competition.name }}</span>
-          <span v-if="live.match(raw).status === 'live'" class="live-tag"><span class="pulse" />{{ live.match(raw).minute }}'</span>
+          <span v-if="live.match(raw).status === 'live'" class="live-tag"><span class="pulse" />{{ raw.real ? 'LIVE' : `${live.match(raw).minute}'` }}</span>
           <span v-else class="when small">{{ kickoff(raw.startTime) }}</span>
         </RouterLink>
         <RouterLink :to="`/m/${raw.id}`" class="board">

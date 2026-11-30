@@ -12,10 +12,10 @@ import AppIcon from '@/components/AppIcon.vue';
 import { get } from '@/api/client';
 import type { MatchDTO, PlayerStat, StandingRow } from '@/api/types';
 import { useAsync } from '@/composables/useAsync';
-import { percent } from '@/utils/format';
+import { dateTime, percent } from '@/utils/format';
 
 interface LeagueData {
-  competition: { id: number; slug: string; name: string; category: string; sport: string; sportName: string; threeWay: boolean };
+  competition: { id: number; slug: string; name: string; category: string; sport: string; sportName: string; threeWay: boolean; real: boolean; recordedSince: number | null };
   table: StandingRow[];
   summary: { matches: number; avgGoals: number; homeWinPct: number; drawPct: number; awayWinPct: number; bttsPct: number; overPct: number; overLine: number | null };
   results: MatchDTO[];
@@ -53,6 +53,10 @@ const tabs = computed(() => [
       <SegTabs v-model="tab" label="League sections" :options="tabs" />
 
       <section v-if="tab === 'table'" class="card rise">
+        <p v-if="data.competition.real" class="note small">
+          <AppIcon name="info" :size="14" />
+          Built from results recorded on EchoStake{{ data.competition.recordedSince ? ` since ${dateTime(data.competition.recordedSince)}` : '' }} — not the official league table.
+        </p>
         <StandingsTable :rows="data.table" :three-way="data.competition.threeWay" />
         <p class="legend muted small"><span class="k top" /> Leader <span class="k rel" /> Bottom two · Points: {{ data.competition.threeWay ? 'win 3, draw 1' : 'win 2' }}</p>
       </section>
@@ -108,6 +112,16 @@ const tabs = computed(() => [
 }
 .back:hover {
   color: var(--coral);
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--violet-soft);
 }
 .legend {
   display: flex;

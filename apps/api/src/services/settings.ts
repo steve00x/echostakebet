@@ -16,6 +16,12 @@ export const settingsSchema = z.object({
   whtRate: z.number().min(0).max(0.5),
   announcement: z.string().max(240),
   announcementLevel: z.enum(['info', 'warning']),
+  /** Margin added on top of the bookmaker consensus for real-data odds. */
+  oddsMargin: z.number().min(0).max(0.25),
+  /** Max Odds API credits the feed may spend per day (score checks for settlement always run). */
+  feedDailyBudget: z.number().int().min(0).max(100_000),
+  /** Accept bets on real matches that are in play (needs fresh odds, costs more credits). */
+  feedInPlay: z.boolean(),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -31,6 +37,9 @@ const defaults = (): PlatformSettings => ({
   whtRate: config.tax.wht,
   announcement: '',
   announcementLevel: 'info',
+  oddsMargin: 0.06,
+  feedDailyBudget: 240,
+  feedInPlay: false,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();
