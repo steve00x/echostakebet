@@ -1,0 +1,169 @@
+// Safaricom Daraja client: OAuth, STK Push (deposits), STK query (reconciliation)
+// and B2C v3 (withdrawals). Works against sandbox or production by config.
+import { config } from '../config.ts';
+
+export interface DarajaConfig {
+  env: 'sandbox' | 'production';
+  consumerKey: string;
+  consumerSecret: string;
+  shortcode: string;
+  passkey: string;
+  transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
+  partyB: string;
+  b2cShortcode: string;
+  initiatorName: string;
+  securityCredential: string;
+  /** e.g. https://echostake.co.ke */
+  publicBaseUrl: string;
+  callbackSecret: string;
+}
+
+export type HttpPost = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+export class DarajaError extends Error {
+  status: number;
+  code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const BASE = { sandbox: 'https://sandbox.safaricom.co.ke', production: 'https://api.safaricom.co.ke' };
+
+/** yyyyMMddHHmmss in East Africa Time, as Daraja expects. */
+export function darajaTimestamp(now = Date.now()): string {
+  return new Date(now + 3 * 3600_000).toISOString().replace(/\D/g, '').slice(0, 14);
+}
+
+export class DarajaClient {
+  cfg: DarajaConfig;
+  private http: HttpPost;
+  private token: { value: string; expiresAt: number } | null = null;
+
+  constructor(cfg: Partial<DarajaConfig> = {}, http?: HttpPost) {
+    this.cfg = {
+      ...config.daraja,
+      publicBaseUrl: config.publicBaseUrl,
+      callbackSecret: config.mpesaCallbackSecret,
+      ...cfg,
+    };
+    this.http =
+      http ??
+      (async (url, init) => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 30_000);
+        try {
+          return await fetch(url, { ...init, signal: ctrl.signal });
+        } finally {
+          clearTimeout(t);
+        }
+      });
+  }
+
+  get base() {
+    return BASE[this.cfg.env];
+  }
+
+  callbackUrl(kind: 'stk-callback' | 'b2c-result' | 'b2c-timeout') {
+    return `${this.cfg.publicBaseUrl}/api/v1/payments/mpesa/${kind}/${this.cfg.callbackSecret}`;
+  }
+
+  /** OAuth access token, cached until shortly before expiry. */
+  async accessToken(now = Date.now()): Promise<string> {
+    if (this.token && this.token.expiresAt > now + 60_000) return this.token.value;
+    const basic = Buffer.from(`${this.cfg.consumerKey}:${this.cfg.consumerSecret}`).toString('base64');
+    const res = await this.http(`${this.base}/oauth/v1/generate?grant_type=client_credentials`, {
+      method: 'GET',
+      headers: { authorization: `Basic ${basic}` },
+    });
+    const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: string | number; errorMessage?: string };
+    if (res.status !== 200 || !body.access_token) throw new DarajaError(res.status, body.errorMessage ?? 'M-Pesa authentication failed');
+    this.token = { value: body.access_token, expiresAt: now + Number(body.expires_in ?? 3599) * 1000 };
+    return this.token.value;
+  }
+
+  private async post<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+    const token = await this.accessToken();
+    const res = await this.http(`${this.base}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json().catch(() => ({}))) as T & { errorMessage?: string; errorCode?: string };
+    if (res.status !== 200) throw new DarajaError(res.status, body.errorMessage ?? `M-Pesa request failed (${res.status})`, body.errorCode ?? null);
+    return body;
+  }
+
+  private password(ts: string) {
+    return Buffer.from(`${this.cfg.shortcode}${this.cfg.passkey}${ts}`).toString('base64');
+  }
+
+  /** Sends the PIN prompt to the customer's phone. */
+  async stkPush(p: { phone: string; amountKes: number; accountRef: string; description?: string }) {
+    const ts = darajaTimestamp();
+    const r = await this.post<{ MerchantRequestID: string; CheckoutRequestID: string; ResponseCode: string; ResponseDescription: string; CustomerMessage: string }>(
+      '/mpesa/stkpush/v1/processrequest',
+      {
+        BusinessShortCode: this.cfg.shortcode,
+        Password: this.password(ts),
+        Timestamp: ts,
+        TransactionType: this.cfg.transactionType,
+        Amount: Math.round(p.amountKes),
+        PartyA: p.phone,
+        PartyB: this.cfg.partyB || this.cfg.shortcode,
+        PhoneNumber: p.phone,
+        CallBackURL: this.callbackUrl('stk-callback'),
+        AccountReference: p.accountRef.slice(0, 12),
+        TransactionDesc: (p.description ?? 'Deposit').slice(0, 13),
+      },
+    );
+    if (r.ResponseCode !== '0') throw new DarajaError(200, r.ResponseDescription || 'STK push was not accepted');
+    return { checkoutRequestId: r.CheckoutRequestID, merchantRequestId: r.MerchantRequestID };
+  }
+
+  /**
+   * Asks Daraja for the result of an STK push. Returns null while the customer
+   * has not responded yet ("request is being processed").
+   */
+  async stkQuery(checkoutRequestId: string): Promise<{ resultCode: number; resultDesc: string } | null> {
+    const ts = darajaTimestamp();
+    try {
+      const r = await this.post<{ ResultCode?: string; ResultDesc?: string }>('/mpesa/stkpushquery/v1/query', {
+        BusinessShortCode: this.cfg.shortcode,
+        Password: this.password(ts),
+        Timestamp: ts,
+        CheckoutRequestID: checkoutRequestId,
+      });
+      if (r.ResultCode == null) return null;
+      return { resultCode: Number(r.ResultCode), resultDesc: r.ResultDesc ?? '' };
+    } catch (e) {
+      // 500.001.1001 = "The transaction is being processed"
+      if (e instanceof DarajaError && e.code === '500.001.1001') return null;
+      throw e;
+    }
+  }
+
+  /** Sends money to the customer (B2C v3). Our id becomes the OriginatorConversationID. */
+  async b2c(p: { phone: string; amountKes: number; originatorId: string; remarks?: string }) {
+    const r = await this.post<{ ConversationID: string; OriginatorConversationID: string; ResponseCode: string; ResponseDescription: string }>(
+      '/mpesa/b2c/v3/paymentrequest',
+      {
+        OriginatorConversationID: p.originatorId,
+        InitiatorName: this.cfg.initiatorName,
+        SecurityCredential: this.cfg.securityCredential,
+        CommandID: 'BusinessPayment',
+        Amount: Math.round(p.amountKes),
+        PartyA: this.cfg.b2cShortcode,
+        PartyB: p.phone,
+        Remarks: (p.remarks ?? 'Withdrawal').slice(0, 100),
+        QueueTimeOutURL: this.callbackUrl('b2c-timeout'),
+        ResultURL: this.callbackUrl('b2c-result'),
+        Occasion: 'Withdrawal',
+      },
+    );
+    if (r.ResponseCode !== '0') throw new DarajaError(200, r.ResponseDescription || 'Withdrawal request was not accepted');
+    return { conversationId: r.ConversationID };
+  }
+}

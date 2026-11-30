@@ -30,7 +30,7 @@ onMounted(async () => {
       <div class="card-pad">
         <p>{{ promo.body }}</p>
         <RouterLink :to="promo.ctaLink" class="btn btn-primary">{{ promo.ctaLabel }}</RouterLink>
-        <p class="muted small terms">Demo promotion. No real-money value. 18+ only. Play responsibly.</p>
+        <p class="muted small terms">18+ only. Terms apply. Play responsibly.</p>
       </div>
     </article>
   </div>

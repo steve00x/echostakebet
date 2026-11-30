@@ -8,6 +8,7 @@ const nav = [
   { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers' },
   { to: '/admin/matches', label: 'Fixtures', icon: 'calendar' },
   { to: '/admin/feed', label: 'Data feed', icon: 'trend' },
+  { to: '/admin/integrations', label: 'Integrations', icon: 'layers' },
   { to: '/admin/payments', label: 'Payments', icon: 'wallet' },
   { to: '/admin/notifications', label: 'Notifications', icon: 'megaphone' },
   { to: '/admin/settings', label: 'Settings', icon: 'settings' },

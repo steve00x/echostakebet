@@ -92,9 +92,14 @@ onBeforeUnmount(() => clearInterval(poll));
         </div>
         <button class="btn btn-primary btn-block" type="submit" :disabled="busy || !amount">{{ busy ? 'Sending request…' : `Deposit ${amount ? formatKES(amount * 100) : ''}` }}</button>
       </form>
-      <p class="muted small note">
-        <AppIcon name="info" :size="14" /> Demo mode: payments are simulated and no money is moved.
+      <p v-if="ui.testPayments" class="muted small note">
+        <AppIcon name="info" :size="14" /> Test mode: payments are simulated and no money is moved.
       </p>
+      <ol v-else class="steps small muted">
+        <li>Tap <strong>Deposit</strong>. An M-Pesa prompt appears on your phone.</li>
+        <li>Enter your M-Pesa PIN to confirm.</li>
+        <li>Your balance updates as soon as M-Pesa confirms (usually within seconds).</li>
+      </ol>
     </section>
 
     <section v-else class="card card-pad status">
@@ -102,10 +107,11 @@ onBeforeUnmount(() => clearInterval(poll));
         <div class="spinner" aria-hidden="true" />
         <h2>Check your phone</h2>
         <p class="muted">We sent an M-Pesa prompt for <strong>{{ formatKES(payment.amount) }}</strong> to {{ payment.phone }}. Enter your PIN on your phone to complete.</p>
+        <p v-if="!ui.testPayments" class="muted small">No prompt? Check that your phone is on and unlocked, then try again in a minute. This page updates automatically.</p>
 
         <div v-if="ui.config.payments.simulated" class="sim">
           <div class="sim-head"><AppIcon name="phone" :size="18" /> M-Pesa simulator</div>
-          <p class="small muted">In this demo there is no real phone prompt. Choose how the customer responds:</p>
+          <p class="small muted">Test mode: no real prompt is sent. Choose how the customer responds:</p>
           <div class="sim-btns">
             <button class="btn btn-ghost" :disabled="busy" @click="respond(false)">Decline</button>
             <button class="btn btn-primary" :disabled="busy" @click="respond(true)">Approve payment</button>
@@ -177,6 +183,13 @@ onBeforeUnmount(() => clearInterval(poll));
 }
 .status {
   text-align: center;
+}
+.steps {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .status h2 {
   margin: 8px 0;

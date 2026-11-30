@@ -27,6 +27,25 @@ npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 - **Type**: Space Grotesk for display text and all numbers and odds; Manrope for interface text. Both are self-hosted.
 - **Layout**: a left navigation rail on desktop, and on mobile a bottom bar with a floating betslip button in the middle. Pages include a Sports hub, matches grouped by league with generated team crests, and a betslip styled as a ticket stub.
 
+## Going live checklist
+
+Everything is switched by `apps/api/.env` (see `.env.example`). No code changes are needed.
+
+1. **Operator details:** set `COMPANY_NAME`, `BCLB_LICENCE_NUMBER`, `SUPPORT_PHONE`, `SUPPORT_EMAIL` and `COMPANY_ADDRESS`. They appear in the footer and legal pages.
+2. **M-Pesa (Daraja):**
+   - Set `MPESA_MODE=daraja`, `MPESA_ENV=sandbox`, the consumer key and secret, shortcode and passkey (STK Push), the B2C shortcode, initiator name and security credential, plus `PUBLIC_BASE_URL` (https) and a long `MPESA_CALLBACK_SECRET`.
+   - Restart, then use **Admin → Integrations → Test connection**.
+   - Make a small sandbox deposit and withdrawal, then switch `MPESA_ENV=production` with your production keys.
+   - Safaricom must be able to reach `PUBLIC_BASE_URL`; for local sandbox testing use a tunnel such as ngrok or cloudflared.
+3. **SMS:** set `SMS_PROVIDER=africastalking` with `AT_USERNAME`, `AT_API_KEY` and an optional `AT_SENDER_ID`. Use `AT_USERNAME=sandbox` to test.
+4. **Hosting:** set `NODE_ENV=production`, a strong `JWT_SECRET`, `TRUST_PROXY=true` behind a proxy, and `CORS_ORIGIN` to your domain. Then run `npm run build && npm start`.
+
+The server refuses to start if a real integration is enabled but its settings are incomplete. While payments are simulated, the site shows a **Test mode** badge so nobody mistakes test balances for real money.
+
+**How real M-Pesa behaves**
+- **Deposits** use STK Push. If Safaricom's callback is lost, the deposit is confirmed by an STK query after 60 seconds, and a late success is still credited.
+- **Withdrawals** use B2C v3. The funds are held first and refunded automatically if Safaricom rejects the request. Queue timeouts are flagged for manual review, never auto-refunded, which avoids paying twice.
+
 ## Real sports data (The Odds API)
 
 Set these in `apps/api/.env` and restart:

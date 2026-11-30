@@ -22,7 +22,7 @@ export async function makeApp() {
   const db = openDb(':memory:');
   seed(db, Date.now(), seededRng());
   const sent: { phone: string; message: string }[] = [];
-  const sms: SmsSender = { send: (phone, message) => sent.push({ phone, message }) };
+  const sms: SmsSender = { live: false, name: 'test', send: (phone, message) => sent.push({ phone, message }) };
   const payments = new SimulatedMpesa(0);
   payments.onB2CResult = (r) => handleB2CResult(db, r);
   const crash = new CrashGame(db, { bettingMs: 5000 });

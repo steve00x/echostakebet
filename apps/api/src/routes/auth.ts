@@ -19,10 +19,10 @@ const phone = z.string().transform((v, ctx) => {
 const password = z.string().min(8, 'Password must be at least 8 characters').max(128);
 const code = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
 
-const dev = (devCode: string | null) => (config.isProd || !devCode ? {} : { devCode });
-
 export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, sms } = ctx;
+  // Codes are shown on screen only while SMS is not actually being sent.
+  const dev = (devCode: string | null) => (sms.live || !devCode ? {} : { devCode });
 
   app.post('/auth/register', { config: authRateLimit }, async (req) => {
     const body = parse(

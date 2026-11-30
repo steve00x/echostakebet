@@ -9,6 +9,7 @@ import { assertNotExcluded, audit, getActiveUser } from './users.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { notify } from './notifications.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
+import { DarajaClient, DarajaError } from '../lib/daraja.ts';
 
 export const LIMITS = {
   depositMinKes: 10,
@@ -43,9 +44,47 @@ export interface B2CResult {
 
 export interface PaymentProvider {
   readonly simulated: boolean;
+  readonly name: string;
   stkPush(req: { phone: string; amountKes: number; accountRef: string }): Promise<{ checkoutRequestId: string }>;
   b2c(req: { phone: string; amountKes: number; originatorId: string }): Promise<{ conversationId: string }>;
+  /** Looks up an STK result when the callback has not arrived (null = still waiting). */
+  queryStk?(checkoutRequestId: string): Promise<{ resultCode: number; resultDesc: string } | null>;
+  /** Verifies credentials (e.g. obtains an OAuth token). */
+  testConnection?(): Promise<void>;
 }
+
+/** Real M-Pesa via Safaricom Daraja (sandbox or production). */
+export class DarajaMpesa implements PaymentProvider {
+  readonly simulated = false;
+  readonly name: string;
+  client: DarajaClient;
+
+  constructor(client = new DarajaClient()) {
+    this.client = client;
+    this.name = `daraja-${client.cfg.env}`;
+  }
+
+  async stkPush(req: { phone: string; amountKes: number; accountRef: string }) {
+    return this.client.stkPush({ ...req, description: 'Deposit' });
+  }
+
+  async b2c(req: { phone: string; amountKes: number; originatorId: string }) {
+    return this.client.b2c({ ...req, remarks: 'EchoStake withdrawal' });
+  }
+
+  queryStk(checkoutRequestId: string) {
+    return this.client.stkQuery(checkoutRequestId);
+  }
+
+  async testConnection() {
+    await this.client.accessToken();
+  }
+}
+
+const friendly = (e: unknown) =>
+  e instanceof DarajaError
+    ? badRequest('MPESA_ERROR', `M-Pesa could not process the request: ${e.message}`)
+    : e;
 
 const rid = (prefix: string) => `${prefix}_${randomBytes(10).toString('hex')}`;
 const receipt = () => 'S' + randomBytes(5).toString('hex').toUpperCase().slice(0, 9);
@@ -56,6 +95,7 @@ const receipt = () => 'S' + randomBytes(5).toString('hex').toUpperCase().slice(0
  */
 export class SimulatedMpesa implements PaymentProvider {
   readonly simulated = true;
+  readonly name = 'simulated';
   b2cDelayMs: number;
   onB2CResult: ((r: B2CResult) => void) | null = null;
 
@@ -115,7 +155,13 @@ export async function initiateDeposit(db: DB, provider: PaymentProvider, userId:
     const today = Number(one(db, "SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE user_id = ? AND direction = 'deposit' AND status != 'failed' AND created_at >= ?", userId, dayStart(now))?.s ?? 0);
     if (today + amount > user.daily_deposit_limit) throw forbidden('DEPOSIT_LIMIT', 'This deposit would exceed your daily deposit limit');
   }
-  const { checkoutRequestId } = await provider.stkPush({ phone, amountKes, accountRef: `ECHO${userId}` });
+  let checkoutRequestId: string;
+  try {
+    ({ checkoutRequestId } = await provider.stkPush({ phone, amountKes, accountRef: `ECHO${userId}` }));
+  } catch (e) {
+    audit(db, userId, 'deposit_request_failed', { amount, error: e instanceof Error ? e.message : String(e) }, ip, now);
+    throw friendly(e);
+  }
   const { id } = run(
     db,
     "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at) VALUES (?, 'deposit', ?, ?, ?, ?)",
@@ -125,14 +171,24 @@ export async function initiateDeposit(db: DB, provider: PaymentProvider, userId:
   return getPayment(db, userId, id);
 }
 
-/** Processes a Daraja STK callback. Idempotent: repeated callbacks are ignored. */
+/** Failure reasons we set ourselves while waiting; a later success must still be credited. */
+const TIMEOUT_REASONS = new Set(['Request timed out', 'No response from M-Pesa']);
+
+/**
+ * Processes a Daraja STK callback. Idempotent: repeated callbacks are ignored.
+ * A success that arrives after we gave up waiting is still credited - the
+ * customer has paid.
+ */
 export function handleStkCallback(db: DB, payload: StkCallback, now = Date.now()): { ok: boolean } {
   const cb = payload?.Body?.stkCallback;
   if (!cb?.CheckoutRequestID) throw badRequest('BAD_CALLBACK', 'Malformed callback');
   return tx(db, () => {
     const p = one(db, "SELECT * FROM payments WHERE provider_ref = ? AND direction = 'deposit'", cb.CheckoutRequestID);
-    if (!p || p.status !== 'pending') return { ok: true };
-    if (cb.ResultCode === 0) {
+    if (!p) return { ok: true };
+    const lateSuccess = p.status === 'failed' && TIMEOUT_REASONS.has(p.failure_reason) && Number(cb.ResultCode) === 0;
+    if (p.status !== 'pending' && !lateSuccess) return { ok: true };
+    if (lateSuccess) audit(db, p.user_id, 'deposit_late_success', { paymentId: p.id }, null, now);
+    if (Number(cb.ResultCode) === 0) {
       const items = Object.fromEntries((cb.CallbackMetadata?.Item ?? []).map((i) => [i.Name, i.Value]));
       const paid = toCents(Number(items.Amount));
       if (paid !== p.amount) {
@@ -176,12 +232,62 @@ export function simulateStkResponse(db: DB, userId: number, checkoutRequestId: s
   return getPayment(db, userId, p.id);
 }
 
+/** Simulator only: unanswered prompts fail after the timeout. */
 export function expireStalePayments(db: DB, now = Date.now()): void {
   run(
     db,
     "UPDATE payments SET status = 'failed', failure_reason = 'Request timed out', completed_at = ? WHERE direction = 'deposit' AND status = 'pending' AND created_at < ?",
     now, now - LIMITS.stkTimeoutMs,
   );
+}
+
+const lastQueried = new Map<number, number>();
+const RECONCILE_AFTER_MS = 60_000; // give the callback a minute first
+const RECONCILE_EVERY_MS = 30_000;
+const GIVE_UP_AFTER_MS = 10 * 60_000;
+
+/**
+ * Real M-Pesa: deposits whose callback has not arrived are checked with an STK
+ * query. Customer cancellations, wrong PINs, insufficient funds etc. fail the
+ * payment; a success is credited exactly as a callback would.
+ */
+export async function reconcilePending(db: DB, provider: PaymentProvider, now = Date.now()): Promise<void> {
+  if (!provider.queryStk) return;
+  const pending = all(db, "SELECT * FROM payments WHERE direction = 'deposit' AND status = 'pending' AND created_at < ? ORDER BY id LIMIT 20", now - RECONCILE_AFTER_MS);
+  for (const p of pending) {
+    if (now - (lastQueried.get(p.id) ?? 0) < RECONCILE_EVERY_MS) continue;
+    lastQueried.set(p.id, now);
+    let r: { resultCode: number; resultDesc: string } | null = null;
+    try {
+      r = await provider.queryStk(p.provider_ref);
+    } catch (e) {
+      console.error(`[mpesa] STK query failed for payment ${p.id}:`, e instanceof Error ? e.message : e);
+    }
+    if (r) {
+      // Reuse the callback path so crediting logic lives in one place.
+      handleStkCallback(db, {
+        Body: {
+          stkCallback: {
+            MerchantRequestID: '', CheckoutRequestID: p.provider_ref, ResultCode: r.resultCode, ResultDesc: r.resultDesc,
+            CallbackMetadata: r.resultCode === 0 ? { Item: [{ Name: 'Amount', Value: p.amount / 100 }, { Name: 'MpesaReceiptNumber', Value: '' }] } : undefined,
+          },
+        },
+      }, now);
+      lastQueried.delete(p.id);
+    } else if (now - p.created_at > GIVE_UP_AFTER_MS) {
+      run(db, "UPDATE payments SET status = 'failed', failure_reason = 'No response from M-Pesa', completed_at = ? WHERE id = ? AND status = 'pending'", now, p.id);
+      lastQueried.delete(p.id);
+    }
+  }
+}
+
+/** B2C queue timeout: the request may or may not have been paid - flag for manual review, never auto-refund. */
+export function handleB2CTimeout(db: DB, payload: { Result?: { OriginatorConversationID?: string } }, now = Date.now()) {
+  const id = payload?.Result?.OriginatorConversationID;
+  if (!id) throw badRequest('BAD_CALLBACK', 'Malformed callback');
+  const p = one(db, "SELECT id, user_id FROM payments WHERE provider_ref = ? AND direction = 'withdrawal'", id);
+  if (p) audit(db, p.user_id, 'withdrawal_timeout_review', { paymentId: p.id }, null, now);
+  return { ok: true };
 }
 
 export async function initiateWithdrawal(db: DB, provider: PaymentProvider, userId: number, amountKes: number, ip: string | null, now = Date.now()) {
@@ -206,8 +312,8 @@ export async function initiateWithdrawal(db: DB, provider: PaymentProvider, user
   try {
     await provider.b2c({ phone: user.phone, amountKes, originatorId });
   } catch (e) {
-    failWithdrawal(db, paymentId, 'Provider unavailable', now);
-    throw e;
+    failWithdrawal(db, paymentId, e instanceof Error ? e.message : 'Provider unavailable', now);
+    throw friendly(e);
   }
   return getPayment(db, userId, paymentId);
 }

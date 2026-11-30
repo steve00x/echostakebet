@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { get } from '@/api/client';
 import type { PublicConfig, SportNode } from '@/api/types';
 import { save } from '@/utils/storage';
@@ -17,6 +17,8 @@ const DEFAULT_CONFIG: PublicConfig = {
   crash: { minStakeKes: 10, maxStakeKes: 20_000, minAuto: 1.01, maxAuto: 1000 },
   features: { betting: true, crash: true, registrations: true },
   announcement: null,
+  testMode: { payments: true, sms: true },
+  brand: { company: '', licence: '', supportPhone: '', supportEmail: '', address: '' },
 };
 
 export const useUi = defineStore('ui', () => {
@@ -68,5 +70,10 @@ export const useUi = defineStore('ui', () => {
     }
   }
 
-  return { theme, toasts, menuOpen, slipOpen, config, sports, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
+  /** True while money movements are simulated: the UI must say so (honest labelling). */
+  const testPayments = computed(() => config.value.testMode?.payments ?? true);
+  const realData = computed(() => config.value.dataSource === 'oddsapi');
+  const brand = computed(() => config.value.brand ?? DEFAULT_CONFIG.brand!);
+
+  return { theme, toasts, menuOpen, slipOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
 });

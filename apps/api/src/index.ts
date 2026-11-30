@@ -1,17 +1,22 @@
 import { Server as SocketServer } from 'socket.io';
-import { assertProductionConfig, config } from './config.ts';
+import { assertConfig, config } from './config.ts';
 import { openDb } from './db.ts';
 import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
-import { consoleSms } from './services/auth.ts';
-import { handleB2CResult, SimulatedMpesa } from './services/payments.ts';
+import { smsFromConfig } from './lib/sms.ts';
+import { DarajaMpesa, handleB2CResult, reconcilePending, SimulatedMpesa, type PaymentProvider } from './services/payments.ts';
 import { CrashGame } from './services/crash.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
 import { OddsApiClient } from './lib/oddsapi.ts';
 
-assertProductionConfig();
+try {
+  assertConfig();
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+}
 
 const db = openDb(config.dbFile);
 if (seed(db)) console.log(`[seed] created ${config.dataSource === 'oddsapi' ? 'base' : 'demo sports'} data`);
@@ -24,11 +29,22 @@ if (config.dataSource === 'oddsapi') {
   if (!config.oddsApi.key) console.warn('[feed] DATA_SOURCE=oddsapi but ODDS_API_KEY is empty');
 }
 
-const payments = new SimulatedMpesa();
-payments.onB2CResult = (r) => handleB2CResult(db, r);
+let payments: PaymentProvider;
+let reconcileTimer: NodeJS.Timeout | null = null;
+if (config.mpesaMode === 'daraja') {
+  payments = new DarajaMpesa();
+  // Deposits whose callback never arrived are checked with an STK query.
+  reconcileTimer = setInterval(() => reconcilePending(db, payments).catch((e) => console.error('[mpesa] reconcile failed', e)), 15_000);
+} else {
+  const sim = new SimulatedMpesa();
+  sim.onB2CResult = (r) => handleB2CResult(db, r);
+  payments = sim;
+}
+const sms = smsFromConfig();
+console.log(`[integrations] payments=${payments.name} sms=${sms.name} data=${config.dataSource}`);
 
 const crash = new CrashGame(db);
-const app = await buildApp({ db, sms: consoleSms, payments, crash, feed }, { logger: true });
+const app = await buildApp({ db, sms, payments, crash, feed }, { logger: true });
 
 await app.listen({ port: config.port, host: config.host });
 
@@ -56,6 +72,7 @@ crash.start();
 feed?.start();
 
 const shutdown = async () => {
+  if (reconcileTimer) clearInterval(reconcileTimer);
   feed?.stop();
   engine.stop();
   crash.stop();

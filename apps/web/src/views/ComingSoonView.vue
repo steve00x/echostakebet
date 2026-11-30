@@ -11,7 +11,7 @@ const product = (route.meta.product as string) ?? 'This section';
     <AppIcon :name="product === 'Casino' ? 'cards' : 'gamepad'" :size="44" />
     <h1>{{ product }} is coming soon</h1>
     <p class="muted">
-      Third-party {{ product.toLowerCase() }} games need licensed game providers, so they are not part of this demo.
+      Third-party {{ product.toLowerCase() }} games need licensed game providers, and will arrive once our provider partnerships are live.
       In the meantime, try our original crash game.
     </p>
     <div class="btns">

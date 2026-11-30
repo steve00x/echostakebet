@@ -1,51 +1,172 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import BrandLogo from '../BrandLogo.vue';
+import AppIcon from '../AppIcon.vue';
+import { useUi } from '@/stores/ui';
+
+const ui = useUi();
+const company = computed(() => ui.brand.company || 'EchoStake');
+const year = new Date().getFullYear();
+</script>
+
 <template>
   <footer class="footer">
-    <div class="age">18+</div>
-    <p>
-      <strong>EchoStake is a demonstration platform.</strong> All balances, deposits and withdrawals are simulated and have no
-      monetary value. Fixtures and teams are fictional.
+    <div class="top">
+      <div class="about">
+        <BrandLogo :size="30" />
+        <p class="muted small">
+          Sports betting with live odds, jackpots and instant M-Pesa deposits and withdrawals.
+        </p>
+        <p v-if="ui.brand.supportPhone || ui.brand.supportEmail" class="contact small">
+          <a v-if="ui.brand.supportPhone" :href="`tel:${ui.brand.supportPhone.replace(/\s/g, '')}`"><AppIcon name="phone" :size="14" /> {{ ui.brand.supportPhone }}</a>
+          <a v-if="ui.brand.supportEmail" :href="`mailto:${ui.brand.supportEmail}`"><AppIcon name="info" :size="14" /> {{ ui.brand.supportEmail }}</a>
+        </p>
+      </div>
+      <nav class="cols" aria-label="Footer">
+        <div>
+          <strong>Bet</strong>
+          <RouterLink to="/sports">Sports</RouterLink>
+          <RouterLink to="/live">Live</RouterLink>
+          <RouterLink to="/jackpots">Jackpot</RouterLink>
+          <RouterLink to="/centre">Scores &amp; stats</RouterLink>
+        </div>
+        <div>
+          <strong>Help</strong>
+          <RouterLink to="/legal/rules">Betting rules</RouterLink>
+          <RouterLink to="/legal/responsible-gaming">Responsible gaming</RouterLink>
+          <RouterLink to="/promotions">Promotions</RouterLink>
+        </div>
+        <div>
+          <strong>Legal</strong>
+          <RouterLink to="/legal/terms">Terms &amp; conditions</RouterLink>
+          <RouterLink to="/legal/privacy">Privacy policy</RouterLink>
+        </div>
+      </nav>
+    </div>
+
+    <div class="rg">
+      <span class="age">18+</span>
+      <p class="small">
+        Gambling can be addictive. Only bet what you can afford to lose. Set deposit limits or take a break any time from
+        <RouterLink to="/account/responsible-gaming">Responsible gaming</RouterLink>.
+      </p>
+    </div>
+
+    <p v-if="ui.testPayments" class="test small" role="note">
+      <AppIcon name="info" :size="14" />
+      <span><strong>Test mode:</strong> deposits and withdrawals are simulated, so no real money is moved.</span>
     </p>
-    <p class="muted">
-      Gambling can be addictive. Set limits and take breaks from
-      <RouterLink to="/account/responsible-gaming">Responsible gaming</RouterLink>.
+
+    <p class="legal muted small">
+      © {{ year }} {{ company }}<template v-if="ui.brand.licence"> · Licensed by the Betting Control and Licensing Board of Kenya, licence no. {{ ui.brand.licence }}</template><template v-if="ui.brand.address"> · {{ ui.brand.address }}</template>
     </p>
-    <nav class="links" aria-label="Legal">
-      <RouterLink to="/legal/terms">Terms</RouterLink>
-      <RouterLink to="/legal/privacy">Privacy</RouterLink>
-      <RouterLink to="/legal/responsible-gaming">Responsible gaming</RouterLink>
-      <RouterLink to="/legal/rules">Betting rules</RouterLink>
-      <RouterLink to="/promotions">Promotions</RouterLink>
-    </nav>
-    <p class="muted small">© {{ new Date().getFullYear() }} EchoStake (demo)</p>
   </footer>
 </template>
 
 <style scoped>
 .footer {
-  margin-top: 28px;
-  padding: 20px 4px 8px;
+  margin-top: 36px;
+  padding: 24px 4px 12px;
   border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr);
+  gap: 24px;
+}
+.about p {
+  margin: 10px 0 0;
+  max-width: 340px;
+}
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.contact a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+.cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.cols div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   font-size: var(--fs-sm);
+}
+.cols strong {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.cols a {
+  color: var(--muted);
+  font-weight: 600;
+}
+.cols a:hover {
+  color: var(--coral);
+}
+.rg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.rg p {
+  margin: 0;
+  color: var(--muted);
+}
+.rg a {
+  color: var(--coral);
+  font-weight: 700;
 }
 .age {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  flex: none;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: 2px solid var(--danger);
   color: var(--danger);
-  font-weight: 800;
-  margin-bottom: 10px;
+  font-family: var(--display);
+  font-weight: 700;
 }
-.links {
+.test {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 10px 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--r);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
 }
-.links a,
-.footer p a {
-  color: var(--coral);
+.legal {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .top {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 420px) {
+  .cols {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 </style>

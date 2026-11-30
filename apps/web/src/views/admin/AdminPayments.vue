@@ -3,6 +3,9 @@ import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKES } from '@/utils/format';
+import { useUi } from '@/stores/ui';
+
+const ui = useUi();
 
 interface Row { id: number; userId: number; phone: string; direction: string; amount: number; status: string; receipt: string | null; failureReason: string | null; createdAt: number }
 const status = ref('all');
@@ -15,7 +18,7 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
       <div class="seg">
         <button v-for="s in ['all', 'pending', 'completed', 'failed']" :key="s" class="seg-btn" :class="{ active: status === s }" @click="status = s">{{ s[0]!.toUpperCase() + s.slice(1) }}</button>
       </div>
-      <span class="muted small">M-Pesa (simulated)</span>
+      <span class="muted small">M-Pesa{{ ui.testPayments ? ' (test mode)' : '' }}</span>
     </div>
     <div class="table-wrap">
       <table class="table">

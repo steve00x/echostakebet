@@ -15,7 +15,7 @@ import { userStats } from '../services/stats.ts';
 import { addFavorite, feed, listFavorites, removeFavorite } from '../services/favorites.ts';
 import { listNotifications, markRead, unreadCount } from '../services/notifications.ts';
 import {
-  getPayment, handleB2CResult, handleStkCallback, initiateDeposit, initiateWithdrawal, listPayments, simulateStkResponse,
+  getPayment, handleB2CResult, handleB2CTimeout, handleStkCallback, initiateDeposit, initiateWithdrawal, listPayments, simulateStkResponse,
   type B2CResult, type StkCallback,
 } from '../services/payments.ts';
 import { normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
@@ -219,6 +219,13 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
     if (!safeEqual(secret, config.mpesaCallbackSecret)) throw notFound();
     handleB2CResult(db, req.body as B2CResult);
+    return { ResultCode: 0, ResultDesc: 'Accepted' };
+  });
+
+  app.post('/payments/mpesa/b2c-timeout/:secret', async (req) => {
+    const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
+    if (!safeEqual(secret, config.mpesaCallbackSecret)) throw notFound();
+    handleB2CTimeout(db, req.body as { Result?: { OriginatorConversationID?: string } });
     return { ResultCode: 0, ResultDesc: 'Accepted' };
   });
 

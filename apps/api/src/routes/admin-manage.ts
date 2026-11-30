@@ -14,6 +14,7 @@ import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
+import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const name = z.string().trim().min(2).max(60);
@@ -195,6 +196,42 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     audit(db, adminId, 'broadcast_sent', { broadcastId: r.id, audience: b.audience, sent: r.sent }, req.ip);
     reply.code(201);
     return r;
+  });
+
+  // ---- Integrations (payments, SMS, data) ----
+  app.get('/admin/integrations', async (req) => {
+    await admin(req);
+    const base = config.publicBaseUrl;
+    return {
+      payments: {
+        provider: ctx.payments.name,
+        live: !ctx.payments.simulated,
+        environment: config.mpesaMode === 'daraja' ? config.daraja.env : null,
+        missing: missingDarajaConfig(),
+        // Never expose the callback secret: show the URL shape only.
+        callbackUrl: base ? `${base}/api/v1/payments/mpesa/stk-callback/<secret>` : null,
+        shortcode: config.daraja.shortcode || null,
+        pendingDeposits: Number(one(db, "SELECT COUNT(*) AS n FROM payments WHERE direction = 'deposit' AND status = 'pending'")!.n),
+        pendingWithdrawals: Number(one(db, "SELECT COUNT(*) AS n FROM payments WHERE direction = 'withdrawal' AND status = 'pending'")!.n),
+      },
+      sms: { provider: ctx.sms.name, live: ctx.sms.live, missing: config.sms.provider === 'africastalking' ? missingSmsConfig() : ['AT_USERNAME', 'AT_API_KEY'] },
+      data: { source: ctx.feed ? 'oddsapi' : 'simulated' },
+      brand: config.brand,
+      publicBaseUrl: base || null,
+      trustProxy: config.trustProxy,
+    };
+  });
+
+  app.post('/admin/integrations/mpesa/test', async (req) => {
+    const adminId = await admin(req);
+    if (!ctx.payments.testConnection) throw badRequest('SIMULATED', 'M-Pesa is in simulated mode: set MPESA_MODE=daraja and the Daraja keys first');
+    try {
+      await ctx.payments.testConnection();
+    } catch (e) {
+      throw badRequest('MPESA_TEST_FAILED', e instanceof Error ? e.message : 'Connection failed');
+    }
+    audit(db, adminId, 'mpesa_connection_test', { ok: true }, req.ip);
+    return { ok: true, message: `Connected to Safaricom Daraja (${config.daraja.env})` };
   });
 
   // ---- Real-data feed ----

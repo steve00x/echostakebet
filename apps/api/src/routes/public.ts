@@ -14,6 +14,7 @@ import {
   compareTeams, competitionCentre, dayFixtures, leaders, listTeams, matchCentre, playerProfile, teamProfile,
 } from '../services/centre.ts';
 import { CRASH_LIMITS } from '../services/crash.ts';
+import { config } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
@@ -35,6 +36,9 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       crash: CRASH_LIMITS,
       features: { betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled },
       dataSource: ctx.feed ? 'oddsapi' : 'simulated',
+      // Honest labelling: the UI shows a "Test mode" badge while either is simulated.
+      testMode: { payments: ctx.payments.simulated, sms: !ctx.sms.live },
+      brand: config.brand,
       announcement: s.announcement ? { text: s.announcement, level: s.announcementLevel } : null,
     };
   });

@@ -84,7 +84,7 @@ export function tick(db: DB, now: number, rng: Rng = Math.random): { odds: OddsU
 
   if (config.dataSource === 'simulated') ensureFixtures(db, now, rng);
   ensureJackpot(db, now);
-  expireStalePayments(db, now);
+  if (config.mpesaMode === 'simulated') expireStalePayments(db, now); // real M-Pesa is reconciled by query
   return { odds, matches };
 }
 

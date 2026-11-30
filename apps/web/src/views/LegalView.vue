@@ -1,25 +1,47 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { useUi } from '@/stores/ui';
+import { formatKES } from '@/utils/format';
 
 const route = useRoute();
+const ui = useUi();
 
-const PAGES: Record<string, { title: string; sections: { h: string; p: string[] }[] }> = {
+const company = computed(() => ui.brand.company || 'EchoStake');
+const about = computed(() => {
+  const operator = ui.brand.licence
+    ? `${company.value} operates EchoStake under licence no. ${ui.brand.licence} issued by the Betting Control and Licensing Board of Kenya.`
+    : `EchoStake is operated by ${company.value}.`;
+  const test = ui.testPayments ? ' The service is currently in test mode: deposits and withdrawals are simulated and have no monetary value.' : '';
+  const data = ui.realData ? '' : ' Fixtures and teams shown are generated for testing.';
+  return operator + test + data;
+});
+const contact = computed(() =>
+  [ui.brand.supportPhone && `phone ${ui.brand.supportPhone}`, ui.brand.supportEmail && `email ${ui.brand.supportEmail}`].filter(Boolean).join(' or ') || 'our support team',
+);
+
+const PAGES = computed<Record<string, { title: string; sections: { h: string; p: string[] }[] }>>(() => ({
   terms: {
     title: 'Terms & Conditions',
     sections: [
-      { h: '1. About this service', p: ['EchoStake is a demonstration sports-betting platform. All funds, deposits, withdrawals, bets and winnings are simulated and have no monetary value. Fixtures, teams and players are fictional.'] },
-      { h: '2. Eligibility', p: ['You must be 18 years or older to register. One account per person and phone number.'] },
-      { h: '3. Your account', p: ['Keep your password secret. You are responsible for activity on your account. We may suspend accounts that abuse the service.'] },
-      { h: '4. Bets', p: ['A bet is accepted once it appears in My Bets. Odds may change before acceptance; you will be asked to confirm changed odds unless you have chosen to accept any change.', 'Only one selection per match is allowed in a multi bet. Maximum payout per bet is KES 1,000,000 (simulated).'] },
-      { h: '5. Taxes', p: ['For realism, the demo applies configurable excise duty on stakes and withholding tax on net winnings. Rates shown on the betslip are the ones applied.'] },
-      { h: '6. Changes', p: ['We may update these terms. Continued use means you accept the updated terms.'] },
+      { h: '1. About this service', p: [about.value] },
+      { h: '2. Eligibility', p: ['You must be 18 years or older and resident in Kenya to register. One account per person and phone number. We may ask you to verify your identity before withdrawals.'] },
+      { h: '3. Your account', p: ['Keep your password secret. You are responsible for activity on your account. We may suspend accounts that abuse the service, use multiple accounts or are involved in fraud.'] },
+      { h: '4. Bets', p: [
+        'A bet is accepted once it appears in My Bets. Odds may change before acceptance; you will be asked to confirm changed odds unless you have chosen to accept any change.',
+        `Only one selection per match is allowed in a multi bet. Stakes from KES ${ui.config.stake.min} to KES ${ui.config.stake.max.toLocaleString()}; maximum payout per bet is ${formatKES(ui.config.stake.maxPayout)}.`,
+      ] },
+      { h: '5. Deposits & withdrawals', p: ['Deposits and withdrawals are made by M-Pesa to the phone number registered on your account. Withdrawals are paid only to that number.'] },
+      { h: '6. Taxes', p: [`Excise duty (${Math.round(ui.config.tax.excise * 1000) / 10}%) is deducted from stakes and withholding tax (${Math.round(ui.config.tax.wht * 1000) / 10}%) from net winnings, as required by Kenyan law. The amounts are shown on your betslip.`] },
+      { h: '7. Contact', p: [`Questions or complaints: contact ${contact.value}.`] },
+      { h: '8. Changes', p: ['We may update these terms. Continued use means you accept the updated terms.'] },
     ],
   },
   privacy: {
     title: 'Privacy Policy',
     sections: [
-      { h: 'What we store', p: ['Your phone number, a salted password hash, your bets, simulated wallet transactions and basic security logs (such as login attempts and IP address).'] },
+      { h: 'Who we are', p: [`${company.value} is responsible for your personal data on EchoStake. Contact ${contact.value} about your data.`] },
+      { h: 'What we store', p: ['Your phone number, a salted password hash, your bets, wallet and M-Pesa transactions, and basic security logs (such as login attempts and IP address).'] },
       { h: 'Why', p: ['To run your account, keep it secure, settle bets and enforce responsible-gaming limits.'] },
       { h: 'Cookies & storage', p: ['We use one httpOnly cookie to keep you signed in, and your browser storage for your betslip and theme. No advertising trackers are used.'] },
       { h: 'Your choices', p: ['You can delete your account from Password & account. This removes your phone number and signs you out everywhere.'] },
@@ -45,10 +67,10 @@ const PAGES: Record<string, { title: string; sections: { h: string; p: string[] 
       { h: 'Crash', p: ['Each round has a crash point derived from a pre-committed seed. Cashing out before the crash pays stake × multiplier, less tax.'] },
     ],
   },
-};
+}));
 
 const key = computed(() => (route.params.page as string) || 'terms');
-const page = computed(() => PAGES[key.value]);
+const page = computed(() => PAGES.value[key.value]);
 </script>
 
 <template>

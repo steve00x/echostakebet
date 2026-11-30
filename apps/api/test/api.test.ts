@@ -92,7 +92,7 @@ describe('rate limiting', () => {
     const { SimulatedMpesa } = await import('../src/services/payments.ts');
     const { CrashGame } = await import('../src/services/crash.ts');
     const db = openDb(':memory:');
-    const app = await buildApp({ db, sms: { send: () => {} }, payments: new SimulatedMpesa(0), crash: new CrashGame(db) });
+    const app = await buildApp({ db, sms: { live: false, name: 'test', send: () => {} }, payments: new SimulatedMpesa(0), crash: new CrashGame(db) });
     const codes: number[] = [];
     for (let i = 0; i < 12; i++) {
       codes.push((await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { phone: '0712345678', password: 'x' } })).statusCode);

@@ -8,15 +8,9 @@ import { getSettings } from './settings.ts';
 
 export type OtpPurpose = 'verify' | 'reset';
 
-/** Swap for a real SMS gateway in production. */
-export interface SmsSender {
-  send(phone: string, message: string): void;
-}
-export const consoleSms: SmsSender = {
-  send(phone, message) {
-    console.log(`[sms -> ${phone}] ${message}`);
-  },
-};
+export type { SmsSender } from '../lib/sms.ts';
+export { consoleSms } from '../lib/sms.ts';
+import type { SmsSender } from '../lib/sms.ts';
 
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -102,7 +96,8 @@ export async function login(db: DB, sms: SmsSender, phone: string, password: str
   if (!user.verified) {
     const devCode = issueOtp(db, sms, phone, 'verify', now);
     throw Object.assign(forbidden('NOT_VERIFIED', 'Verify your phone number to continue. We sent you a code.'), {
-      details: config.isProd ? undefined : { devCode },
+      // The code is only shown on screen while SMS is not really being sent.
+      details: sms.live ? undefined : { devCode },
     });
   }
   audit(db, user.id, 'login', null, ip, now);

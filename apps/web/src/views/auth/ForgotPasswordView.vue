@@ -62,7 +62,7 @@ async function reset() {
 
     <form v-else @submit.prevent="reset">
       <div v-if="info" class="alert">{{ info }}</div>
-      <div v-if="devCode" class="alert alert-warn"><strong>Demo SMS:</strong> your code is <strong class="num">{{ devCode }}</strong>.</div>
+      <div v-if="devCode" class="alert alert-warn"><strong>Test mode:</strong> SMS sending is off, so here is your code: <strong class="num">{{ devCode }}</strong>.</div>
       <div class="field">
         <label for="code">Reset code</label>
         <input id="code" v-model="code" class="input num" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />

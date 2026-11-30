@@ -24,6 +24,8 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
   const app = Fastify({
     logger: opts.logger ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
     bodyLimit: 64 * 1024,
+    // Behind a host/reverse proxy, use X-Forwarded-For so rate limits and audit logs see real client IPs.
+    trustProxy: config.trustProxy,
   });
 
   await app.register(helmet, {

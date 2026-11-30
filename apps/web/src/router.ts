@@ -55,6 +55,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'catalog', name: 'admin-catalog', component: () => import('./views/admin/AdminCatalog.vue'), meta: { title: 'Admin · Sports & leagues' } },
       { path: 'matches', name: 'admin-matches', component: () => import('./views/admin/AdminMatches.vue'), meta: { title: 'Admin · Fixtures' } },
       { path: 'payments', name: 'admin-payments', component: () => import('./views/admin/AdminPayments.vue'), meta: { title: 'Admin · Payments' } },
+      { path: 'integrations', name: 'admin-integrations', component: () => import('./views/admin/AdminIntegrations.vue'), meta: { title: 'Admin · Integrations' } },
       { path: 'feed', name: 'admin-feed', component: () => import('./views/admin/AdminFeed.vue'), meta: { title: 'Admin · Data feed' } },
       { path: 'notifications', name: 'admin-notifications', component: () => import('./views/admin/AdminNotifications.vue'), meta: { title: 'Admin · Notifications' } },
       { path: 'settings', name: 'admin-settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'Admin · Settings' } },
