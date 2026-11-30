@@ -36,7 +36,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       crash: CRASH_LIMITS,
       features: { betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled },
       dataSource: ctx.feed ? 'oddsapi' : 'simulated',
-      // Honest labelling: the UI shows a "Test mode" badge while either is simulated.
+      // Honest labelling: the UI notes when payments or SMS are simulated.
       testMode: { payments: ctx.payments.simulated, sms: !ctx.sms.live },
       brand: config.brand,
       announcement: s.announcement ? { text: s.announcement, level: s.announcementLevel } : null,
@@ -123,4 +123,16 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
     history: ctx.crash.history(20),
     players: ctx.crash.players(),
   }));
+
+  app.get('/crash/top', async (req) => {
+    const q = parse(z.object({ by: z.enum(['wins', 'multiplier']).default('wins') }), req.query);
+    return { items: ctx.crash.top(q.by) };
+  });
+
+  app.get('/crash/rounds/:id', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const round = ctx.crash.roundInfo(id);
+    if (!round) throw notFound('Round not found');
+    return { round };
+  });
 }

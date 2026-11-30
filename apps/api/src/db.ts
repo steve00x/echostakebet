@@ -40,6 +40,35 @@ function migrate(db: DB): void {
   addColumn('matches', 'model', 'TEXT');
   addColumn('matches', 'extras', 'TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS matches_source ON matches(source, status)');
+  // Crash: up to two bets per player per round (slot 0/1). The old table had
+  // UNIQUE(round_id, user_id), which SQLite can't alter, so rebuild it once.
+  const crashSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'crash_bets'").get() as Row | undefined)?.sql ?? '';
+  if (crashSql && !crashSql.includes('slot')) {
+    // SQLite's documented table-rebuild procedure: foreign keys off around it.
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE crash_bets_v2 (
+        id INTEGER PRIMARY KEY,
+        round_id INTEGER NOT NULL REFERENCES crash_rounds(id),
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        stake INTEGER NOT NULL,
+        auto_cashout REAL,
+        cashout_at REAL,
+        payout INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cashed_out', 'lost')),
+        created_at INTEGER NOT NULL,
+        slot INTEGER NOT NULL DEFAULT 0 CHECK (slot IN (0, 1)),
+        UNIQUE (round_id, user_id, slot)
+      );
+      INSERT INTO crash_bets_v2 (id, round_id, user_id, stake, auto_cashout, cashout_at, payout, status, created_at, slot)
+        SELECT id, round_id, user_id, stake, auto_cashout, cashout_at, payout, status, created_at, 0 FROM crash_bets;
+      DROP TABLE crash_bets;
+      ALTER TABLE crash_bets_v2 RENAME TO crash_bets;
+      COMMIT;`);
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS crash_bets_user ON crash_bets(user_id, id)');
+  db.exec("CREATE INDEX IF NOT EXISTS crash_bets_wins ON crash_bets(status, created_at)");
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>

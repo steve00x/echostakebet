@@ -1,170 +1,94 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
-import { ApiError, get, post } from '@/api/client';
+import SegTabs from '@/components/ui/SegTabs.vue';
+import CrashStage from '@/components/crash/CrashStage.vue';
+import CrashBetPanel from '@/components/crash/CrashBetPanel.vue';
+import CrashFairness from '@/components/crash/CrashFairness.vue';
+import { band, type HistoryItem, type MyBet, type MyHistoryItem, type Player, type Slot, type TopItem } from '@/components/crash/types';
+import { get } from '@/api/client';
 import type { CrashStateDTO } from '@/api/types';
 import { useAuth } from '@/stores/auth';
 import { useLive } from '@/stores/live';
 import { useUi } from '@/stores/ui';
-import { multiplierAt } from '@shared/crash';
-import { computePayout } from '@shared/money';
 import { formatKES } from '@/utils/format';
-
-interface MyBet { roundId: number; stake: number; autoCashout: number | null; cashoutAt: number | null; payout: number; status: 'active' | 'cashed_out' | 'lost' }
-interface Player { player: string; stake: number; cashoutAt: number | null; payout: number; status: string }
-interface HistoryItem { roundId: number; crashPoint: number; serverSeed: string; seedHash: string }
+import { load, save } from '@/utils/storage';
 
 const auth = useAuth();
 const live = useLive();
 const ui = useUi();
-const router = useRouter();
-const route = useRoute();
 
+const BETTING_MS = 7000;
 const state = ref<CrashStateDTO | null>(null);
 const history = ref<HistoryItem[]>([]);
 const players = ref<Player[]>([]);
-const myBet = ref<MyBet | null>(null);
-const stake = ref(100);
-const useAuto = ref(false);
-const auto = ref(2);
-const busy = ref(false);
+const bets = reactive<Record<Slot, MyBet | null>>({ 0: null, 1: null });
 const multiplier = ref(1);
-const remaining = ref(0);
-const canvas = ref<HTMLCanvasElement | null>(null);
+const twoBets = ref(load('es.crash.two', true));
+watch(twoBets, (v) => save('es.crash.two', v));
 let offset = 0; // serverNow - clientNow
-let raf = 0;
-
 const serverNow = () => Date.now() + offset;
 
 function applyState(s: CrashStateDTO) {
   offset = s.serverNow - Date.now();
-  const prev = state.value;
   state.value = s;
   if (s.phase === 'crashed' && s.crashPoint != null) {
-    multiplier.value = s.crashPoint;
     if (!history.value.some((h) => h.roundId === s.roundId)) {
-      history.value = [{ roundId: s.roundId, crashPoint: s.crashPoint, serverSeed: s.serverSeed ?? '', seedHash: s.seedHash }, ...history.value].slice(0, 20);
+      history.value = [{ roundId: s.roundId, crashPoint: s.crashPoint, serverSeed: s.serverSeed ?? '', seedHash: s.seedHash }, ...history.value].slice(0, 40);
     }
-    if (myBet.value?.roundId === s.roundId && myBet.value.status === 'active') myBet.value = { ...myBet.value, status: 'lost' };
-  }
-  if (s.phase === 'betting' && prev?.roundId !== s.roundId) {
-    if (myBet.value && myBet.value.roundId !== s.roundId) myBet.value = null;
-    players.value = [];
+    for (const slot of [0, 1] as Slot[]) {
+      const b = bets[slot];
+      if (b?.roundId === s.roundId && b.status === 'active') bets[slot] = { ...b, status: 'lost' };
+    }
   }
 }
 
 async function loadMine() {
-  if (!auth.loggedIn) return;
+  if (!auth.loggedIn) {
+    bets[0] = bets[1] = null;
+    return;
+  }
   try {
-    const r = await get<{ bet: MyBet | null; balance: number }>('/crash/me');
-    myBet.value = r.bet;
+    const r = await get<{ bets: MyBet[]; balance: number }>('/crash/me');
+    bets[0] = r.bets.find((b) => b.slot === 0) ?? null;
+    bets[1] = r.bets.find((b) => b.slot === 1) ?? null;
+    if (bets[1]) twoBets.value = true;
     auth.setBalance(r.balance);
+  } catch {
+    /* ignore: the socket keeps the game going */
+  }
+}
+
+// ---- Lists: this round, my bets, top ----
+type Tab = 'all' | 'mine' | 'top';
+const tab = ref<Tab>('all');
+const topBy = ref<'wins' | 'multiplier'>('wins');
+const mine = ref<MyHistoryItem[]>([]);
+const top = ref<TopItem[]>([]);
+
+async function loadList() {
+  try {
+    if (tab.value === 'mine' && auth.loggedIn) mine.value = (await get<{ items: MyHistoryItem[] }>('/crash/history')).items;
+    if (tab.value === 'top') top.value = (await get<{ items: TopItem[] }>(`/crash/top?by=${topBy.value}`)).items;
   } catch {
     /* ignore */
   }
 }
+watch([tab, topBy, () => auth.loggedIn], loadList);
 
-const potential = computed(() => {
-  if (!myBet.value || myBet.value.status !== 'active') return 0;
-  return computePayout(myBet.value.stake, multiplier.value, ui.config.tax).payout;
-});
+const roundStats = computed(() => ({
+  count: players.value.length,
+  staked: players.value.reduce((a, p) => a + p.stake, 0),
+  won: players.value.reduce((a, p) => a + (p.status === 'cashed_out' ? p.payout : 0), 0),
+}));
 
-async function placeBet() {
-  if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: route.fullPath } });
-  busy.value = true;
-  try {
-    const r = await post<{ bet: MyBet; balance: number }>('/crash/bets', { stake: stake.value, autoCashout: useAuto.value ? auto.value : null });
-    myBet.value = r.bet;
-    auth.setBalance(r.balance);
-  } catch (e) {
-    ui.toast(e instanceof ApiError ? e.message : 'Bet failed', 'error');
-  } finally {
-    busy.value = false;
-  }
+// ---- Fairness ----
+const fairOpen = ref(false);
+const fairRound = ref<number | null>(null);
+function openFair(roundId: number | null) {
+  fairRound.value = roundId;
+  fairOpen.value = true;
 }
-
-async function cashOut() {
-  busy.value = true;
-  try {
-    const r = await post<{ bet: MyBet; balance: number }>('/crash/cashout');
-    myBet.value = r.bet;
-    auth.setBalance(r.balance);
-    ui.toast(`Cashed out at ${r.bet.cashoutAt?.toFixed(2)}x: ${formatKES(r.bet.payout)}`, 'success');
-  } catch (e) {
-    ui.toast(e instanceof ApiError ? e.message : 'Cash out failed', 'error');
-    loadMine();
-  } finally {
-    busy.value = false;
-  }
-}
-
-function draw() {
-  const s = state.value;
-  const c = canvas.value;
-  if (s && c) {
-    const now = serverNow();
-    if (s.phase === 'running' && s.startedAt) multiplier.value = multiplierAt(now - s.startedAt);
-    if (s.phase === 'betting') {
-      multiplier.value = 1;
-      remaining.value = Math.max(0, s.bettingEndsAt - now);
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const w = c.clientWidth;
-    const h = c.clientHeight;
-    if (c.width !== w * dpr) {
-      c.width = w * dpr;
-      c.height = h * dpr;
-    }
-    const ctx = c.getContext('2d')!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const styles = getComputedStyle(document.documentElement);
-    const accent = styles.getPropertyValue('--coral').trim();
-    const grid = styles.getPropertyValue('--border').trim();
-    const danger = styles.getPropertyValue('--danger').trim();
-    const elapsed = s.startedAt ? (s.phase === 'running' ? now - s.startedAt : Math.log(s.crashPoint ?? 1) / 0.00006) : 0;
-    const maxT = Math.max(8000, elapsed * 1.15);
-    const maxM = Math.max(2, multiplier.value * 1.2);
-    const pad = 24;
-    const x = (t: number) => pad + (t / maxT) * (w - pad * 2);
-    const y = (m: number) => h - pad - ((m - 1) / (maxM - 1)) * (h - pad * 2);
-    ctx.strokeStyle = grid;
-    ctx.lineWidth = 1;
-    for (let i = 1; i <= 4; i++) {
-      const gy = pad + ((h - pad * 2) / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(pad, gy);
-      ctx.lineTo(w - pad, gy);
-      ctx.stroke();
-    }
-    if (s.phase !== 'betting' && elapsed > 0) {
-      const color = s.phase === 'crashed' ? danger : accent;
-      ctx.beginPath();
-      ctx.moveTo(x(0), y(1));
-      const steps = 80;
-      for (let i = 1; i <= steps; i++) {
-        const t = (elapsed * i) / steps;
-        ctx.lineTo(x(t), y(Math.exp(0.00006 * t)));
-      }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-      ctx.lineTo(x(elapsed), y(1));
-      ctx.closePath();
-      ctx.fillStyle = color + '22';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x(elapsed), y(Math.exp(0.00006 * elapsed)), 7, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-  }
-  raf = requestAnimationFrame(draw);
-}
-
-const chipClass = (m: number) => (m >= 10 ? 'gold' : m >= 2 ? 'good' : 'bad');
 
 let socketOff: (() => void) | null = null;
 onMounted(async () => {
@@ -179,122 +103,187 @@ onMounted(async () => {
   loadMine();
   const sock = live.connect();
   const onState = (s: CrashStateDTO) => {
+    const prev = state.value;
     applyState(s);
-    if (s.phase === 'crashed' || s.phase === 'betting') loadMine();
+    if (s.phase === 'betting' && prev?.roundId !== s.roundId) players.value = [];
+    if (s.phase === 'crashed') {
+      loadMine();
+      if (tab.value !== 'all') loadList();
+    }
   };
-  const onPlayers = (p: Player[]) => {
-    players.value = p;
-  };
+  const onPlayers = (p: Player[]) => (players.value = p);
   sock.on('crash:state', onState);
   sock.on('crash:players', onPlayers);
   socketOff = () => {
     sock.off('crash:state', onState);
     sock.off('crash:players', onPlayers);
   };
-  raf = requestAnimationFrame(draw);
 });
 
 watch(() => auth.loggedIn, loadMine);
+onBeforeUnmount(() => socketOff?.());
 
-onBeforeUnmount(() => {
-  cancelAnimationFrame(raf);
-  socketOff?.();
-});
+const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
 <template>
-  <div class="page">
+  <div class="page crash">
     <div class="page-title">
       <h1><AppIcon name="rocket" /> Crash</h1>
-      <span class="small muted">Original game · provably fair</span>
+      <span class="small muted">Original EchoStake game · provably fair</span>
+      <button class="btn btn-ghost btn-sm fair-btn" @click="openFair(history[0]?.roundId ?? null)"><AppIcon name="shield" :size="15" /> Fairness</button>
     </div>
 
-    <div class="history" aria-label="Recent crash points">
-      <span v-for="h in history" :key="h.roundId" class="hchip" :class="chipClass(h.crashPoint)" :title="`Round #${h.roundId}`">{{ h.crashPoint.toFixed(2) }}x</span>
-    </div>
-
-    <div class="game">
-      <section class="stage card">
-        <canvas ref="canvas" class="canvas" aria-hidden="true" />
-        <div class="overlay">
-          <template v-if="state?.phase === 'betting'">
-            <div class="label">Next round in</div>
-            <div class="big num">{{ (remaining / 1000).toFixed(1) }}s</div>
-            <div class="progress"><span :style="{ width: `${Math.min(100, (remaining / 7000) * 100)}%` }" /></div>
-          </template>
-          <template v-else-if="state?.phase === 'running'">
-            <div class="big num running">{{ multiplier.toFixed(2) }}x</div>
-          </template>
-          <template v-else-if="state?.phase === 'crashed'">
-            <div class="label crashed">Flew away!</div>
-            <div class="big num crashed">{{ multiplier.toFixed(2) }}x</div>
-          </template>
-        </div>
-      </section>
-
-      <section class="panel card card-pad">
-        <template v-if="myBet && myBet.status === 'active' && state?.phase === 'running'">
-          <button class="btn btn-primary btn-block cash" :disabled="busy" @click="cashOut">
-            Cash out {{ formatKES(potential) }}
+    <div class="layout">
+      <div class="main">
+        <div class="history" aria-label="Recent crash points">
+          <button
+            v-for="h in history"
+            :key="h.roundId"
+            class="hchip num"
+            :class="band(h.crashPoint)"
+            :title="`Round #${h.roundId}: check fairness`"
+            @click="openFair(h.roundId)"
+          >
+            {{ h.crashPoint.toFixed(2) }}x
           </button>
-          <p v-if="myBet.autoCashout" class="small muted center">Auto cash-out at {{ myBet.autoCashout.toFixed(2) }}x</p>
+        </div>
+
+        <CrashStage :state="state" :now="serverNow" :betting-ms="BETTING_MS" :players="roundStats.count" :staked="roundStats.staked" @multiplier="multiplier = $event" />
+
+        <div class="panels" :class="{ two: twoBets }">
+          <CrashBetPanel :slot="0" :phase="state?.phase" :round-id="state?.roundId" :bet="bets[0]" :multiplier="multiplier" @change="bets[0] = $event" />
+          <CrashBetPanel
+            v-if="twoBets"
+            :slot="1"
+            :phase="state?.phase"
+            :round-id="state?.roundId"
+            :bet="bets[1]"
+            :multiplier="multiplier"
+            removable
+            @change="bets[1] = $event"
+            @remove="twoBets = false"
+          />
+          <button v-else class="add card" type="button" @click="twoBets = true"><AppIcon name="plus" :size="16" /> Add a second bet</button>
+        </div>
+      </div>
+
+      <aside class="side card">
+        <div class="side-head">
+          <SegTabs
+            v-model="tab"
+            label="Crash bets"
+            :options="[
+              { value: 'all', label: 'This round', count: roundStats.count || null },
+              { value: 'mine', label: 'My bets' },
+              { value: 'top', label: 'Top' },
+            ]"
+          />
+        </div>
+
+        <template v-if="tab === 'all'">
+          <div class="sum small">
+            <span><span class="muted">Staked</span> <strong class="num">{{ formatKES(roundStats.staked) }}</strong></span>
+            <span><span class="muted">Won</span> <strong class="num up">{{ formatKES(roundStats.won) }}</strong></span>
+          </div>
+          <div class="th small muted"><span>Player</span><span>Stake</span><span>x</span><span>Win</span></div>
+          <div v-if="!players.length" class="empty small">No bets yet this round.</div>
+          <div v-for="(p, i) in players" :key="i" class="tr" :class="{ won: p.status === 'cashed_out', lost: p.status === 'lost' }">
+            <span>{{ p.player }}</span>
+            <span class="num">{{ formatKES(p.stake) }}</span>
+            <span class="num">{{ p.status === 'cashed_out' ? `${p.cashoutAt?.toFixed(2)}x` : p.status === 'lost' ? '—' : '…' }}</span>
+            <span class="num">{{ p.status === 'cashed_out' ? formatKES(p.payout) : '' }}</span>
+          </div>
         </template>
-        <template v-else-if="myBet && myBet.status === 'active'">
-          <div class="alert">Bet of {{ formatKES(myBet.stake) }} placed. Waiting for take-off…</div>
+
+        <template v-else-if="tab === 'mine'">
+          <div v-if="!auth.loggedIn" class="empty small">Log in to see your bets.</div>
+          <div v-else-if="!mine.length" class="empty small">No finished bets yet.</div>
+          <template v-else>
+            <div class="th small muted"><span>Round</span><span>Stake</span><span>x</span><span>Win</span></div>
+            <button v-for="b in mine" :key="`${b.roundId}-${b.slot}`" class="tr link" :class="{ won: b.status === 'cashed_out', lost: b.status === 'lost' }" @click="openFair(b.roundId)">
+              <span><span class="muted">{{ timeOf(b.at) }}</span> #{{ b.roundId }}<span v-if="b.slot" class="muted"> · 2</span></span>
+              <span class="num">{{ formatKES(b.stake) }}</span>
+              <span class="num">{{ b.status === 'cashed_out' ? `${b.cashoutAt?.toFixed(2)}x` : `${b.crashPoint.toFixed(2)}x` }}</span>
+              <span class="num">{{ b.status === 'cashed_out' ? formatKES(b.payout) : 'Lost' }}</span>
+            </button>
+          </template>
         </template>
+
         <template v-else>
-          <div v-if="myBet?.status === 'cashed_out'" class="alert alert-success">Cashed out at {{ myBet.cashoutAt?.toFixed(2) }}x: +{{ formatKES(myBet.payout) }}</div>
-          <div v-else-if="myBet?.status === 'lost'" class="alert alert-error">Lost {{ formatKES(myBet.stake) }} this round.</div>
-          <div class="field">
-            <label for="cstake">Stake (KES)</label>
-            <div class="stake-row">
-              <button class="btn btn-sm" type="button" @click="stake = Math.max(ui.config.crash.minStakeKes, Math.round(stake / 2))">½</button>
-              <input id="cstake" v-model.number="stake" class="input" type="number" :min="ui.config.crash.minStakeKes" :max="ui.config.crash.maxStakeKes" />
-              <button class="btn btn-sm" type="button" @click="stake = Math.min(ui.config.crash.maxStakeKes, stake * 2)">2×</button>
-            </div>
+          <div class="sub-tabs">
+            <button :class="{ on: topBy === 'wins' }" @click="topBy = 'wins'">Biggest wins</button>
+            <button :class="{ on: topBy === 'multiplier' }" @click="topBy = 'multiplier'">Highest cash-outs</button>
+            <span class="small muted">Last 24 h</span>
           </div>
-          <label class="check"><input v-model="useAuto" type="checkbox" /> <span>Auto cash-out</span></label>
-          <div v-if="useAuto" class="field">
-            <input v-model.number="auto" class="input" type="number" step="0.01" :min="ui.config.crash.minAuto" :max="ui.config.crash.maxAuto" aria-label="Auto cash-out multiplier" />
-          </div>
-          <button class="btn btn-primary btn-block" :disabled="busy || (auth.loggedIn && state?.phase !== 'betting')" @click="placeBet">
-            {{ !auth.loggedIn ? 'Log in to play' : state?.phase === 'betting' ? `Bet ${formatKES(stake * 100)}` : 'Wait for next round' }}
+          <div v-if="!top.length" class="empty small">No cash-outs in the last 24 hours.</div>
+          <button v-for="(b, i) in top" :key="`${b.roundId}-${i}`" class="top-row link" @click="openFair(b.roundId)">
+            <span class="rank num">{{ i + 1 }}</span>
+            <span class="who">
+              <strong>{{ b.player }}</strong>
+              <span class="small muted">Bet {{ formatKES(b.stake) }} · round crashed at {{ b.crashPoint.toFixed(2) }}x</span>
+            </span>
+            <span class="amt">
+              <strong class="num up">{{ formatKES(b.payout) }}</strong>
+              <span class="hchip num" :class="band(b.cashoutAt)">{{ b.cashoutAt.toFixed(2) }}x</span>
+            </span>
           </button>
         </template>
-      </section>
+      </aside>
     </div>
 
-    <div class="lower">
-      <section class="card">
-        <h2 class="sec">Players this round</h2>
-        <div v-if="!players.length" class="empty small">No bets yet this round.</div>
-        <div v-for="(p, i) in players" :key="i" class="pl">
-          <span>{{ p.player }}</span>
-          <span class="num">{{ formatKES(p.stake) }}</span>
-          <span class="num" :class="p.status === 'cashed_out' ? 'up' : p.status === 'lost' ? 'down' : 'muted'">
-            {{ p.status === 'cashed_out' ? `${p.cashoutAt?.toFixed(2)}x` : p.status === 'lost' ? 'Lost' : '…' }}
-          </span>
-        </div>
-      </section>
-      <section class="card card-pad">
-        <h2 class="sec flat">How it works</h2>
-        <p class="small muted">Place a bet before take-off. The multiplier climbs from 1.00x; cash out any time before it flies away to win stake × multiplier (taxes apply). If it crashes first, the stake is lost.</p>
-        <details class="small">
-          <summary><strong>Provably fair</strong></summary>
-          <p class="muted">Before each round we publish <code>sha256(seed)</code>. After the round, the seed is revealed. The crash point is <code>max(1, floor(97 / (1 − r)) / 100)</code> where <code>r</code> comes from <code>HMAC-SHA256(seed, "echostake-crash")</code>.</p>
-          <p class="mono">Current hash: {{ state?.seedHash }}</p>
-          <p v-if="history[0]" class="mono">Last seed (#{{ history[0].roundId }}): {{ history[0].serverSeed }}</p>
-        </details>
-      </section>
-    </div>
+    <section class="card card-pad how">
+      <h2 class="small">How it works</h2>
+      <ol class="small muted">
+        <li>Place one or two bets before take-off. You can cancel a bet until the round starts.</li>
+        <li>The multiplier climbs from 1.00x. Cash out any time to win stake × multiplier (taxes apply), or set an auto cash-out.</li>
+        <li>If the round crashes before you cash out, that bet is lost. Auto mode repeats your bet for the number of rounds you choose and stops on any error.</li>
+        <li>Every crash point is fixed before betting opens and can be checked with <button class="linkish" @click="openFair(history[0]?.roundId ?? null)">the fairness check</button>.</li>
+      </ol>
+    </section>
+
+    <CrashFairness v-model:open="fairOpen" :round-id="fairRound" :current-hash="state?.seedHash" />
   </div>
 </template>
 
 <style scoped>
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 h1 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.fair-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.crash {
+  container-type: inline-size;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+/* Side-by-side only when the page itself (not the window) has room. */
+@container (min-width: 1040px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 .history {
   display: flex;
@@ -304,152 +293,213 @@ h1 {
   min-height: 26px;
 }
 .hchip {
+  flex: none;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--pill);
+  border: 0;
+  font: inherit;
   font-size: var(--fs-xs);
   font-weight: 800;
   background: var(--surface-2);
+  cursor: pointer;
 }
-.hchip.bad {
-  color: var(--danger);
-}
-.hchip.good {
-  color: var(--success);
-}
-.hchip.gold {
-  color: var(--gold);
-}
-.game {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 12px;
-}
-.stage {
-  position: relative;
-  height: 340px;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 20% 110%, color-mix(in srgb, var(--coral) 18%, transparent), transparent 60%),
-    var(--surface);
-}
-.canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.label {
-  font-weight: 600;
+.hchip.low {
   color: var(--muted);
 }
-.big {
-  font-size: 56px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.running {
+.hchip.mid {
   color: var(--coral);
+  background: var(--coral-soft);
 }
-.crashed {
-  color: var(--danger);
-}
-.progress {
-  width: 180px;
-  height: 4px;
-  border-radius: 4px;
-  background: var(--surface-3);
-  overflow: hidden;
-  margin-top: 8px;
-}
-.progress span {
-  display: block;
-  height: 100%;
+.hchip.high {
+  color: var(--gold-ink);
   background: var(--gold);
 }
-.panel {
+.panels {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.panels.two {
+  grid-template-columns: 1fr 1fr;
+}
+.panels:not(.two) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-style: dashed;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 80px;
+}
+.add:hover {
+  color: var(--text);
+}
+.side {
+  overflow: hidden;
+  max-height: calc(360px + 26px + 10px + 200px);
   display: flex;
   flex-direction: column;
-  justify-content: center;
 }
-.cash {
-  min-height: 64px;
-  font-size: var(--fs-lg);
-  animation: pulse-btn 1s ease-in-out infinite;
+.side > * {
+  flex: none;
 }
-@keyframes pulse-btn {
-  50% {
-    filter: brightness(1.15);
-  }
+.side-head {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
 }
-.stake-row {
+.side :deep(.seg) {
+  width: 100%;
+}
+.sum {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: var(--surface-2);
+}
+.th,
+.tr {
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1.3fr) 1fr 56px 1fr;
+  gap: 8px;
+  padding: 7px 14px;
+  font-size: var(--fs-sm);
+  align-items: center;
 }
-.stake-row .input {
-  text-align: center;
+.th span:not(:first-child),
+.tr span:not(:first-child) {
+  text-align: right;
+}
+.tr {
+  border-bottom: 1px solid var(--border);
+}
+.tr.won {
+  background: color-mix(in srgb, var(--success) 9%, transparent);
+}
+.tr.won span:nth-child(3),
+.tr.won span:nth-child(4) {
+  color: var(--success);
   font-weight: 700;
 }
-.center {
-  text-align: center;
-  margin-top: 8px;
+.tr.lost {
+  color: var(--muted);
 }
-.lower {
+.link {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.link:hover {
+  background: var(--surface-2);
+}
+.side {
+  overflow-y: auto;
+}
+.sub-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.sub-tabs button {
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--pill);
+  cursor: pointer;
+}
+.sub-tabs button.on {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.sub-tabs span {
+  margin-left: auto;
+}
+.top-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 14px;
 }
-.sec {
-  font-size: var(--fs-sm);
+.rank {
+  font-weight: 800;
+  color: var(--muted);
+}
+.who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.who .small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.amt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.amt .hchip {
+  cursor: inherit;
+}
+.up {
+  color: var(--success);
+}
+.empty {
+  padding: 18px 14px;
+  color: var(--muted);
+}
+.how h2 {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
 }
-.sec.flat {
-  padding: 0 0 8px;
-  border: 0;
-}
-.pl {
+.how ol {
+  margin: 0;
+  padding-left: 18px;
   display: grid;
-  grid-template-columns: 1fr auto 70px;
-  gap: 10px;
-  padding: 8px 14px;
-  font-size: var(--fs-sm);
-  border-bottom: 1px solid var(--border);
+  gap: 4px;
 }
-.pl span:last-child {
-  text-align: right;
-  font-weight: 700;
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--coral);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
-.mono {
-  font-family: ui-monospace, monospace;
-  font-size: 10px;
-  word-break: break-all;
+@container (max-width: 1039px) {
+  .side {
+    max-height: 520px;
+  }
 }
-code {
-  font-size: 11px;
-}
-@media (max-width: 760px) {
-  .game,
-  .lower {
+@container (max-width: 640px) {
+  .panels.two,
+  .panels:not(.two) {
     grid-template-columns: 1fr;
   }
-  .stage {
-    height: 260px;
-  }
-  .big {
-    font-size: 44px;
+  .add {
+    min-height: 48px;
   }
 }
 </style>

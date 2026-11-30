@@ -355,11 +355,88 @@ describe('crash', () => {
     expect(balance(t.db, userId)).toBe(5_000);
     t.crash.tick(t.crash.round!.betting_ends_at);
     expect(t.crash.phase).toBe('running');
-    const out = t.crash.cashout(userId, t.crash.round!.started_at + 12_000);
+    const out = t.crash.cashout(userId, 0, t.crash.round!.started_at + 12_000);
     expect(out!.status).toBe('cashed_out');
     expect(out!.cashoutAt).toBeGreaterThan(2);
     expect(balance(t.db, userId)).toBeGreaterThan(5_000 + 5_000);
     const late = await t.app.inject({ method: 'POST', url: '/api/v1/crash/bets', headers: auth(token), payload: { stake: 50 } });
     expect(late.json().error.code).toBe('BETTING_CLOSED');
+  });
+
+  it('supports two independent bets per round, cancel, history and top wins', async () => {
+    const t = await makeApp();
+    const { token, userId } = await registerUser(t);
+    fund(t.db, userId, 1_000);
+    const now = Date.now();
+    t.crash.newRound(now);
+    run(t.db, 'UPDATE crash_rounds SET crash_point = 3 WHERE id = ?', t.crash.round!.id);
+    t.crash.round!.crash_point = 3;
+    const bet = (payload: object) => t.app.inject({ method: 'POST', url: '/api/v1/crash/bets', headers: auth(token), payload });
+    expect((await bet({ stake: 100, slot: 0 })).statusCode).toBe(200);
+    expect((await bet({ stake: 200, autoCashout: 2, slot: 1 })).statusCode).toBe(200);
+    expect((await bet({ stake: 50, slot: 1 })).json().error.code).toBe('ALREADY_BET');
+    expect((await bet({ stake: 50, slot: 2 })).statusCode).toBe(400);
+    expect(balance(t.db, userId)).toBe(70_000);
+
+    // Cancel bet 1 before take-off, then place it again.
+    const c = await t.app.inject({ method: 'POST', url: '/api/v1/crash/bets/cancel', headers: auth(token), payload: { slot: 0 } });
+    expect(c.statusCode).toBe(200);
+    expect(balance(t.db, userId)).toBe(80_000);
+    await bet({ stake: 100, slot: 0 });
+    const me = (await t.app.inject({ url: '/api/v1/crash/me', headers: auth(token) })).json();
+    expect(me.bets.map((b: { slot: number }) => b.slot)).toEqual([0, 1]);
+
+    t.crash.tick(t.crash.round!.betting_ends_at);
+    const start = t.crash.round!.started_at;
+    expect((await t.app.inject({ method: 'POST', url: '/api/v1/crash/bets/cancel', headers: auth(token), payload: { slot: 0 } })).json().error.code).toBe('BETTING_CLOSED');
+    // Bet 2 auto-cashes at 2x; bet 1 rides to the crash and loses.
+    t.crash.tick(start + 12_000);
+    expect(t.crash.myBet(userId, 1)!.status).toBe('cashed_out');
+    expect(t.crash.myBet(userId, 1)!.cashoutAt).toBe(2);
+    expect(t.crash.myBet(userId, 0)!.status).toBe('active');
+    t.crash.tick(start + 20_000);
+    expect(t.crash.phase).toBe('crashed');
+
+    const hist = (await t.app.inject({ url: '/api/v1/crash/history', headers: auth(token) })).json().items;
+    expect(hist).toHaveLength(2);
+    expect(hist.find((h: { slot: number }) => h.slot === 0).status).toBe('lost');
+    const top = (await t.app.inject({ url: '/api/v1/crash/top?by=multiplier' })).json().items;
+    expect(top[0]).toMatchObject({ cashoutAt: 2, stake: 20_000, crashPoint: 3 });
+    expect(top[0].player).not.toContain(String(userId).padStart(9, '0'));
+    const round = (await t.app.inject({ url: `/api/v1/crash/rounds/${t.crash.round!.id}` })).json().round;
+    expect(round).toMatchObject({ crashPoint: 3, bets: 2, staked: 30_000 });
+    expect(round.serverSeed).toHaveLength(64);
+  });
+
+  it('hides the seed of a round that has not finished', async () => {
+    const t = await makeApp();
+    t.crash.newRound(Date.now());
+    const round = (await t.app.inject({ url: `/api/v1/crash/rounds/${t.crash.round!.id}` })).json().round;
+    expect(round.serverSeed).toBeNull();
+    expect(round.crashPoint).toBeNull();
+    expect((await t.app.inject({ url: '/api/v1/crash/rounds/999999' })).statusCode).toBe(404);
+  });
+
+  it('migrates the old one-bet-per-round table without losing bets', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const { openDb } = await import('../src/db.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const file = join(mkdtempSync(join(tmpdir(), 'es-')), 'old.db');
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE crash_rounds (id INTEGER PRIMARY KEY, server_seed TEXT NOT NULL, seed_hash TEXT NOT NULL, crash_point REAL NOT NULL, betting_ends_at INTEGER NOT NULL, started_at INTEGER, crashed_at INTEGER);
+      CREATE TABLE crash_bets (id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL, user_id INTEGER NOT NULL, stake INTEGER NOT NULL, auto_cashout REAL, cashout_at REAL, payout INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, UNIQUE (round_id, user_id));
+      INSERT INTO crash_rounds VALUES (1, 's', 'h', 2, 0, 0, 1);
+      INSERT INTO crash_bets (round_id, user_id, stake, status, created_at) VALUES (1, 7, 500, 'lost', 1);`);
+    old.close();
+    const db = openDb(file);
+    const rows = db.prepare('SELECT user_id, stake, slot FROM crash_bets').all();
+    expect(rows).toEqual([{ user_id: 7, stake: 500, slot: 0 }]);
+    db.exec('PRAGMA foreign_keys = OFF'); // the fixture has no users table rows
+    db.prepare("INSERT INTO crash_bets (round_id, user_id, stake, created_at, slot) VALUES (1, 7, 100, 2, 1)").run();
+    expect(() => db.prepare("INSERT INTO crash_bets (round_id, user_id, stake, created_at, slot) VALUES (1, 7, 100, 2, 1)").run()).toThrow();
+    db.close();
   });
 });

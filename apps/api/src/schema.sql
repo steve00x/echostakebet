@@ -216,7 +216,8 @@ CREATE TABLE IF NOT EXISTS crash_bets (
   payout INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'cashed_out', 'lost')),
   created_at INTEGER NOT NULL,
-  UNIQUE (round_id, user_id)
+  slot INTEGER NOT NULL DEFAULT 0 CHECK (slot IN (0, 1)),
+  UNIQUE (round_id, user_id, slot)
 );
 
 CREATE TABLE IF NOT EXISTS teams (

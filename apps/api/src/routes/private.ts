@@ -230,19 +230,35 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   // ---- Crash ----
+  const crashSlot = z.union([z.literal(0), z.literal(1)]).default(0);
+
   app.get('/crash/me', async (req) => {
     const userId = await requireUser(req);
-    return { bet: ctx.crash.myBet(userId), balance: balance(db, userId) };
+    const bets = ctx.crash.myBets(userId);
+    return { bets, bet: bets[0] ?? null, balance: balance(db, userId) };
+  });
+
+  app.get('/crash/history', async (req) => {
+    const userId = await requireUser(req);
+    return { items: ctx.crash.myHistory(userId) };
   });
 
   app.post('/crash/bets', async (req) => {
     const userId = await requireUser(req);
-    const body = parse(z.object({ stake: z.number().int('Whole shillings only'), autoCashout: z.number().nullable().default(null) }), req.body);
-    return { bet: ctx.crash.placeBet(userId, body.stake, body.autoCashout), balance: balance(db, userId) };
+    const body = parse(z.object({ stake: z.number().int('Whole shillings only'), autoCashout: z.number().nullable().default(null), slot: crashSlot }), req.body);
+    return { bet: ctx.crash.placeBet(userId, body.stake, body.autoCashout, body.slot), balance: balance(db, userId) };
+  });
+
+  app.post('/crash/bets/cancel', async (req) => {
+    const userId = await requireUser(req);
+    const body = parse(z.object({ slot: crashSlot }), req.body ?? {});
+    ctx.crash.cancelBet(userId, body.slot);
+    return { ok: true, balance: balance(db, userId) };
   });
 
   app.post('/crash/cashout', async (req) => {
     const userId = await requireUser(req);
-    return { bet: ctx.crash.cashout(userId), balance: balance(db, userId) };
+    const body = parse(z.object({ slot: crashSlot }), req.body ?? {});
+    return { bet: ctx.crash.cashout(userId, body.slot), balance: balance(db, userId) };
   });
 }

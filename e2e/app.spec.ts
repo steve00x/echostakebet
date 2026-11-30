@@ -211,6 +211,63 @@ test('crash game runs rounds', async ({ page }) => {
   await shot(page, 'crash-live');
 });
 
+test('crash: two bets, auto cash-out, my bets and the fairness check', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  const phone = `07${String(Date.now()).slice(-8)}`;
+  await page.goto('/register');
+  await page.fill('#phone', phone);
+  await page.fill('#password', 'demo-password-1');
+  await page.fill('#confirm', 'demo-password-1');
+  await page.getByLabel('I am 18 years or older').check();
+  await page.locator('label.check', { hasText: 'I accept' }).locator('input').check();
+  await page.getByRole('button', { name: 'Register' }).click();
+  await page.fill('#otp', (await page.locator('.alert-warn strong.num').textContent())!.trim());
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page).toHaveURL(/\/account\/deposit/, { timeout: 20_000 });
+  await page.getByRole('button', { name: '1,000' }).click();
+  await page.getByRole('button', { name: /Deposit KES/ }).click();
+  await page.getByRole('button', { name: 'Approve payment' }).click();
+  await expect(page.getByText('Deposit successful')).toBeVisible();
+
+  await page.goto('/crash');
+  const bet1 = page.locator('section[aria-label="Bet 1"]');
+  const bet2 = page.locator('section[aria-label="Bet 2"]');
+  await expect(bet1).toBeVisible();
+  if (!(await bet2.isVisible())) await page.getByRole('button', { name: 'Add a second bet' }).click();
+
+  await bet1.getByRole('button', { name: '50', exact: true }).click();
+  await bet2.getByRole('button', { name: '100', exact: true }).click();
+  await bet2.getByText('Auto cash-out').click();
+  await bet2.getByLabel('Bet 2 auto cash-out multiplier').fill('1.01');
+  // Bets placed mid-flight are queued for the next round automatically.
+  await bet1.locator('button.go').click();
+  await bet2.locator('button.go').click();
+  await expect(bet1.locator('button.go')).toHaveText(/Cancel|Cash out/, { timeout: 30_000 });
+  await expect(bet2.locator('button.go')).toHaveText(/Cancel|Cash out/, { timeout: 30_000 });
+  await shot(page, 'crash-two-bets');
+
+  // Bet 1: cash out by hand if the round lets us; bet 2 cashes itself at 1.01x.
+  await bet1.getByRole('button', { name: /Cash out/ }).click({ timeout: 30_000 }).catch(() => {});
+  await expect(bet1.locator('.res')).toHaveText(/Won|Lost/, { timeout: 60_000 });
+  await expect(bet2.locator('.res')).toHaveText(/Won KES [\d.,]+ at 1\.01x|Lost/, { timeout: 60_000 });
+  await shot(page, 'crash-settled');
+
+  await page.getByRole('tab', { name: 'My bets' }).click();
+  await expect(page.locator('.side .tr.link')).toHaveCount(2, { timeout: 15_000 });
+
+  // Fairness: recompute the latest round in the browser.
+  await page.locator('.history .hchip').first().click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByText('Matches published hash')).toBeVisible();
+  await expect(sheet.getByText('Matches the round')).toBeVisible();
+  await shot(page, 'crash-fairness');
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await noHorizontalScroll(page);
+  // 409s are expected game outcomes here (bet just missed the window, or cash-out after the crash).
+  expect(errors.filter((e) => !/status of 409/.test(e))).toEqual([]);
+});
+
 test('theme toggle and mobile menu', async ({ page }) => {
   await page.goto('/');
   if (isMobile()) {

@@ -8,19 +8,17 @@ import { bus } from '../lib/events.ts';
 import { getSettings, taxOf } from './settings.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
-import { CRASH_MAX, multiplierAt } from '../../../../packages/shared/crash.ts';
+import { CRASH_HMAC_MESSAGE, CRASH_MAX, crashPointFromHmacHex, multiplierAt } from '../../../../packages/shared/crash.ts';
 import { computePayout, toCents } from '../../../../packages/shared/money.ts';
 import { maskPhone } from '../../../../packages/shared/phone.ts';
 import type { CrashStateDTO } from '../../../../packages/shared/types.ts';
 
-export const CRASH_LIMITS = { minStakeKes: 10, maxStakeKes: 20_000, minAuto: 1.01, maxAuto: CRASH_MAX };
-const HOUSE_EDGE = 0.03;
+export const CRASH_LIMITS = { minStakeKes: 10, maxStakeKes: 20_000, minAuto: 1.01, maxAuto: CRASH_MAX, slots: 2 };
+export type CrashSlot = 0 | 1;
+const DAY = 86_400_000;
 
 export function crashPointFromSeed(seed: string): number {
-  const h = createHmac('sha256', seed).update('echostake-crash').digest('hex');
-  const r = parseInt(h.slice(0, 13), 16) / 2 ** 52; // uniform [0, 1)
-  const point = Math.floor((100 * (1 - HOUSE_EDGE)) / (1 - r)) / 100;
-  return Math.min(CRASH_MAX, Math.max(1, point));
+  return crashPointFromHmacHex(createHmac('sha256', seed).update(CRASH_HMAC_MESSAGE).digest('hex'));
 }
 
 export const seedHash = (seed: string) => createHash('sha256').update(seed).digest('hex');
@@ -138,9 +136,51 @@ export class CrashGame {
     if (!this.round) return [];
     return all(
       this.db,
-      'SELECT cb.stake, cb.cashout_at, cb.payout, cb.status, u.phone FROM crash_bets cb JOIN users u ON u.id = cb.user_id WHERE cb.round_id = ? ORDER BY cb.stake DESC LIMIT 50',
+      'SELECT cb.stake, cb.cashout_at, cb.payout, cb.status, u.phone FROM crash_bets cb JOIN users u ON u.id = cb.user_id WHERE cb.round_id = ? ORDER BY cb.stake DESC, cb.id LIMIT 100',
       this.round.id,
     ).map((p) => ({ player: maskPhone(p.phone), stake: p.stake, cashoutAt: p.cashout_at, payout: p.payout, status: p.status }));
+  }
+
+  /** Biggest cash-outs in the last day, by payout or by multiplier. */
+  top(by: 'wins' | 'multiplier', now = Date.now(), limit = 20) {
+    const order = by === 'wins' ? 'cb.payout DESC' : 'cb.cashout_at DESC, cb.payout DESC';
+    return all(
+      this.db,
+      `SELECT cb.round_id, cb.stake, cb.cashout_at, cb.payout, cb.created_at, u.phone, r.crash_point
+         FROM crash_bets cb JOIN users u ON u.id = cb.user_id JOIN crash_rounds r ON r.id = cb.round_id
+        WHERE cb.status = 'cashed_out' AND cb.created_at >= ? AND cb.cashout_at > 1
+        ORDER BY ${order} LIMIT ?`,
+      now - DAY, limit,
+    ).map((b) => ({
+      roundId: b.round_id, player: maskPhone(b.phone), stake: b.stake, cashoutAt: b.cashout_at,
+      payout: b.payout, crashPoint: b.crash_point, at: b.created_at,
+    }));
+  }
+
+  /** A player's recent crash bets (finished rounds only). */
+  myHistory(userId: number, limit = 30) {
+    return all(
+      this.db,
+      `SELECT cb.round_id, cb.slot, cb.stake, cb.auto_cashout, cb.cashout_at, cb.payout, cb.status, cb.created_at, r.crash_point
+         FROM crash_bets cb JOIN crash_rounds r ON r.id = cb.round_id
+        WHERE cb.user_id = ? AND r.crashed_at IS NOT NULL ORDER BY cb.id DESC LIMIT ?`,
+      userId, limit,
+    ).map((b) => ({
+      roundId: b.round_id, slot: b.slot, stake: b.stake, autoCashout: b.auto_cashout, cashoutAt: b.cashout_at,
+      payout: b.payout, status: b.status, crashPoint: b.crash_point, at: b.created_at,
+    }));
+  }
+
+  /** Verification data for one round; the seed is revealed only after it ends. */
+  roundInfo(id: number) {
+    const r = one(this.db, 'SELECT * FROM crash_rounds WHERE id = ?', id);
+    if (!r) return null;
+    const done = r.crashed_at != null;
+    const bets = one(this.db, 'SELECT COUNT(*) AS n, COALESCE(SUM(stake), 0) AS staked, COALESCE(SUM(payout), 0) AS paid FROM crash_bets WHERE round_id = ?', id)!;
+    return {
+      roundId: r.id, seedHash: r.seed_hash, serverSeed: done ? r.server_seed : null, crashPoint: done ? r.crash_point : null,
+      startedAt: r.started_at, crashedAt: r.crashed_at, bets: bets.n, staked: bets.staked, paid: bets.paid,
+    };
   }
 
   history(limit = 20) {
@@ -149,13 +189,21 @@ export class CrashGame {
     }));
   }
 
-  myBet(userId: number) {
-    if (!this.round) return null;
-    const b = one(this.db, 'SELECT stake, auto_cashout, cashout_at, payout, status FROM crash_bets WHERE round_id = ? AND user_id = ?', this.round.id, userId);
-    return b ? { roundId: this.round.id, stake: b.stake, autoCashout: b.auto_cashout, cashoutAt: b.cashout_at, payout: b.payout, status: b.status } : null;
+  /** The player's bets in the current round, one per slot used. */
+  myBets(userId: number) {
+    if (!this.round) return [];
+    const roundId = this.round.id;
+    return all(this.db, 'SELECT slot, stake, auto_cashout, cashout_at, payout, status FROM crash_bets WHERE round_id = ? AND user_id = ? ORDER BY slot', roundId, userId).map((b) => ({
+      roundId, slot: b.slot as CrashSlot, stake: b.stake as number, autoCashout: b.auto_cashout as number | null,
+      cashoutAt: b.cashout_at as number | null, payout: b.payout as number, status: b.status as string,
+    }));
   }
 
-  placeBet(userId: number, stakeKes: number, autoCashout: number | null, now = Date.now()) {
+  myBet(userId: number, slot: CrashSlot = 0) {
+    return this.myBets(userId).find((b) => b.slot === slot) ?? null;
+  }
+
+  placeBet(userId: number, stakeKes: number, autoCashout: number | null, slot: CrashSlot = 0, now = Date.now()) {
     const user = getActiveUser(this.db, userId);
     assertNotExcluded(user, now);
     if (!getSettings(this.db).crashEnabled) throw conflict('CRASH_PAUSED', 'Crash is temporarily unavailable');
@@ -171,21 +219,34 @@ export class CrashGame {
     const stake = toCents(stakeKes);
     const roundId = this.round.id;
     tx(this.db, () => {
-      if (one(this.db, 'SELECT id FROM crash_bets WHERE round_id = ? AND user_id = ?', roundId, userId)) {
-        throw conflict('ALREADY_BET', 'You already have a bet in this round');
+      if (one(this.db, 'SELECT id FROM crash_bets WHERE round_id = ? AND user_id = ? AND slot = ?', roundId, userId, slot)) {
+        throw conflict('ALREADY_BET', 'You already have this bet in the round');
       }
       if (balance(this.db, userId) < stake) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance. Please deposit.');
-      run(this.db, 'INSERT INTO crash_bets (round_id, user_id, stake, auto_cashout, created_at) VALUES (?, ?, ?, ?, ?)', roundId, userId, stake, autoCashout, now);
-      post(this.db, userId, -stake, 'crash_stake', `crash:${roundId}`, `Crash round #${roundId} stake`, now);
+      run(this.db, 'INSERT INTO crash_bets (round_id, user_id, stake, auto_cashout, created_at, slot) VALUES (?, ?, ?, ?, ?, ?)', roundId, userId, stake, autoCashout, now, slot);
+      post(this.db, userId, -stake, 'crash_stake', `crash:${roundId}`, `Crash round #${roundId} stake${slot ? ' (bet 2)' : ''}`, now);
     });
     this.publishPlayers();
-    return this.myBet(userId);
+    return this.myBet(userId, slot);
   }
 
-  cashout(userId: number, now = Date.now()) {
+  /** Cancels a bet before take-off and refunds the stake. */
+  cancelBet(userId: number, slot: CrashSlot = 0, now = Date.now()) {
+    const r = this.round;
+    if (!r || this.phase !== 'betting' || now >= r.betting_ends_at) throw conflict('BETTING_CLOSED', 'Too late to cancel: the round has started');
+    tx(this.db, () => {
+      const b = one(this.db, "SELECT * FROM crash_bets WHERE round_id = ? AND user_id = ? AND slot = ? AND status = 'active'", r.id, userId, slot);
+      if (!b) throw conflict('NO_ACTIVE_BET', 'You have no bet to cancel');
+      run(this.db, 'DELETE FROM crash_bets WHERE id = ?', b.id);
+      post(this.db, userId, b.stake, 'bet_refund', `crash:${r.id}`, `Crash round #${r.id} bet cancelled`, now);
+    });
+    this.publishPlayers();
+  }
+
+  cashout(userId: number, slot: CrashSlot = 0, now = Date.now()) {
     const r = this.round;
     if (!r || this.phase !== 'running') throw conflict('NOT_RUNNING', 'The round is not in flight');
-    const b = one(this.db, "SELECT * FROM crash_bets WHERE round_id = ? AND user_id = ? AND status = 'active'", r.id, userId);
+    const b = one(this.db, "SELECT * FROM crash_bets WHERE round_id = ? AND user_id = ? AND slot = ? AND status = 'active'", r.id, userId, slot);
     if (!b) throw conflict('NO_ACTIVE_BET', 'You have no active bet in this round');
     const m = multiplierAt(now - r.started_at);
     if (m >= r.crash_point) {
@@ -194,14 +255,14 @@ export class CrashGame {
     }
     this.settleCashout(b, m, now);
     this.publishPlayers();
-    return this.myBet(userId);
+    return this.myBet(userId, slot);
   }
 
   private settleCashout(b: Row, m: number, now: number): void {
     const p = computePayout(b.stake, m, taxOf(getSettings(this.db)));
     tx(this.db, () => {
       const r = this.db.prepare("UPDATE crash_bets SET status = 'cashed_out', cashout_at = ?, payout = ? WHERE id = ? AND status = 'active'").run(m, p.payout, b.id);
-      if (Number(r.changes) === 1) post(this.db, b.user_id, p.payout, 'crash_payout', `crash:${b.round_id}`, `Crash round #${b.round_id} cashed out at ${m.toFixed(2)}x`, now);
+      if (Number(r.changes) === 1) post(this.db, b.user_id, p.payout, 'crash_payout', `crash:${b.round_id}`, `Crash round #${b.round_id}${b.slot ? ' bet 2' : ''} cashed out at ${m.toFixed(2)}x`, now);
     });
   }
 
