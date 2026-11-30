@@ -160,13 +160,52 @@ export function grade(market: string, outcome: string, line: number | null, h: n
       const l = line ?? 0;
       return total === l ? 'void' : r(outcome === 'over' ? total > l : total < l);
     }
-    case 'AH': {
+    case 'AH':
+    case 'AHA': {
       // Line is the home handicap: home covers when (h - a) + line > 0.
       const adj = h - a + (line ?? 0);
       return adj === 0 ? 'void' : r(outcome === '1' ? adj > 0 : adj < 0);
     }
     case 'BTTS':
       return r(outcome === 'yes' ? h > 0 && a > 0 : !(h > 0 && a > 0));
+    case 'TTH':
+    case 'TTA': {
+      const goals = market === 'TTH' ? h : a;
+      const l = line ?? 0;
+      return goals === l ? 'void' : r(outcome === 'over' ? goals > l : goals < l);
+    }
+    case 'EXG': {
+      // Codes "0".."n-1" are exact; "n+" means n or more.
+      const total = h + a;
+      return r(outcome.endsWith('+') ? total >= Number.parseInt(outcome, 10) : total === Number(outcome));
+    }
+    case 'OE':
+      return r(outcome === 'odd' ? (h + a) % 2 === 1 : (h + a) % 2 === 0);
+    case 'CSH':
+      return r(outcome === 'yes' ? a === 0 : a > 0);
+    case 'CSA':
+      return r(outcome === 'yes' ? h === 0 : h > 0);
+    case 'CS': {
+      // Line is the grid size: "other" wins when either side scored more than it.
+      if (outcome === 'other') return r(h > (line ?? 4) || a > (line ?? 4));
+      return r(outcome === `${h}-${a}`);
+    }
+    case 'WM': {
+      if (outcome === 'D') return r(h === a);
+      const m = /^([HA])(\d+)(?:-(\d+)|(\+))?$/.exec(outcome);
+      if (!m) return 'lost';
+      const margin = m[1] === 'H' ? h - a : a - h;
+      const lo = Number(m[2]);
+      if (m[4]) return r(margin >= lo); // "3+", "21+"
+      if (m[3]) return r(margin >= lo && margin <= Number(m[3])); // band "1-5"
+      return r(margin === lo); // exact "1", "2"
+    }
+    case 'RBTTS': {
+      const res = outcome[0];
+      const yes = outcome[1] === 'y';
+      const resultOk = res === '1' ? h > a : res === '2' ? h < a : h === a;
+      return r(resultOk && (h > 0 && a > 0) === yes);
+    }
     default:
       return 'lost';
   }

@@ -12,7 +12,7 @@ const about = computed(() => {
   const operator = ui.brand.licence
     ? `${company.value} operates EchoStake under licence no. ${ui.brand.licence} issued by the Betting Control and Licensing Board of Kenya.`
     : `EchoStake is operated by ${company.value}.`;
-  const test = ui.testPayments ? ' The service is currently in test mode: deposits and withdrawals are simulated and have no monetary value.' : '';
+  const test = ui.testPayments ? ' Deposits and withdrawals are currently simulated and have no monetary value.' : '';
   const data = ui.realData ? '' : ' Fixtures and teams shown are generated for testing.';
   return operator + test + data;
 });
@@ -61,6 +61,11 @@ const PAGES = computed<Record<string, { title: string; sections: { h: string; p:
       { h: 'Markets', p: ['1X2: home win, draw or away win at full time. Double Chance covers two of the three outcomes. Totals are settled on the combined score. Both Teams To Score requires each side to score at least once.', 'Two-way sports (basketball, tennis, rugby) include any tie-break needed to produce a winner.'] },
       { h: 'Handicaps, Draw No Bet and totals', p: ['Handicap: the line is applied to the home team’s score. If the adjusted result is level (only possible on whole-number lines) the bet is void and the stake returned.', 'Draw No Bet: if the match is drawn, the stake is returned.', 'Totals: if the total exactly equals a whole-number line, the bet is void and the stake returned.', 'All markets are settled on the final result including any extra time or overtime where the sport counts it (e.g. NBA, NHL); football markets are settled on 90 minutes plus stoppage time.'] },
       { h: 'Live betting', p: ['Markets are suspended briefly after a goal and when an outcome is effectively decided. On real fixtures, markets close at kick-off unless in-play betting is enabled.'] },
+      { h: 'Goals, points and score markets', p: [
+        'Correct score: the final score must match exactly; "Any other" wins if either team scores more than the highest score listed.',
+        'Exact total, team totals, odd/even, clean sheet, winning margin and result & both teams to score are all settled on the final score. Team totals on a whole-number line that land exactly are void.',
+        'Ice hockey and basketball final scores include overtime and, in ice hockey, the shoot-out winner, so those matches are never settled as a draw.',
+      ] },
       { h: 'Postponed or abandoned matches', p: ['If a real fixture has no official result within 14 hours of the scheduled kick-off, selections on it are void and stakes returned (multis continue without that leg).'] },
       { h: 'Cash out', p: ['Cash out offers are based on current odds and may change or become unavailable at any time.'] },
       { h: 'Jackpot', p: ['Predict all matches correctly to win the jackpot prize. Bonus prizes are paid for the stated number of correct picks.'] },

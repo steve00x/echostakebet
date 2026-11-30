@@ -18,7 +18,7 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
       <div class="seg">
         <button v-for="s in ['all', 'pending', 'completed', 'failed']" :key="s" class="seg-btn" :class="{ active: status === s }" @click="status = s">{{ s[0]!.toUpperCase() + s.slice(1) }}</button>
       </div>
-      <span class="muted small">M-Pesa{{ ui.testPayments ? ' (test mode)' : '' }}</span>
+      <span class="muted small">M-Pesa{{ ui.testPayments ? ' (simulated)' : '' }}</span>
     </div>
     <div class="table-wrap">
       <table class="table">

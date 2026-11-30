@@ -10,7 +10,7 @@ interface Settings {
   bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean;
   minStakeKes: number; maxStakeKes: number; maxPayoutKes: number; exciseRate: number; whtRate: number;
   announcement: string; announcementLevel: 'info' | 'warning';
-  oddsMargin: number; feedDailyBudget: number; feedInPlay: boolean;
+  oddsMargin: number; derivedExtraMargin: number; feedDailyBudget: number; feedInPlay: boolean;
 }
 
 const ui = useUi();
@@ -78,6 +78,7 @@ function reset() {
       <p class="muted small">Applies when the server runs with DATA_SOURCE=oddsapi.</p>
       <div class="grid">
         <div class="field"><label for="s-margin">Odds margin (0–0.25)</label><input id="s-margin" v-model.number="form.oddsMargin" class="input" type="number" step="0.005" min="0" max="0.25" /></div>
+        <div class="field"><label for="s-dmargin">Extra margin on derived markets</label><input id="s-dmargin" v-model.number="form.derivedExtraMargin" class="input" type="number" step="0.005" min="0" max="0.25" /></div>
         <div class="field"><label for="s-budget">Daily credit budget</label><input id="s-budget" v-model.number="form.feedDailyBudget" class="input" type="number" min="0" step="10" /></div>
       </div>
       <label class="tg">

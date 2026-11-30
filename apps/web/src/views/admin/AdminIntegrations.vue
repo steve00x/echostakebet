@@ -48,7 +48,7 @@ const copy = (text: string) => navigator.clipboard.writeText(text).then(() => ui
           <p class="muted small">Deposits by STK Push, withdrawals by B2C (Safaricom Daraja).</p>
         </div>
         <span class="status-pill" :class="data.payments.live ? 'completed' : 'pending'">
-          {{ data.payments.live ? `Live · ${data.payments.environment}` : 'Test mode (simulated)' }}
+          {{ data.payments.live ? `Live · ${data.payments.environment}` : 'Simulated' }}
         </span>
       </header>
       <div class="kvs">
@@ -80,7 +80,7 @@ const copy = (text: string) => navigator.clipboard.writeText(text).then(() => ui
           <h2>SMS (verification codes)</h2>
           <p class="muted small">Sign-up and password-reset codes.</p>
         </div>
-        <span class="status-pill" :class="data.sms.live ? 'completed' : 'pending'">{{ data.sms.live ? `Live · ${data.sms.provider}` : 'Test mode (codes shown on screen)' }}</span>
+        <span class="status-pill" :class="data.sms.live ? 'completed' : 'pending'">{{ data.sms.live ? `Live · ${data.sms.provider}` : 'Off (codes shown on screen)' }}</span>
       </header>
       <div v-if="!data.sms.live" class="todo">
         <strong><AppIcon name="settings" :size="15" /> To send real SMS via Africa's Talking, add:</strong>

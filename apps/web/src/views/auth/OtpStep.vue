@@ -24,7 +24,7 @@ async function resend() {
   <form @submit.prevent="emit('submit', code)">
     <p class="muted small">Enter the 6-digit code sent by SMS to <strong>{{ phone }}</strong>.</p>
     <div v-if="devCode" class="alert alert-warn">
-      <strong>Test mode:</strong> SMS sending is off, so here is your code: <strong class="num">{{ devCode }}</strong>.
+      SMS sending is off, so here is your code: <strong class="num">{{ devCode }}</strong>.
     </div>
     <div class="field">
       <label for="otp">Verification code</label>

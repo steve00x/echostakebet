@@ -18,6 +18,8 @@ export const settingsSchema = z.object({
   announcementLevel: z.enum(['info', 'warning']),
   /** Margin added on top of the bookmaker consensus for real-data odds. */
   oddsMargin: z.number().min(0).max(0.25),
+  /** Extra margin on model-derived markets (correct score, team totals, ...), on top of oddsMargin. */
+  derivedExtraMargin: z.number().min(0).max(0.25),
   /** Max Odds API credits the feed may spend per day (score checks for settlement always run). */
   feedDailyBudget: z.number().int().min(0).max(100_000),
   /** Accept bets on real matches that are in play (needs fresh odds, costs more credits). */
@@ -38,6 +40,7 @@ const defaults = (): PlatformSettings => ({
   announcement: '',
   announcementLevel: 'info',
   oddsMargin: 0.06,
+  derivedExtraMargin: 0.04,
   feedDailyBudget: 240,
   feedInPlay: false,
 });

@@ -6,6 +6,7 @@ import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { bus } from '../lib/events.ts';
 import { slugify } from '../lib/names.ts';
 import { priceOdds, sportBySlug } from '../lib/model.ts';
+import { deriveNormalMarkets, derivePoissonMarkets, fitNormal, fitPoisson, type DerivedMarket, type ScoreModel } from '../lib/derive.ts';
 import { OddsApiClient, OddsApiError, oddsCost, type OddsApiEvent, type OddsApiOddsEvent, type OddsApiScore } from '../lib/oddsapi.ts';
 import { settleMatch, voidMatch } from './bets.ts';
 import { ensureTeam } from './world.ts';
@@ -44,7 +45,8 @@ const EXTRA_LEAGUES = new Set(['soccer_epl', 'soccer_spain_la_liga', 'soccer_ita
 const EXTRA_BUDGET_SHARE = 0.4; // extras may use at most this share of the daily budget
 // Markets owned by each kind of refresh (a refresh only suspends markets it owns).
 const LEAGUE_SCOPE = new Set(['1X2', 'WIN', 'DC', 'DNB', 'OU', 'TOTAL', 'AH']);
-const EXTRA_SCOPE = new Set(['BTTS', 'OUA']);
+// Model-derived markets (feed extras feed into BTTS / OUA prices).
+const DERIVED_SCOPE = new Set(['BTTS', 'OUA', 'AHA', 'TTH', 'TTA', 'EXG', 'OE', 'CSH', 'CSA', 'WM', 'RBTTS', 'CS']);
 const SCORES_COST = 2; // with daysFrom=1 so completed games are included
 const QUOTA_RESERVE = 50; // never spend the provider balance below this
 const STALE_MS = 14 * HOUR; // unfinished long after kick-off => postponed/abandoned
@@ -198,7 +200,7 @@ export function extraConsensus(ev: OddsApiOddsEvent, mainLine: number | null): E
   };
 }
 
-interface DesiredMarket { code: string; name: string; line: number | null; sort: number; outcomes: { code: string; label: string; p: number }[] }
+type DesiredMarket = DerivedMarket;
 
 const signed = (l: number) => (l > 0 ? `+${l}` : String(l));
 
@@ -231,26 +233,67 @@ function desiredMarkets(sportSlug: string, c: Consensus, teams: { home: string; 
   return out;
 }
 
-function extraMarkets(e: ExtraConsensus): DesiredMarket[] {
-  const out: DesiredMarket[] = [];
-  if (e.btts) out.push({ code: 'BTTS', name: 'Both Teams To Score', line: null, sort: 5, outcomes: [{ code: 'yes', label: 'Yes', p: e.btts.yes }, { code: 'no', label: 'No', p: e.btts.no }] });
-  e.lines.forEach((l, i) =>
-    out.push({ code: 'OUA', name: `Total Goals ${l.line}`, line: l.line, sort: 6 + i, outcomes: [{ code: 'over', label: `Over ${l.line}`, p: l.over }, { code: 'under', label: `Under ${l.line}`, p: l.under }] }),
-  );
-  return out;
+interface StoredModel { model: ScoreModel; mainTotal: number | null; mainHandicap: number | null }
+
+/** Fits the sport's scoring model to the consensus (null when there is no match-result price). */
+function fitModel(sportSlug: string, leagueKey: string | null, c: Consensus): StoredModel | null {
+  if (!c.h2h) return null;
+  const mainTotal = c.totals?.line ?? null;
+  const mainHandicap = c.spread?.line ?? null;
+  if (sportSlug === 'basketball') {
+    const sd = leagueKey === 'basketball_nba' ? { margin: 12.5, total: 18 } : { margin: 11, total: 15 };
+    return {
+      model: fitNormal({ handicap: mainHandicap, pHandicapHome: c.spread?.home ?? null, pHome: c.h2h['1']!, line: mainTotal, pOver: c.totals?.over ?? null }, sd),
+      mainTotal, mainHandicap,
+    };
+  }
+  if (sportSlug === 'soccer' || sportSlug === 'ice-hockey') {
+    const ot = sportSlug === 'ice-hockey';
+    return {
+      model: fitPoisson({ pHome: c.h2h['1']!, pAway: c.h2h['2']!, line: mainTotal, pOver: c.totals?.over ?? null, ot }, ot ? 6 : 2.6),
+      mainTotal, mainHandicap,
+    };
+  }
+  return null;
+}
+
+/** Re-prices every derived market from the stored model (+ any feed extras). */
+function writeDerived(db: DB, matchId: number, margin: number, suspendAll: boolean): OddsUpdate[] {
+  const m = one(db, 'SELECT m.home, m.away, m.model, m.extras, s.slug AS sport FROM matches m JOIN sports s ON s.id = m.sport_id WHERE m.id = ?', matchId);
+  if (!m?.model) return [];
+  const stored = JSON.parse(m.model) as StoredModel;
+  const extras = m.extras ? (JSON.parse(m.extras) as ExtraConsensus) : null;
+  const teams = { home: m.home as string, away: m.away as string };
+  const markets: DesiredMarket[] =
+    stored.model.kind === 'normal'
+      ? deriveNormalMarkets(stored.model, teams, { mainHandicap: stored.mainHandicap, mainTotal: stored.mainTotal })
+      : derivePoissonMarkets(stored.model, teams, {
+          mainTotal: stored.mainTotal, mainHandicap: stored.mainHandicap, goalsWord: 'Goals', csMax: stored.model.ot ? 5 : 4,
+          overrides: { btts: extras?.btts ?? null, lines: extras?.lines ?? [] },
+        });
+  return writeMarkets(db, matchId, markets, DERIVED_SCOPE, margin, suspendAll);
 }
 
 /**
  * Writes prices for a match. Markets are keyed by (code, line): when the main
  * totals line moves, the old line is suspended (existing bets still settle on it).
+ * Derived markets are re-priced from a model fitted to the same consensus.
  */
-export function applyOdds(db: DB, matchId: number, sportSlug: string, c: Consensus, margin: number, suspendAll = false): OddsUpdate[] {
+export function applyOdds(db: DB, matchId: number, sportSlug: string, c: Consensus, margin: number, suspendAll = false, opts: { leagueKey?: string | null; derivedMargin?: number } = {}): OddsUpdate[] {
   const m = one(db, 'SELECT home, away FROM matches WHERE id = ?', matchId)!;
-  return writeMarkets(db, matchId, desiredMarkets(sportSlug, c, { home: m.home, away: m.away }), LEAGUE_SCOPE, margin, suspendAll);
+  const changes = writeMarkets(db, matchId, desiredMarkets(sportSlug, c, { home: m.home, away: m.away }), LEAGUE_SCOPE, margin, suspendAll);
+  const fitted = fitModel(sportSlug, opts.leagueKey ?? null, c);
+  if (fitted) {
+    run(db, 'UPDATE matches SET model = ? WHERE id = ?', JSON.stringify(fitted), matchId);
+    changes.push(...writeDerived(db, matchId, opts.derivedMargin ?? margin, suspendAll));
+  }
+  return changes;
 }
 
+/** Stores per-match feed prices (BTTS, goal lines); they override the model for those markets. */
 export function applyExtraOdds(db: DB, matchId: number, e: ExtraConsensus, margin: number, suspendAll = false): OddsUpdate[] {
-  return writeMarkets(db, matchId, extraMarkets(e), EXTRA_SCOPE, margin, suspendAll);
+  run(db, 'UPDATE matches SET extras = ? WHERE id = ?', JSON.stringify(e), matchId);
+  return writeDerived(db, matchId, margin, suspendAll);
 }
 
 function writeMarkets(db: DB, matchId: number, desired: DesiredMarket[], scope: Set<string>, margin: number, suspendAll: boolean): OddsUpdate[] {
@@ -356,7 +399,7 @@ export function applyOddsEvents(db: DB, comp: Row, events: OddsApiOddsEvent[], n
       if (m.status === 'finished') continue;
       const c = consensus(ev, sport === 'soccer');
       const live = m.status === 'live' || Date.parse(ev.commence_time) <= now;
-      changes.push(...applyOdds(db, id, sport, c, s.oddsMargin, live && !s.feedInPlay));
+      changes.push(...applyOdds(db, id, sport, c, s.oddsMargin, live && !s.feedInPlay, { leagueKey: comp.external_key ?? null, derivedMargin: s.oddsMargin + s.derivedExtraMargin }));
     }
   });
   return changes;
@@ -608,7 +651,7 @@ export class Feed {
       await this.call(league, st, now, EXTRA_COST, async () => {
         const ev = await this.client.eventOdds(league.key, m.external_id, EXTRA_MARKETS, EXTRA_REGION);
         const s = getSettings(this.db);
-        this.publish(applyExtraOdds(this.db, m.id, extraConsensus(ev, m.main_line), s.oddsMargin), []);
+        this.publish(applyExtraOdds(this.db, m.id, extraConsensus(ev, m.main_line), s.oddsMargin + s.derivedExtraMargin), []);
       });
       this.extrasAt.set(m.id, now);
       this.addExtraSpend(this.client.quota.last ?? EXTRA_COST, now);

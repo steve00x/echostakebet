@@ -28,7 +28,6 @@ function search() {
         <input v-model="q" type="search" placeholder="Search teams, players, leagues" aria-label="Search" maxlength="60" />
       </form>
       <div class="actions">
-        <span v-if="ui.testPayments" class="test-pill" title="Deposits and withdrawals are simulated: no real money is moved">Test mode</span>
         <RouterLink to="/search" class="icon-btn mobile-only" aria-label="Search"><AppIcon name="search" /></RouterLink>
         <template v-if="auth.loggedIn && auth.user">
           <NotificationBell />
@@ -140,24 +139,6 @@ function search() {
   color: var(--coral-ink);
   font-weight: 800;
   font-size: var(--fs-sm);
-}
-.test-pill {
-  padding: 4px 10px;
-  border-radius: var(--pill);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
-  white-space: nowrap;
-}
-@media (max-width: 420px) {
-  .test-pill {
-    padding: 3px 6px;
-    font-size: 10px;
-  }
 }
 .icon-btn {
   display: inline-grid;

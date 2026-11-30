@@ -93,7 +93,7 @@ onBeforeUnmount(() => clearInterval(poll));
         <button class="btn btn-primary btn-block" type="submit" :disabled="busy || !amount">{{ busy ? 'Sending request…' : `Deposit ${amount ? formatKES(amount * 100) : ''}` }}</button>
       </form>
       <p v-if="ui.testPayments" class="muted small note">
-        <AppIcon name="info" :size="14" /> Test mode: payments are simulated and no money is moved.
+        <AppIcon name="info" :size="14" /> Payments are simulated and no money is moved.
       </p>
       <ol v-else class="steps small muted">
         <li>Tap <strong>Deposit</strong>. An M-Pesa prompt appears on your phone.</li>
@@ -111,7 +111,7 @@ onBeforeUnmount(() => clearInterval(poll));
 
         <div v-if="ui.config.payments.simulated" class="sim">
           <div class="sim-head"><AppIcon name="phone" :size="18" /> M-Pesa simulator</div>
-          <p class="small muted">Test mode: no real prompt is sent. Choose how the customer responds:</p>
+          <p class="small muted">No real prompt is sent. Choose how the customer responds:</p>
           <div class="sim-btns">
             <button class="btn btn-ghost" :disabled="busy" @click="respond(false)">Decline</button>
             <button class="btn btn-primary" :disabled="busy" @click="respond(true)">Approve payment</button>

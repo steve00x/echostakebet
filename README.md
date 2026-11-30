@@ -40,7 +40,7 @@ Everything is switched by `apps/api/.env` (see `.env.example`). No code changes 
 3. **SMS:** set `SMS_PROVIDER=africastalking` with `AT_USERNAME`, `AT_API_KEY` and an optional `AT_SENDER_ID`. Use `AT_USERNAME=sandbox` to test.
 4. **Hosting:** set `NODE_ENV=production`, a strong `JWT_SECRET`, `TRUST_PROXY=true` behind a proxy, and `CORS_ORIGIN` to your domain. Then run `npm run build && npm start`.
 
-The server refuses to start if a real integration is enabled but its settings are incomplete. While payments are simulated, the site shows a **Test mode** badge so nobody mistakes test balances for real money.
+The server refuses to start if a real integration is enabled but its settings are incomplete. While payments are simulated, the deposit page and footer note that payments are simulated.
 
 **How real M-Pesa behaves**
 - **Deposits** use STK Push. If Safaricom's callback is lost, the deposit is confirmed by an STK query after 60 seconds, and a late success is still credited.

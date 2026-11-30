@@ -36,6 +36,9 @@ function migrate(db: DB): void {
   addColumn('matches', 'external_id', 'TEXT');
   addColumn('competitions', 'external_key', 'TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS matches_external ON matches(external_id) WHERE external_id IS NOT NULL');
+  // Fitted scoring model + per-match feed extras, used to price derived markets.
+  addColumn('matches', 'model', 'TEXT');
+  addColumn('matches', 'extras', 'TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS matches_source ON matches(source, status)');
 }
 

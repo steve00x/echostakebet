@@ -29,7 +29,15 @@ const match = ref<MatchDetailDTO | null>(null);
 const centre = ref<MatchCentre | null>(null);
 const error = ref<string | null>(null);
 const tab = ref<Tab>('markets');
-const group = ref<'all' | 'main' | 'goals'>('all');
+type Group = 'all' | 'main' | 'goals' | 'handicap' | 'score' | 'specials';
+const group = ref<Group>('all');
+const collapsed = ref(new Set<number>());
+const toggleMarket = (id: number) => {
+  const s = new Set(collapsed.value);
+  if (s.has(id)) s.delete(id);
+  else s.add(id);
+  collapsed.value = s;
+};
 
 const id = Number(route.params.id);
 
@@ -57,10 +65,27 @@ async function load() {
 
 const m = computed(() => (match.value ? live.match(match.value) : null));
 const progress = computed(() => (m.value && match.value ? Math.min(100, (m.value.minute / match.value.duration) * 100) : 0));
-const MAIN = ['1X2', 'WIN', 'DC', 'DNB', 'AH'];
-const markets = computed(() =>
-  (match.value?.markets ?? []).filter((mk) => group.value === 'all' || (group.value === 'main') === MAIN.includes(mk.code)),
-);
+// Market code -> group shown in the market filter.
+const GROUP_OF: Record<string, Exclude<Group, 'all'>> = {
+  '1X2': 'main', WIN: 'main', DC: 'main', DNB: 'main',
+  OU: 'goals', OUA: 'goals', TOTAL: 'goals', TTH: 'goals', TTA: 'goals', EXG: 'goals', OE: 'goals', BTTS: 'goals', CSH: 'goals', CSA: 'goals',
+  AH: 'handicap', AHA: 'handicap', WM: 'handicap',
+  CS: 'score',
+  RBTTS: 'specials',
+};
+const groupOf = (code: string) => GROUP_OF[code] ?? 'specials';
+const markets = computed(() => (match.value?.markets ?? []).filter((mk) => group.value === 'all' || groupOf(mk.code) === group.value));
+const groups = computed(() => {
+  const all = match.value?.markets ?? [];
+  const pointsWord = match.value?.sport === 'basketball' ? 'Points' : 'Goals';
+  const defs: { key: Group; label: string }[] = [
+    { key: 'all', label: 'All' }, { key: 'main', label: 'Main' }, { key: 'goals', label: pointsWord },
+    { key: 'handicap', label: 'Handicap & margin' }, { key: 'score', label: 'Correct score' }, { key: 'specials', label: 'Specials' },
+  ];
+  return defs
+    .map((d) => ({ ...d, count: d.key === 'all' ? all.length : all.filter((mk) => groupOf(mk.code) === d.key).length }))
+    .filter((d) => d.count > 0 || d.key === 'all');
+});
 const isFootball = computed(() => match.value?.sport === 'soccer');
 const goals = computed(() => (centre.value?.events ?? []).filter((e) => e.type === 'goal'));
 
@@ -174,13 +199,16 @@ onBeforeUnmount(() => clearInterval(timer));
       <!-- Markets -->
       <template v-if="tab === 'markets'">
         <div class="seg sub" role="tablist" aria-label="Market groups">
-          <button v-for="g in (['all', 'main', 'goals'] as const)" :key="g" role="tab" class="seg-btn" :class="{ active: group === g }" :aria-selected="group === g" @click="group = g">
-            {{ g === 'all' ? 'All' : g === 'main' ? 'Main' : isFootball || match.sport === 'ice-hockey' ? 'Goals' : 'Totals' }}
+          <button v-for="g in groups" :key="g.key" role="tab" class="seg-btn" :class="{ active: group === g.key }" :aria-selected="group === g.key" @click="group = g.key">
+            {{ g.label }} <span class="gcount num">{{ g.count }}</span>
           </button>
         </div>
-        <section v-for="(market, i) in markets" :key="market.id" class="market card rise" :style="{ '--i': i }">
-          <h2 class="mk-title">{{ market.name }}</h2>
-          <div class="outcomes" :class="`n${market.outcomes.length}`">
+        <section v-for="(market, i) in markets" :key="market.id" class="market card rise" :class="{ closed: collapsed.has(market.id) }" :style="{ '--i': Math.min(i, 12) }">
+          <button class="mk-head" :aria-expanded="!collapsed.has(market.id)" @click="toggleMarket(market.id)">
+            <h2 class="mk-title">{{ market.name }}</h2>
+            <AppIcon name="chevron-down" :size="16" class="chev" />
+          </button>
+          <div v-show="!collapsed.has(market.id)" class="outcomes" :class="market.outcomes.length <= 3 ? `n${market.outcomes.length}` : 'many'">
             <OddsButton
               v-for="o in market.outcomes.map((x) => live.outcome(x))"
               :key="o.id"
@@ -426,9 +454,33 @@ a.nm:hover {
 .market {
   padding: 14px;
 }
+.mk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.closed .mk-head {
+  margin-bottom: 0;
+}
+.mk-head .chev {
+  color: var(--faint);
+  transition: transform 0.2s var(--ease);
+}
+.closed .mk-head .chev {
+  transform: rotate(-90deg);
+}
 .mk-title {
   font-size: var(--fs-md);
-  margin-bottom: 10px;
+}
+.gcount {
+  font-size: 11px;
+  opacity: 0.6;
 }
 .outcomes {
   display: grid;
@@ -439,6 +491,9 @@ a.nm:hover {
 }
 .outcomes.n2 {
   grid-template-columns: repeat(2, 1fr);
+}
+.outcomes.many {
+  grid-template-columns: repeat(3, 1fr);
 }
 .outcomes :deep(.odds) {
   min-height: 48px;
@@ -559,6 +614,9 @@ a.nm:hover {
   }
   .outcomes.n3 {
     grid-template-columns: 1fr;
+  }
+  .outcomes.many {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 </style>

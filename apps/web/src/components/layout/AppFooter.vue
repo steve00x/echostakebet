@@ -54,7 +54,7 @@ const year = new Date().getFullYear();
 
     <p v-if="ui.testPayments" class="test small" role="note">
       <AppIcon name="info" :size="14" />
-      <span><strong>Test mode:</strong> deposits and withdrawals are simulated, so no real money is moved.</span>
+      <span>Deposits and withdrawals are simulated, so no real money is moved.</span>
     </p>
 
     <p class="legal muted small">
