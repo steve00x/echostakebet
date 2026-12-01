@@ -13,6 +13,7 @@ import BottomSheet from './components/BottomSheet.vue';
 import ToastStack from './components/ToastStack.vue';
 import RouteProgress from './components/layout/RouteProgress.vue';
 import BetslipPanel from './components/betslip/BetslipPanel.vue';
+import HelpChat from './components/HelpChat.vue';
 import { useUi } from './stores/ui';
 import { useLive } from './stores/live';
 import { useAuth } from './stores/auth';
@@ -103,6 +104,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       <BetslipPanel embedded @placed="ui.slipOpen = false" />
     </BottomSheet>
     <MenuSheet />
+    <HelpChat />
     <ToastStack />
   </div>
 </template>

@@ -29,6 +29,7 @@ export const useUi = defineStore('ui', () => {
   const toasts = ref<Toast[]>([]);
   const menuOpen = ref(false);
   const slipOpen = ref(false);
+  const chatOpen = ref(false);
   const config = ref<PublicConfig>(DEFAULT_CONFIG);
   const sports = ref<SportNode[]>([]);
   let toastId = 0;
@@ -75,5 +76,5 @@ export const useUi = defineStore('ui', () => {
   const realData = computed(() => config.value.dataSource === 'oddsapi');
   const brand = computed(() => config.value.brand ?? DEFAULT_CONFIG.brand!);
 
-  return { theme, toasts, menuOpen, slipOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
+  return { theme, toasts, menuOpen, slipOpen, chatOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
 });

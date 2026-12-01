@@ -114,6 +114,7 @@ const tel = computed(() => (ui.brand.supportPhone ? `tel:${ui.brand.supportPhone
         <p class="muted small">{{ $t('Our team replies fastest on WhatsApp. Have your phone number and any M-Pesa code ready.') }}</p>
       </div>
       <div class="ways">
+        <button type="button" class="btn btn-primary way" @click="ui.chatOpen = true"><AppIcon name="chat" :size="18" /> {{ $t('Ask the assistant') }}</button>
         <a v-if="wa" :href="wa" target="_blank" rel="noopener" class="btn way wa"><AppIcon name="chat" :size="18" /> {{ $t('Chat on WhatsApp') }}</a>
         <a v-if="tel" :href="tel" class="btn btn-ghost way"><AppIcon name="phone" :size="18" /> {{ $t('Call') }} {{ ui.brand.supportPhone }}</a>
         <a v-if="ui.brand.supportEmail" :href="`mailto:${ui.brand.supportEmail}`" class="btn btn-ghost way"><AppIcon name="info" :size="18" /> {{ ui.brand.supportEmail }}</a>

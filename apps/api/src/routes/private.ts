@@ -8,6 +8,7 @@ import { config } from '../config.ts';
 import { one, run } from '../db.ts';
 import { acceptCashout, createShare, getBet, listBets, placeBet } from '../services/bets.ts';
 import { listFreeBets, referralSummary } from '../services/bonuses.ts';
+import { answer } from '../services/assistant.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
@@ -39,6 +40,14 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Account ----
   app.get('/me', async (req) => ({ user: profile(db, await requireUser(req)) }));
+
+  // ---- Help assistant (guests welcome; logged-in players get account answers) ----
+  app.post('/assistant', async (req) => {
+    const b = parse(z.object({ message: z.string().trim().min(1).max(300), lang: z.enum(['en', 'sw']).default('en') }), req.body);
+    // An expired token gets a 401 so the client refreshes and retries; no token means guest.
+    const userId = req.headers.authorization ? await requireUser(req) : null;
+    return { reply: answer(db, { message: b.message, userId, lang: b.lang }) };
+  });
 
   // ---- Favourites, feed & notifications ----
   const favBody = z.object({ kind: z.enum(['team', 'competition']), id: z.number().int().positive() });

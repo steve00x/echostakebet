@@ -96,3 +96,25 @@ test('switching to Kiswahili translates the site and is remembered', async ({ pa
   await page.goto('/');
   await shot(page, 'kiswahili-home');
 });
+
+test('help assistant answers questions and uses the player account', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open help chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Help chat' });
+  await expect(chat).toContainText('EchoStake assistant');
+  await chat.getByRole('textbox').fill('How do I deposit?');
+  await chat.getByRole('button', { name: 'Send' }).click();
+  await expect(chat.locator('.msg.bot').last()).toContainText('M-Pesa prompt');
+  await shot(page, 'assistant-guest');
+  await chat.getByRole('button', { name: 'Close help chat' }).click();
+
+  await registerAndDeposit(page, '200');
+  await page.getByRole('button', { name: 'Open help chat' }).click();
+  await chat.getByRole('button', { name: 'My deposit failed' }).click();
+  await expect(chat.locator('.msg.bot').last()).toContainText('went through');
+  await chat.getByRole('textbox').fill('what is my balance');
+  await chat.getByRole('textbox').press('Enter');
+  await expect(chat.locator('.msg.bot').last()).toContainText('Your wallet balance is KES 200');
+  await shot(page, 'assistant-account');
+});
