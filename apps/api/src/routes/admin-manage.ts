@@ -15,7 +15,7 @@ import { scheduleFixture } from '../services/engine.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
-import { assignUnmatched, confirmC2B, unmatchedPayments } from '../services/paybill.ts';
+import { assignUnmatched, confirmC2B, paybillRegistration, registerPaybill, unmatchedPayments } from '../services/paybill.ts';
 import { DarajaMpesa } from '../services/payments.ts';
 import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
@@ -221,6 +221,12 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
       data: { source: ctx.feed ? 'oddsapi' : 'simulated' },
       brand: config.brand,
       publicBaseUrl: base || null,
+      paybill: {
+        shortcode: config.daraja.c2bShortcode || null,
+        autoRegister: config.c2bAutoRegister,
+        confirmUrl: base ? `${base}/api/v1/payments/paybill/confirm/…` : null,
+        registration: paybillRegistration(db),
+      },
       trustProxy: config.trustProxy,
     };
   });
@@ -242,13 +248,10 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     const adminId = await admin(req);
     if (!(ctx.payments instanceof DarajaMpesa)) throw badRequest('SIMULATED', 'M-Pesa is in simulated mode: set MPESA_MODE=daraja and the Daraja keys first');
     if (!config.daraja.c2bShortcode) throw badRequest('NO_PAYBILL', 'Set MPESA_C2B_SHORTCODE (your Paybill number) first');
-    try {
-      const r = await ctx.payments.client.registerC2BUrls();
-      audit(db, adminId, 'paybill_urls_registered', { shortcode: config.daraja.c2bShortcode }, req.ip);
-      return { ok: true, message: r.ResponseDescription ?? 'Registered' };
-    } catch (e) {
-      throw badRequest('PAYBILL_REGISTER_FAILED', e instanceof Error ? e.message : 'Registration failed');
-    }
+    const r = await registerPaybill(db, ctx.payments.client);
+    audit(db, adminId, 'paybill_urls_registered', { shortcode: r.shortcode, ok: r.ok }, req.ip);
+    if (!r.ok) throw badRequest('PAYBILL_REGISTER_FAILED', r.message);
+    return { ok: true, message: r.message };
   });
 
   // Test a Paybill payment: the sandbox simulator, or straight to the handler in simulated mode.

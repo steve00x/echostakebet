@@ -70,3 +70,37 @@ describe('Paybill (C2B) deposits', () => {
     expect(String(calls[0]!.body.ConfirmationURL)).not.toMatch(/mpesa/i);
   });
 });
+
+describe('Paybill URL registration at startup', () => {
+  it('registers once per shortcode and address, retries after a failure, and skips without https', async () => {
+    const { ensurePaybillRegistered, paybillRegistration } = await import('../src/services/paybill.ts');
+    const t = await makeApp();
+    let calls = 0;
+    let fail = false;
+    const client = (shortcode: string) => ({
+      cfg: { c2bShortcode: shortcode },
+      c2bUrl: () => 'https://echostake.example/api/v1/payments/paybill/confirm/s',
+      registerC2BUrls: async () => {
+        calls++;
+        if (fail) throw new Error('Invalid ShortCode');
+        return { ResponseDescription: 'Success' };
+      },
+    });
+    const opts = { publicBaseUrl: 'https://echostake.example', enabled: true };
+    expect(await ensurePaybillRegistered(t.db, client('111222'), { ...opts, publicBaseUrl: 'http://localhost:4000' })).toBeNull();
+    expect(await ensurePaybillRegistered(t.db, client(''), opts)).toBeNull();
+    expect(await ensurePaybillRegistered(t.db, client('111222'), { ...opts, enabled: false })).toBeNull();
+    expect(calls).toBe(0);
+
+    expect((await ensurePaybillRegistered(t.db, client('111222'), opts))!.ok).toBe(true);
+    await ensurePaybillRegistered(t.db, client('111222'), opts); // restart: already done
+    expect(calls).toBe(1);
+
+    fail = true;
+    expect((await ensurePaybillRegistered(t.db, client('333444'), opts))!.ok).toBe(false); // new paybill
+    expect(paybillRegistration(t.db)).toMatchObject({ ok: false, message: 'Invalid ShortCode', shortcode: '333444' });
+    fail = false;
+    expect((await ensurePaybillRegistered(t.db, client('333444'), opts))!.ok).toBe(true); // retried next start
+    expect(calls).toBe(3);
+  });
+});

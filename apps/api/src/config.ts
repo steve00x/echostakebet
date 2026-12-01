@@ -38,7 +38,7 @@ export const config = {
      * production it defaults to the STK paybill. Never the sandbox test paybill: players
      * would see it as ours and could send real money to it.
      */
-    c2bShortcode: env.MPESA_C2B_SHORTCODE ?? ((env.MPESA_ENV ?? 'sandbox') === 'production' && (env.MPESA_TRANSACTION_TYPE ?? 'CustomerPayBillOnline') === 'CustomerPayBillOnline' ? env.MPESA_SHORTCODE ?? '' : ''),
+    c2bShortcode: env.MPESA_C2B_SHORTCODE?.trim() || ((env.MPESA_ENV ?? 'sandbox') === 'production' && (env.MPESA_TRANSACTION_TYPE ?? 'CustomerPayBillOnline') === 'CustomerPayBillOnline' ? env.MPESA_SHORTCODE ?? '' : ''),
     initiatorName: env.MPESA_INITIATOR_NAME ?? '',
     /** Encrypted initiator password, generated in the Daraja portal. */
     securityCredential: env.MPESA_SECURITY_CREDENTIAL ?? '',
@@ -76,6 +76,8 @@ export const config = {
   engineTickMs: 2000,
   webDist: env.WEB_DIST ?? '../web/dist',
   /** "simulated" = fictional world; "oddsapi" = real fixtures/odds/scores from The Odds API. */
+  /** Register the Paybill (C2B) URLs with Safaricom at startup when they change. */
+  c2bAutoRegister: env.MPESA_C2B_AUTO_REGISTER !== 'false',
   /** Admins must use two-step login (authenticator app) to reach the admin area. */
   admin2faRequired: env.ADMIN_2FA_REQUIRED !== 'false',
   /** Daily database backups. BACKUP_COPY_DIR is an optional second place (e.g. a synced cloud folder). */
@@ -125,6 +127,8 @@ export function assertConfig(): void {
     if (config.publicBaseUrl && !config.publicBaseUrl.startsWith('https://')) problems.push('PUBLIC_BASE_URL must be https:// for M-Pesa callbacks');
     if (config.mpesaCallbackSecret === DEV_CB || config.mpesaCallbackSecret.length < 24) problems.push('MPESA_CALLBACK_SECRET (set a long random value)');
   }
+  // Never advertise Safaricom's public test number as our Paybill: players could send real money to it.
+  if (config.daraja.c2bShortcode === '174379') problems.push("MPESA_C2B_SHORTCODE=174379 is Safaricom's public test number, not your Paybill. Leave it empty until you have your own.");
   const sms = missingSmsConfig();
   if (sms.length) problems.push(`SMS_PROVIDER=africastalking but missing: ${sms.join(', ')}`);
   if (config.isProd) {

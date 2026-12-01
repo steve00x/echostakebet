@@ -99,3 +99,42 @@ export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId:
     return { userId: u.id as number, phone: localPhone(u.phone) };
   });
 }
+
+// ---- Registering the Paybill URLs with Safaricom ----
+export interface PaybillRegistration { key: string; at: number; ok: boolean; message: string; shortcode: string }
+
+export function paybillRegistration(db: DB): PaybillRegistration | null {
+  const r = one(db, "SELECT value FROM settings WHERE key = 'paybill.registration'");
+  return r ? (JSON.parse(r.value) as PaybillRegistration) : null;
+}
+
+function saveRegistration(db: DB, reg: PaybillRegistration) {
+  run(db, "INSERT INTO settings (key, value) VALUES ('paybill.registration', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(reg));
+}
+
+/** The registration call, remembered so the admin page can show whether it worked. */
+export async function registerPaybill(db: DB, client: { registerC2BUrls(): Promise<{ ResponseDescription?: string }>; c2bUrl(kind: 'confirm'): string; cfg: { c2bShortcode: string } }, now = Date.now()) {
+  const key = `${client.cfg.c2bShortcode}|${client.c2bUrl('confirm')}`;
+  try {
+    const r = await client.registerC2BUrls();
+    const reg = { key, at: now, ok: true, message: r.ResponseDescription ?? 'Registered', shortcode: client.cfg.c2bShortcode };
+    saveRegistration(db, reg);
+    return reg;
+  } catch (e) {
+    const reg = { key, at: now, ok: false, message: e instanceof Error ? e.message : 'Registration failed', shortcode: client.cfg.c2bShortcode };
+    saveRegistration(db, reg);
+    return reg;
+  }
+}
+
+/**
+ * At startup: registers the Paybill URLs when a Paybill is configured and the
+ * shortcode or site address has changed since the last successful registration.
+ */
+export async function ensurePaybillRegistered(db: DB, client: Parameters<typeof registerPaybill>[1] | null, opts: { publicBaseUrl: string; enabled: boolean }, now = Date.now()) {
+  if (!client || !opts.enabled || !client.cfg.c2bShortcode || !opts.publicBaseUrl.startsWith('https://')) return null;
+  const last = paybillRegistration(db);
+  const key = `${client.cfg.c2bShortcode}|${client.c2bUrl('confirm')}`;
+  if (last?.ok && last.key === key) return last;
+  return registerPaybill(db, client, now);
+}

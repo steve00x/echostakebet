@@ -13,6 +13,7 @@ interface Integrations {
   brand: { company: string; licence: string; supportPhone: string; supportEmail: string; address: string };
   publicBaseUrl: string | null;
   trustProxy: boolean;
+  paybill?: { shortcode: string | null; autoRegister: boolean; confirmUrl: string | null; registration: { at: number; ok: boolean; message: string; shortcode: string } | null };
 }
 
 const ui = useUi();
@@ -103,8 +104,13 @@ const copy = (text: string) => navigator.clipboard.writeText(text).then(() => ui
         <strong><AppIcon name="settings" :size="15" /> Add your Paybill number to <code>apps/api/.env</code> and restart:</strong>
         <ul><li><code>MPESA_C2B_SHORTCODE=</code> your Paybill (defaults to <code>MPESA_SHORTCODE</code> for paybills)</li></ul>
       </div>
+      <div v-if="data.paybill?.registration" class="kv reg" :class="data.paybill.registration.ok ? 'up' : 'down'">
+        <span>Registered with Safaricom</span>
+        <strong>{{ data.paybill.registration.ok ? 'Yes' : 'Failed' }} · {{ data.paybill.registration.shortcode }} · {{ new Date(data.paybill.registration.at).toLocaleString() }}</strong>
+      </div>
+      <p v-if="data.paybill?.registration && !data.paybill.registration.ok" class="small down">{{ data.paybill.registration.message }}</p>
       <ol class="small muted steps">
-        <li>Once real M-Pesa is on, press <strong>Register Paybill URLs</strong> once so Safaricom knows where to send payments.</li>
+        <li>Put your Paybill in <code>MPESA_C2B_SHORTCODE</code> and restart. With real M-Pesa and an https site address, the server registers it with Safaricom by itself{{ data.paybill?.autoRegister === false ? ' (turned off: MPESA_C2B_AUTO_REGISTER=false)' : '' }}. You can also press <strong>Register Paybill URLs</strong>.</li>
         <li>Test with a payment below. Payments to an unknown account wait under Payments → Unmatched Paybill payments.</li>
       </ol>
       <div class="actions">

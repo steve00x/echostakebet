@@ -10,6 +10,7 @@ import { CrashGame } from './services/crash.ts';
 import { VirtualLeague } from './services/virtuals.ts';
 import { backupIfDue } from './services/backup.ts';
 import { awardTournamentIfDue } from './services/tournament.ts';
+import { ensurePaybillRegistered } from './services/paybill.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
@@ -52,6 +53,13 @@ const virtuals = new VirtualLeague(db);
 const app = await buildApp({ db, sms, payments, crash, feed, virtuals }, { logger: true });
 
 await app.listen({ port: config.port, host: config.host });
+
+// Paybill (C2B): tell Safaricom where to send payments, once per shortcode/address.
+if (payments instanceof DarajaMpesa) {
+  ensurePaybillRegistered(db, payments.client, { publicBaseUrl: config.publicBaseUrl, enabled: config.c2bAutoRegister })
+    .then((r) => r && console.log(`[paybill] ${r.shortcode}: ${r.ok ? 'URLs registered' : `registration failed: ${r.message}`}`))
+    .catch((e) => console.error('[paybill] registration failed', e));
+}
 
 const io = new SocketServer(app.server, { cors: { origin: config.corsOrigin.split(',') }, serveClient: false });
 
