@@ -8,7 +8,7 @@
     "seed": "node src/seed-cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "make-admin": "node src/make-admin-cli.ts"
+    "make-admin": "node --env-file-if-exists=.env src/make-admin-cli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

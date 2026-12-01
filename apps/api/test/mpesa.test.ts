@@ -68,6 +68,11 @@ describe('Daraja client', () => {
     const { client } = fakeDaraja({ query: { errorCode: '500.001.1001' } });
     expect(await client.stkQuery('ws_CO_1')).toBeNull();
   });
+
+  it('treats result 4999 "still under processing" as no result yet', async () => {
+    const { client } = fakeDaraja({ query: { ResultCode: '4999', ResultDesc: 'The transaction is still under processing' } });
+    expect(await client.stkQuery('ws_CO_1')).toBeNull();
+  });
 });
 
 describe('real M-Pesa deposits', () => {
@@ -77,7 +82,7 @@ describe('real M-Pesa deposits', () => {
     const mpesa = new DarajaMpesa(client);
     const p = await initiateDeposit(db, mpesa, userId, 300, '254712345678', null);
     expect(p.status).toBe('pending');
-    await reconcilePending(db, mpesa, Date.now() + 30_000); // too early: callback still expected
+    await reconcilePending(db, mpesa, Date.now() + 10_000); // too early: callback still expected
     expect(one(db, 'SELECT status FROM payments WHERE id = ?', p.id)!.status).toBe('pending');
     await reconcilePending(db, mpesa, Date.now() + 70_000);
     expect(one(db, 'SELECT status FROM payments WHERE id = ?', p.id)!.status).toBe('completed');
@@ -131,5 +136,16 @@ describe("Africa's Talking SMS", () => {
     const params = new URLSearchParams(sent[0]!.body);
     expect(params.get('to')).toBe('+254712345678');
     expect(params.get('username')).toBe('sandbox');
+  });
+});
+
+describe('M-Pesa failure messages', () => {
+  it('explains common STK failures in plain language', async () => {
+    const { stkFailureMessage } = await import('../src/services/payments.ts');
+    expect(stkFailureMessage(2001, 'The initiator information is invalid.')).toMatch(/PIN was incorrect/);
+    expect(stkFailureMessage(1, 'The balance is insufficient for the transaction.')).toMatch(/balance is too low/);
+    expect(stkFailureMessage(1037, 'DS timeout user cannot be reached.')).toMatch(/could not reach your phone/);
+    expect(stkFailureMessage(1032, 'Request cancelled by user')).toMatch(/cancelled/);
+    expect(stkFailureMessage(9999, 'Something new')).toBe('Something new');
   });
 });

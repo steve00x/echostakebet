@@ -35,7 +35,7 @@ let reconcileTimer: NodeJS.Timeout | null = null;
 if (config.mpesaMode === 'daraja') {
   payments = new DarajaMpesa();
   // Deposits whose callback never arrived are checked with an STK query.
-  reconcileTimer = setInterval(() => reconcilePending(db, payments).catch((e) => console.error('[mpesa] reconcile failed', e)), 15_000);
+  reconcileTimer = setInterval(() => reconcilePending(db, payments).catch((e) => console.error("[mpesa] reconcile failed", e)), 5_000);
 } else {
   const sim = new SimulatedMpesa();
   sim.onB2CResult = (r) => handleB2CResult(db, r);

@@ -173,6 +173,24 @@ export async function initiateDeposit(db: DB, provider: PaymentProvider, userId:
 }
 
 /** Failure reasons we set ourselves while waiting; a later success must still be credited. */
+/**
+ * Plain-language reason for a failed STK push. Safaricom's own wording is
+ * confusing to players (a wrong PIN comes back as "The initiator information
+ * is invalid"), so known result codes are translated; unknown ones keep
+ * Safaricom's text.
+ */
+export function stkFailureMessage(code: number, desc: string): string {
+  const d = desc.toLowerCase();
+  if (code === 1 || d.includes('insufficient')) return 'Your M-Pesa balance is too low for this amount. Top up M-Pesa or try a smaller amount.';
+  if (code === 1032 || d.includes('cancel')) return 'You cancelled the M-Pesa prompt. Try again when you are ready.';
+  if (code === 2001 || d.includes('initiator information is invalid')) return 'The M-Pesa PIN was incorrect. Try again and enter your PIN carefully.';
+  if (code === 1037 || d.includes('cannot be reached') || d.includes('ds timeout')) return 'We could not reach your phone, or the PIN was not entered in time. Make sure your phone is on and unlocked, then try again.';
+  if (code === 1019 || d.includes('expired')) return 'The M-Pesa prompt expired before it was completed. Please try again.';
+  if (code === 1001 || d.includes('busy') || d.includes('in process')) return 'Another M-Pesa transaction is in progress on your phone. Wait a minute and try again.';
+  if (code === 17 || d.includes('limit')) return 'This amount is above your M-Pesa transaction limit. Try a smaller amount.';
+  return desc || 'The M-Pesa payment was not completed.';
+}
+
 const TIMEOUT_REASONS = new Set(['Request timed out', 'No response from M-Pesa']);
 
 /**
@@ -202,7 +220,7 @@ export function handleStkCallback(db: DB, payload: StkCallback, now = Date.now()
       notify(db, p.user_id, { kind: 'wallet', title: 'Deposit received', body: `${formatKES(p.amount)} is now in your wallet.`, link: '/account/transactions' }, now);
       onDepositCompleted(db, p.user_id, p.amount, now);
     } else {
-      run(db, "UPDATE payments SET status = 'failed', failure_reason = ?, completed_at = ? WHERE id = ?", cb.ResultDesc, now, p.id);
+      run(db, "UPDATE payments SET status = 'failed', failure_reason = ?, completed_at = ? WHERE id = ?", stkFailureMessage(Number(cb.ResultCode), cb.ResultDesc), now, p.id);
     }
     return { ok: true };
   });
@@ -244,8 +262,8 @@ export function expireStalePayments(db: DB, now = Date.now()): void {
 }
 
 const lastQueried = new Map<number, number>();
-const RECONCILE_AFTER_MS = 60_000; // give the callback a minute first
-const RECONCILE_EVERY_MS = 30_000;
+const RECONCILE_AFTER_MS = 20_000; // give the callback a moment first, then ask Safaricom directly
+const RECONCILE_EVERY_MS = 15_000;
 const GIVE_UP_AFTER_MS = 10 * 60_000;
 
 /**

@@ -137,6 +137,8 @@ export class DarajaClient {
         CheckoutRequestID: checkoutRequestId,
       });
       if (r.ResultCode == null) return null;
+      // 4999 = "The transaction is still under processing": no result yet, keep waiting.
+      if (Number(r.ResultCode) === 4999 || /under processing|being processed/i.test(r.ResultDesc ?? '')) return null;
       return { resultCode: Number(r.ResultCode), resultDesc: r.ResultDesc ?? '' };
     } catch (e) {
       // 500.001.1001 = "The transaction is being processed"
