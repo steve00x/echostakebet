@@ -14,6 +14,7 @@ import ToastStack from './components/ToastStack.vue';
 import RouteProgress from './components/layout/RouteProgress.vue';
 import BetslipPanel from './components/betslip/BetslipPanel.vue';
 import HelpChat from './components/HelpChat.vue';
+import PaybillBar from './components/layout/PaybillBar.vue';
 import { useUi } from './stores/ui';
 import { useLive } from './stores/live';
 import { useAuth } from './stores/auth';
@@ -73,6 +74,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <RouteProgress />
     <AppRail />
     <div class="frame">
+      <PaybillBar v-if="!isAdmin" />
       <TopBar />
       <Transition name="fade">
         <div v-if="ui.config.announcement && !announcementHidden" class="announce" :class="ui.config.announcement.level" role="status">

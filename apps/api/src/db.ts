@@ -234,6 +234,20 @@ function migrate(db: DB): void {
   }
   db.exec('CREATE INDEX IF NOT EXISTS casino_rounds_user ON casino_rounds(user_id, id)');
 
+  // ---- Paybill (C2B) payments that could not be matched to an account ----
+  db.exec(`CREATE TABLE IF NOT EXISTS paybill_unmatched (
+    id INTEGER PRIMARY KEY,
+    trans_id TEXT NOT NULL UNIQUE,
+    amount INTEGER NOT NULL,
+    bill_ref TEXT,
+    msisdn TEXT,
+    payer_name TEXT,
+    created_at INTEGER NOT NULL,
+    resolved_user_id INTEGER,
+    resolved_by INTEGER,
+    resolved_at INTEGER
+  )`);
+
   // ---- Ludo against the computer ----
   db.exec(`CREATE TABLE IF NOT EXISTS ludo_games (
     id INTEGER PRIMARY KEY,

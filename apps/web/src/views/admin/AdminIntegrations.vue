@@ -33,6 +33,23 @@ async function testMpesa() {
   }
 }
 
+// ---- Paybill (C2B) ----
+const pbBusy = ref(false);
+const pbResult = ref<{ ok: boolean; message: string } | null>(null);
+const simAccount = ref('');
+const simAmount = ref(100);
+async function paybill(action: 'register' | 'simulate') {
+  pbBusy.value = true;
+  pbResult.value = null;
+  try {
+    pbResult.value = await post<{ ok: boolean; message: string }>(`/admin/integrations/paybill/${action}`, action === 'simulate' ? { account: simAccount.value, amount: simAmount.value } : {});
+  } catch (e) {
+    pbResult.value = { ok: false, message: e instanceof ApiError ? e.message : 'Failed' };
+  } finally {
+    pbBusy.value = false;
+  }
+}
+
 const copy = (text: string) => navigator.clipboard.writeText(text).then(() => ui.toast('Copied', 'success'));
 </script>
 
@@ -70,6 +87,35 @@ const copy = (text: string) => navigator.clipboard.writeText(text).then(() => ui
         </button>
         <span v-if="testResult" class="small" :class="testResult.ok ? 'up' : 'down'">{{ testResult.message }}</span>
       </div>
+    </section>
+
+    <!-- Paybill -->
+    <section class="card card-pad block">
+      <header class="bh">
+        <span class="ico mpesa">P</span>
+        <div>
+          <h2>Paybill deposits</h2>
+          <p class="muted small">Players pay from the M-Pesa menu (Lipa na M-Pesa → Pay Bill) with their phone number as the account. Credited automatically when Safaricom confirms.</p>
+        </div>
+        <span class="status-pill" :class="ui.config.payments.paybill ? 'completed' : 'pending'">{{ ui.config.payments.paybill ? `Paybill ${ui.config.payments.paybill}` : 'Not set' }}</span>
+      </header>
+      <div v-if="!ui.config.payments.paybill" class="todo">
+        <strong><AppIcon name="settings" :size="15" /> Add your Paybill number to <code>apps/api/.env</code> and restart:</strong>
+        <ul><li><code>MPESA_C2B_SHORTCODE=</code> your Paybill (defaults to <code>MPESA_SHORTCODE</code> for paybills)</li></ul>
+      </div>
+      <ol class="small muted steps">
+        <li>Once real M-Pesa is on, press <strong>Register Paybill URLs</strong> once so Safaricom knows where to send payments.</li>
+        <li>Test with a payment below. Payments to an unknown account wait under Payments → Unmatched Paybill payments.</li>
+      </ol>
+      <div class="actions">
+        <button class="btn btn-primary btn-sm" :disabled="pbBusy || !data.payments.live" @click="paybill('register')">Register Paybill URLs</button>
+      </div>
+      <form class="actions sim" @submit.prevent="paybill('simulate')">
+        <input v-model="simAccount" class="input" placeholder="Account (player phone)" aria-label="Account number" required />
+        <input v-model.number="simAmount" class="input" type="number" min="1" aria-label="Amount (KES)" required />
+        <button class="btn btn-ghost btn-sm" :disabled="pbBusy" type="submit">Send test payment</button>
+      </form>
+      <p v-if="pbResult" class="small" :class="pbResult.ok ? 'up' : 'down'">{{ pbResult.message }}</p>
     </section>
 
     <!-- SMS -->
@@ -214,5 +260,15 @@ code {
   .int {
     grid-template-columns: 1fr;
   }
+}
+.sim .input {
+  max-width: 200px;
+}
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 </style>

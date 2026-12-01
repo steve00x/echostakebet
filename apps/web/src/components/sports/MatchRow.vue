@@ -14,6 +14,8 @@ const slip = useBetslip();
 const m = computed(() => live.match(props.match));
 const outcomes = computed(() => (props.match.mainMarket?.outcomes ?? []).map((o) => live.outcome(o)));
 const when = computed(() => kickoff(props.match.startTime).split(' '));
+// '+N more': every other open selection on the match (falls back to market count).
+const extra = computed(() => props.match.selectionCount != null ? Math.max(0, props.match.selectionCount - outcomes.value.length) : Math.max(0, props.match.marketCount - 1));
 const progress = computed(() => Math.min(100, (m.value.minute / props.match.duration) * 100));
 
 function select(o: OutcomeDTO) {
@@ -63,8 +65,9 @@ function select(o: OutcomeDTO) {
         @select="select(o)"
       />
     </div>
-    <RouterLink :to="`/m/${match.id}`" class="more" :aria-label="`${match.marketCount} markets`">
-      <span class="num">+{{ Math.max(0, match.marketCount - 1) }}</span>
+    <RouterLink :to="`/m/${match.id}`" class="more" :aria-label="$t('{n} more selections', { n: extra })">
+      <span class="num">+{{ extra }}</span>
+      <span class="mlbl">{{ $t('more') }}</span>
     </RouterLink>
   </article>
 </template>
@@ -72,7 +75,7 @@ function select(o: OutcomeDTO) {
 <style scoped>
 .row {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) minmax(200px, 290px) 44px;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(200px, 290px) 52px;
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
@@ -159,14 +162,21 @@ function select(o: OutcomeDTO) {
   grid-template-columns: repeat(2, 1fr);
 }
 .more {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
   height: 42px;
   border-radius: var(--r);
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--muted);
   border: 1px dashed var(--border);
+}
+.mlbl {
+  font-size: 10px;
+  font-weight: 600;
 }
 .more:hover {
   color: var(--coral);
@@ -175,7 +185,7 @@ function select(o: OutcomeDTO) {
 
 @media (max-width: 640px) {
   .row {
-    grid-template-columns: 52px minmax(0, 1fr) 44px;
+    grid-template-columns: 52px minmax(0, 1fr) 52px;
     grid-template-areas: 'clock teams more' 'markets markets markets';
     row-gap: 10px;
     padding: 12px;

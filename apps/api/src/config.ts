@@ -33,6 +33,12 @@ export const config = {
     partyB: env.MPESA_PARTY_B ?? '',
     /** B2C (withdrawals). */
     b2cShortcode: env.MPESA_B2C_SHORTCODE ?? '',
+    /**
+     * Paybill players can pay from the M-Pesa menu (C2B). Set MPESA_C2B_SHORTCODE, or in
+     * production it defaults to the STK paybill. Never the sandbox test paybill: players
+     * would see it as ours and could send real money to it.
+     */
+    c2bShortcode: env.MPESA_C2B_SHORTCODE ?? ((env.MPESA_ENV ?? 'sandbox') === 'production' && (env.MPESA_TRANSACTION_TYPE ?? 'CustomerPayBillOnline') === 'CustomerPayBillOnline' ? env.MPESA_SHORTCODE ?? '' : ''),
     initiatorName: env.MPESA_INITIATOR_NAME ?? '',
     /** Encrypted initiator password, generated in the Daraja portal. */
     securityCredential: env.MPESA_SECURITY_CREDENTIAL ?? '',

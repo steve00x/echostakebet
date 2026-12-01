@@ -30,6 +30,7 @@ export default defineConfig({
       CORS_ORIGIN: `http://127.0.0.1:${PORT}`,
       ADMIN_PHONES: '0799000001,0799000002,0799000003',
       BACKUP_DIR: 'apps/api/data/e2e-backups',
+      MPESA_C2B_SHORTCODE: '600987',
       // Every test registers from 127.0.0.1; the production default is 10/min.
       AUTH_RATE_LIMIT: '1000',
       API_RATE_LIMIT: '100000',

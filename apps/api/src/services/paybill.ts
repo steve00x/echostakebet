@@ -1,0 +1,101 @@
+// Paybill deposits (M-Pesa C2B): the player pays our Paybill from the M-Pesa
+// menu with their phone number as the account number. Safaricom then calls
+// our confirmation URL and we credit the wallet. Payments whose account
+// number matches no player are kept for an admin to assign, never lost.
+import { all, one, run, tx, type DB } from '../db.ts';
+import { badRequest, conflict, notFound } from '../lib/errors.ts';
+import { post } from './wallet.ts';
+import { audit } from './users.ts';
+import { onDepositCompleted } from './bonuses.ts';
+import { notify } from './notifications.ts';
+import { formatKES, toCents } from '../../../../packages/shared/money.ts';
+import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+
+/** Daraja C2B confirmation / validation payload (the fields we use). */
+export interface C2BPayload {
+  TransactionType?: string;
+  TransID?: string;
+  TransTime?: string;
+  TransAmount?: string | number;
+  BusinessShortCode?: string;
+  BillRefNumber?: string;
+  MSISDN?: string;
+  FirstName?: string;
+}
+
+/** The player a payment belongs to: the account number first, then the paying number (if not masked). */
+function findUser(db: DB, p: C2BPayload) {
+  for (const raw of [p.BillRefNumber, p.MSISDN]) {
+    const phone = raw ? normalizeKenyanPhone(String(raw).trim()) : null;
+    if (!phone) continue;
+    const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+    if (u) return u;
+  }
+  return null;
+}
+
+function credit(db: DB, userId: number, phone: string, amount: number, transId: string, now: number) {
+  const { id } = run(
+    db,
+    "INSERT INTO payments (user_id, direction, amount, phone, status, provider_ref, receipt, created_at, completed_at) VALUES (?, 'deposit', ?, ?, 'completed', ?, ?, ?, ?)",
+    userId, amount, phone, `C2B:${transId}`, transId, now, now,
+  );
+  post(db, userId, amount, 'deposit', `payment:${id}`, `M-Pesa Paybill deposit ${transId}`, now);
+  onDepositCompleted(db, userId, amount, now);
+  notify(db, userId, { kind: 'wallet', title: 'Deposit received', body: `${formatKES(amount)} is now in your wallet (M-Pesa ${transId}).`, link: '/account/transactions' }, now);
+  return id;
+}
+
+/** Validation: accept only account numbers that belong to a player (if Safaricom asks). */
+export function validateC2B(db: DB, p: C2BPayload) {
+  const ok = !!findUser(db, p) && Number(p.TransAmount) >= 1;
+  return ok ? { ResultCode: 0, ResultDesc: 'Accepted' } : { ResultCode: 'C2B00012', ResultDesc: 'Rejected' };
+}
+
+/** Confirmation: the money has arrived. Idempotent on the M-Pesa transaction id. */
+export function confirmC2B(db: DB, p: C2BPayload, now = Date.now()): { credited: boolean; unmatched: boolean } {
+  const transId = String(p.TransID ?? '').trim();
+  const amount = toCents(Number(p.TransAmount));
+  if (!/^[A-Z0-9]{6,20}$/i.test(transId) || !(amount > 0)) throw badRequest('BAD_CALLBACK', 'Malformed C2B confirmation');
+  return tx(db, () => {
+    if (one(db, 'SELECT 1 FROM payments WHERE provider_ref = ?', `C2B:${transId}`) || one(db, 'SELECT 1 FROM paybill_unmatched WHERE trans_id = ?', transId)) {
+      return { credited: false, unmatched: false }; // already handled
+    }
+    const u = findUser(db, p);
+    if (!u) {
+      run(
+        db,
+        'INSERT INTO paybill_unmatched (trans_id, amount, bill_ref, msisdn, payer_name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        transId, amount, p.BillRefNumber ?? null, p.MSISDN ?? null, p.FirstName ?? null, now,
+      );
+      audit(db, null, 'paybill_unmatched', { transId, amount, billRef: p.BillRefNumber ?? null }, null, now);
+      return { credited: false, unmatched: true };
+    }
+    credit(db, u.id, u.phone, amount, transId, now);
+    return { credited: true, unmatched: false };
+  });
+}
+
+export function unmatchedPayments(db: DB) {
+  return all(db, 'SELECT * FROM paybill_unmatched WHERE resolved_at IS NULL ORDER BY id DESC LIMIT 100').map((r) => ({
+    id: r.id as number, transId: r.trans_id as string, amount: r.amount as number, billRef: r.bill_ref as string | null,
+    msisdn: r.msisdn as string | null, payerName: r.payer_name as string | null, createdAt: r.created_at as number,
+  }));
+}
+
+/** Admin credits an unmatched Paybill payment to the right player. */
+export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId: number, ip: string | null, now = Date.now()) {
+  const phone = normalizeKenyanPhone(phoneInput);
+  if (!phone) throw badRequest('INVALID_PHONE', 'Enter a valid Kenyan mobile number');
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM paybill_unmatched WHERE id = ?', id);
+    if (!r) throw notFound('Payment not found');
+    if (r.resolved_at) throw conflict('ALREADY_ASSIGNED', 'This payment has already been credited');
+    const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+    if (!u) throw notFound('No player with that phone number');
+    credit(db, u.id, u.phone, r.amount, r.trans_id, now);
+    run(db, 'UPDATE paybill_unmatched SET resolved_user_id = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', u.id, adminId, now, id);
+    audit(db, adminId, 'paybill_assigned', { transId: r.trans_id, amount: r.amount, userId: u.id }, ip, now);
+    return { userId: u.id as number, phone: localPhone(u.phone) };
+  });
+}

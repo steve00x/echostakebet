@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import QuickNav from '@/components/home/QuickNav.vue';
+import HomeGames from '@/components/home/HomeGames.vue';
+import { useUi } from '@/stores/ui';
+import { t as tr } from '@/i18n';
 import LiveSpotlight from '@/components/home/LiveSpotlight.vue';
 import SportTiles from '@/components/home/SportTiles.vue';
 import GameTeasers from '@/components/home/GameTeasers.vue';
@@ -23,12 +27,25 @@ const tabs = [
   { key: 'today', label: 'Today' },
 ];
 const tab = ref('upcoming');
+
+// League chips: the most popular football leagues, one tap away.
+const ui = useUi();
+const league = ref<string | null>(null);
+const leagues = computed(() => (ui.sports.find((sp) => sp.slug === 'soccer')?.topCompetitions ?? []).filter((c) => c.count > 0).slice(0, 8));
+const leagueName = computed(() => leagues.value.find((c) => c.slug === league.value)?.name ?? null);
+watch(league, (l) => {
+  if (l && tab.value === 'highlights') tab.value = 'upcoming';
+});
+const heading = computed(() => (leagueName.value ? tr('{league} games', { league: leagueName.value }) : tab.value === 'today' ? tr('Games today') : tr('Matches')));
 </script>
 
 <template>
   <div class="page home">
     <h1 class="sr-only">{{ $t('EchoStake: sports betting, live odds and jackpots') }}</h1>
+    <QuickNav />
     <HeroCarousel />
+
+    <HomeGames />
 
     <LiveSpotlight />
 
@@ -56,14 +73,20 @@ const tab = ref('upcoming');
 
     <section>
       <div class="section-head wrap">
-        <h2>{{ $t('Matches') }}</h2>
+        <h2>{{ heading }}</h2>
         <div class="seg" role="tablist" :aria-label="$t('Match filter')">
           <button v-for="t in tabs" :key="t.key" role="tab" class="seg-btn" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">
             {{ $t(t.label) }}
           </button>
         </div>
       </div>
-      <MatchList :tab="tab" :limit="20" empty-text="Nothing here yet - try Starting soon." />
+      <div v-if="leagues.length" class="leagues" role="group" :aria-label="$t('Leagues')">
+        <button class="lg" :class="{ on: !league }" :aria-pressed="!league" @click="league = null">{{ $t('All') }}</button>
+        <button v-for="c in leagues" :key="c.slug" class="lg" :class="{ on: league === c.slug }" :aria-pressed="league === c.slug" @click="league = league === c.slug ? null : c.slug">
+          <AppIcon name="soccer" :size="14" /> {{ c.name }} <span class="num">{{ c.count }}</span>
+        </button>
+      </div>
+      <MatchList :key="league ?? 'all'" :tab="tab" :limit="20" :sport="league ? 'soccer' : undefined" :competition="league ?? undefined" empty-text="Nothing here yet - try Starting soon." />
     </section>
 
     <PromoStrip />
@@ -73,6 +96,39 @@ const tab = ref('upcoming');
 <style scoped>
 .home {
   gap: 26px;
+}
+.leagues {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: -4px 0 10px;
+  padding-bottom: 2px;
+}
+.leagues::-webkit-scrollbar {
+  display: none;
+}
+.lg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--r);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.lg .num {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.lg.on {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--gold);
 }
 .welcome {
   display: flex;

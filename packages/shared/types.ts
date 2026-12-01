@@ -26,6 +26,8 @@ export interface MatchDTO {
   /** A provider stream is attached (players with a funded account can watch). */
   hasStream?: boolean;
   marketCount: number;
+  /** Open selections across all markets. */
+  selectionCount?: number;
   mainMarket: MarketDTO | null;
 }
 

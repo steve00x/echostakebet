@@ -34,7 +34,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
     return {
       tax: taxOf(s),
       stake: { min: s.minStakeKes, max: s.maxStakeKes, maxSelections: MAX_SELECTIONS, maxPayout: maxPayoutCents(s) },
-      payments: { ...LIMITS, simulated: ctx.payments.simulated },
+      payments: { ...LIMITS, simulated: ctx.payments.simulated, paybill: config.daraja.c2bShortcode || null },
       crash: CRASH_LIMITS,
       features: {
         betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,

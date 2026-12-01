@@ -77,6 +77,7 @@ export function repriceMatch(db: DB, match: Row, now: number): OddsUpdate[] {
 export const MATCH_SELECT = `
   SELECT m.*, s.slug AS sport_slug, s.name AS sport_name, c.slug AS comp_slug, c.name AS comp_name, cat.name AS category,
     (SELECT COUNT(*) FROM markets mk WHERE mk.match_id = m.id) AS market_count,
+    (SELECT COUNT(*) FROM outcomes o WHERE o.match_id = m.id AND o.status = 'active') AS selection_count,
     (SELECT t.slug FROM teams t WHERE t.sport_id = m.sport_id AND t.name = m.home) AS home_slug,
     (SELECT t.slug FROM teams t WHERE t.sport_id = m.sport_id AND t.name = m.away) AS away_slug
   FROM matches m
@@ -136,6 +137,8 @@ function toDTO(r: Row, now: number, main: MarketDTO | null): MatchDTO {
     real: r.source === 'oddsapi',
     hasStream: !!r.stream_url,
     marketCount: r.market_count,
+    /** Open selections on all markets (what "+N more" counts). */
+    selectionCount: Number(r.selection_count ?? 0),
     mainMarket: main,
   };
 }

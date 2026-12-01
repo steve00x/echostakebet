@@ -15,6 +15,8 @@ import { scheduleFixture } from '../services/engine.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
+import { assignUnmatched, confirmC2B, unmatchedPayments } from '../services/paybill.ts';
+import { DarajaMpesa } from '../services/payments.ts';
 import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -233,6 +235,52 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     }
     audit(db, adminId, 'mpesa_connection_test', { ok: true }, req.ip);
     return { ok: true, message: `Connected to Safaricom Daraja (${config.daraja.env})` };
+  });
+
+  // ---- Paybill (C2B) ----
+  app.post('/admin/integrations/paybill/register', async (req) => {
+    const adminId = await admin(req);
+    if (!(ctx.payments instanceof DarajaMpesa)) throw badRequest('SIMULATED', 'M-Pesa is in simulated mode: set MPESA_MODE=daraja and the Daraja keys first');
+    if (!config.daraja.c2bShortcode) throw badRequest('NO_PAYBILL', 'Set MPESA_C2B_SHORTCODE (your Paybill number) first');
+    try {
+      const r = await ctx.payments.client.registerC2BUrls();
+      audit(db, adminId, 'paybill_urls_registered', { shortcode: config.daraja.c2bShortcode }, req.ip);
+      return { ok: true, message: r.ResponseDescription ?? 'Registered' };
+    } catch (e) {
+      throw badRequest('PAYBILL_REGISTER_FAILED', e instanceof Error ? e.message : 'Registration failed');
+    }
+  });
+
+  // Test a Paybill payment: the sandbox simulator, or straight to the handler in simulated mode.
+  app.post('/admin/integrations/paybill/simulate', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ account: z.string().trim().min(3).max(20), amount: z.number().int().min(1).max(150_000) }), req.body);
+    if (ctx.payments instanceof DarajaMpesa) {
+      if (config.daraja.env !== 'sandbox') throw badRequest('LIVE', 'Simulated Paybill payments only work in the Daraja sandbox');
+      try {
+        const r = await ctx.payments.client.simulateC2B({ amountKes: b.amount, billRef: b.account });
+        audit(db, adminId, 'paybill_simulated', b, req.ip);
+        return { ok: true, message: r.ResponseDescription ?? 'Sent to the sandbox. The payment arrives when Safaricom calls back.' };
+      } catch (e) {
+        throw badRequest('PAYBILL_SIMULATE_FAILED', e instanceof Error ? e.message : 'Simulation failed');
+      }
+    }
+    const transId = `SIM${Date.now().toString(36).toUpperCase()}`;
+    const r = confirmC2B(db, { TransID: transId, TransAmount: b.amount, BillRefNumber: b.account, MSISDN: '2547****000', FirstName: 'TEST' });
+    audit(db, adminId, 'paybill_simulated', b, req.ip);
+    return { ok: true, message: r.credited ? `Credited (${transId})` : 'No player has that account number: it is waiting under Unmatched Paybill payments.' };
+  });
+
+  app.get('/admin/paybill/unmatched', async (req) => {
+    await admin(req);
+    return { payments: unmatchedPayments(db) };
+  });
+
+  app.post('/admin/paybill/unmatched/:id/assign', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    const b = parse(z.object({ phone: z.string().trim().min(9).max(15) }), req.body);
+    return { ok: true, ...assignUnmatched(db, id, b.phone, adminId, req.ip) };
   });
 
   // ---- Real-data feed ----

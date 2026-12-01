@@ -134,6 +134,18 @@ onBeforeUnmount(() => clearInterval(poll));
         <button class="btn btn-primary" @click="reset">{{ $t('Try again') }}</button>
       </template>
     </section>
+
+    <!-- Paying from the M-Pesa menu: credited automatically when Safaricom confirms. -->
+    <section v-if="ui.config.payments.paybill" class="card card-pad paybill">
+      <h2><AppIcon name="phone" :size="18" /> {{ $t('Or pay from the M-Pesa menu') }}</h2>
+      <ol class="steps small">
+        <li>{{ $t('Open M-Pesa and choose Lipa na M-Pesa, then Pay Bill.') }}</li>
+        <li>{{ $t('Business number:') }} <strong class="num">{{ ui.config.payments.paybill }}</strong></li>
+        <li>{{ $t('Account number:') }} <strong class="num">{{ auth.user?.phone }}</strong> {{ $t('(your EchoStake phone number)') }}</li>
+        <li>{{ $t('Enter the amount and your PIN. Your balance updates as soon as M-Pesa confirms.') }}</li>
+      </ol>
+      <p class="small muted">{{ $t('Use the exact account number above so we can find your account. Wrong account? Contact support with the M-Pesa code.') }}</p>
+    </section>
   </div>
 </template>
 
@@ -245,5 +257,21 @@ onBeforeUnmount(() => clearInterval(poll));
 .result.bad {
   background: color-mix(in srgb, var(--danger) 20%, transparent);
   color: var(--danger);
+}
+.paybill {
+  margin-top: 12px;
+}
+.paybill h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.paybill .steps {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
 }
 </style>

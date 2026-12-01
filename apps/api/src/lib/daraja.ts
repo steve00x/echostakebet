@@ -11,6 +11,7 @@ export interface DarajaConfig {
   transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
   partyB: string;
   b2cShortcode: string;
+  c2bShortcode: string;
   initiatorName: string;
   securityCredential: string;
   /** e.g. https://echostake.co.ke */
@@ -64,6 +65,33 @@ export class DarajaClient {
 
   get base() {
     return BASE[this.cfg.env];
+  }
+
+  /** Paybill (C2B) URLs. Safaricom refuses URLs containing words like "mpesa", so these use "paybill". */
+  c2bUrl(kind: 'confirm' | 'validate') {
+    return `${this.cfg.publicBaseUrl}/api/v1/payments/paybill/${kind}/${this.cfg.callbackSecret}`;
+  }
+
+  /** Tells Safaricom where to send Paybill payments. Run once per shortcode (admin button). */
+  async registerC2BUrls() {
+    const path = this.cfg.env === 'production' ? '/mpesa/c2b/v2/registerurl' : '/mpesa/c2b/v1/registerurl';
+    return this.post<{ ResponseCode?: string; ResponseDescription?: string }>(path, {
+      ShortCode: this.cfg.c2bShortcode,
+      ResponseType: 'Completed',
+      ConfirmationURL: this.c2bUrl('confirm'),
+      ValidationURL: this.c2bUrl('validate'),
+    });
+  }
+
+  /** Sandbox only: pretends a customer paid the Paybill. */
+  async simulateC2B(p: { amountKes: number; billRef: string; msisdn?: string }) {
+    return this.post<{ ResponseCode?: string; ResponseDescription?: string }>('/mpesa/c2b/v1/simulate', {
+      ShortCode: this.cfg.c2bShortcode,
+      CommandID: 'CustomerPayBillOnline',
+      Amount: p.amountKes,
+      Msisdn: p.msisdn ?? '254708374149',
+      BillRefNumber: p.billRef,
+    });
   }
 
   callbackUrl(kind: 'stk-callback' | 'b2c-result' | 'b2c-timeout') {

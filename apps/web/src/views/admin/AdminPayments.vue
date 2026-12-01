@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
 import WithdrawalReview from './WithdrawalReview.vue';
+import PaybillUnmatched from './PaybillUnmatched.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKESExact } from '@/utils/format';
 import { useUi } from '@/stores/ui';
@@ -15,6 +16,7 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
 
 <template>
   <WithdrawalReview @changed="list.reload()" />
+  <PaybillUnmatched />
   <section class="card">
     <div class="toolbar">
       <div class="seg">

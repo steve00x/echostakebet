@@ -131,7 +131,7 @@ export interface UserStats {
 export interface PublicConfig {
   tax: { excise: number; wht: number };
   stake: { min: number; max: number; maxSelections: number; maxPayout: number };
-  payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean };
+  payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean; paybill?: string | null };
   crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
   features: { betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean; virtuals?: boolean; casino?: boolean; admin2fa?: boolean };
   bonuses?: {

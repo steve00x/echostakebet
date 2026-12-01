@@ -14,6 +14,7 @@ import { Casino } from '../services/casino.ts';
 import { Ludo, LUDO_LIMITS } from '../services/ludo.ts';
 import { getSettings } from '../services/settings.ts';
 import { statementCsv, statementData, statementPdf } from '../services/statement.ts';
+import { confirmC2B, validateC2B, type C2BPayload } from '../services/paybill.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
@@ -293,6 +294,19 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
     if (!safeEqual(secret, config.mpesaCallbackSecret)) throw notFound();
     handleStkCallback(db, req.body as StkCallback);
+    return { ResultCode: 0, ResultDesc: 'Accepted' };
+  });
+
+  // Paybill (C2B): Safaricom confirms payments players made from the M-Pesa menu.
+  app.post('/payments/paybill/validate/:secret', async (req) => {
+    const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
+    if (!safeEqual(secret, config.mpesaCallbackSecret)) throw notFound();
+    return validateC2B(db, (req.body ?? {}) as C2BPayload);
+  });
+  app.post('/payments/paybill/confirm/:secret', async (req) => {
+    const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
+    if (!safeEqual(secret, config.mpesaCallbackSecret)) throw notFound();
+    confirmC2B(db, (req.body ?? {}) as C2BPayload);
     return { ResultCode: 0, ResultDesc: 'Accepted' };
   });
 
