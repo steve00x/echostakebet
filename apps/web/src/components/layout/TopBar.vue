@@ -174,10 +174,23 @@ function search() {
   }
 }
 
-@media (max-width: 420px) {
-  .logo :deep(.word) {
-    display: none;
+/* Phones: the wordmark sits small under the logo instead of beside it. */
+@media (max-width: 480px) {
+  .logo {
+    flex-direction: column;
+    gap: 2px;
   }
+  .logo :deep(svg) {
+    width: 30px;
+    height: 30px;
+  }
+  .logo :deep(.word) {
+    font-size: 12px;
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (max-width: 420px) {
   .topup span {
     display: none;
   }
