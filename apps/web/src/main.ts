@@ -28,3 +28,27 @@ if (splash) {
   }, wait);
 }
 registerServiceWorker();
+
+// After a new release, a page left open still runs the old code and can't load
+// files that no longer exist. Reload once to pick up the new version.
+function reloadForNewVersion() {
+  try {
+    const last = Number(sessionStorage.getItem('es.reloaded') ?? 0);
+    if (Date.now() - last < 30_000) return; // never loop
+    sessionStorage.setItem('es.reloaded', String(Date.now()));
+  } catch {
+    /* storage blocked: reload anyway */
+  }
+  location.reload();
+}
+window.addEventListener('vite:preloadError', (e) => {
+  e.preventDefault();
+  reloadForNewVersion();
+});
+router.onError((err) => {
+  if (/dynamically imported module|Importing a module script failed|Failed to fetch/i.test(String((err as Error)?.message ?? err))) reloadForNewVersion();
+});
+// Check for a new version when the app comes back to the foreground.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+});
