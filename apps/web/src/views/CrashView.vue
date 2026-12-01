@@ -5,6 +5,7 @@ import SegTabs from '@/components/ui/SegTabs.vue';
 import CrashStage from '@/components/crash/CrashStage.vue';
 import CrashBetPanel from '@/components/crash/CrashBetPanel.vue';
 import CrashFairness from '@/components/crash/CrashFairness.vue';
+import CrashTournament from '@/components/crash/CrashTournament.vue';
 import { band, type HistoryItem, type MyBet, type MyHistoryItem, type Player, type Slot, type TopItem } from '@/components/crash/types';
 import { get } from '@/api/client';
 import type { CrashStateDTO } from '@/api/types';
@@ -63,7 +64,7 @@ async function loadMine() {
 }
 
 // ---- Lists: this round, my bets, top ----
-type Tab = 'all' | 'mine' | 'top';
+type Tab = 'all' | 'mine' | 'top' | 'tour';
 const tab = ref<Tab>('all');
 const topBy = ref<'wins' | 'multiplier'>('wins');
 const mine = ref<MyHistoryItem[]>([]);
@@ -206,6 +207,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
               { value: 'all', label: 'This round', count: roundStats.count || null },
               { value: 'mine', label: 'My bets' },
               { value: 'top', label: 'Top' },
+              { value: 'tour', label: 'Tournament' },
             ]"
           />
         </div>
@@ -238,6 +240,8 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
             </button>
           </template>
         </template>
+
+        <CrashTournament v-else-if="tab === 'tour'" />
 
         <template v-else>
           <div class="sub-tabs">

@@ -16,6 +16,8 @@ import { revokeAll } from '../services/auth.ts';
 import { repriceMatch } from '../services/catalog.ts';
 import { voidMatch } from '../services/bets.ts';
 import { adminOverview, userStats } from '../services/stats.ts';
+import { approveWithdrawal, heldWithdrawals, rejectWithdrawal } from '../services/payments.ts';
+import { financeReport } from '../services/finance.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { toCents } from '../../../../packages/shared/money.ts';
 
@@ -37,6 +39,12 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/admin/overview', async (req) => {
     await admin(req);
     return adminOverview(db);
+  });
+
+  app.get('/admin/finance', async (req) => {
+    await admin(req);
+    const q = parse(z.object({ days: z.coerce.number().int().refine((d) => [7, 30, 90].includes(d), 'Choose 7, 30 or 90 days').default(30) }), req.query);
+    return financeReport(db, q.days);
   });
 
   // ---- Users ----
@@ -240,8 +248,30 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
       payments: rows.map((p) => ({
         id: p.id, userId: p.user_id, phone: localPhone(p.user_phone), direction: p.direction, amount: p.amount, status: p.status,
         receipt: p.receipt, failureReason: p.failure_reason, createdAt: p.created_at,
+        review: p.review_status ?? null,
       })),
     };
+  });
+
+  // ---- Withdrawal review ----
+  app.get('/admin/withdrawals/review', async (req) => {
+    await admin(req);
+    return { withdrawals: heldWithdrawals(db) };
+  });
+
+  app.post('/admin/withdrawals/:id/approve', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const status = await approveWithdrawal(db, ctx.payments, id, adminId, req.ip);
+    return { ok: true, status };
+  });
+
+  app.post('/admin/withdrawals/:id/reject', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ reason }), req.body);
+    rejectWithdrawal(db, id, adminId, b.reason, req.ip);
+    return { ok: true };
   });
 
   app.get('/admin/audit', async (req) => {

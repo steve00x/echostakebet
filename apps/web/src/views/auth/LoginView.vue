@@ -19,6 +19,9 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 const needsVerify = ref(false);
 const devCode = ref<string | null>(null);
+// Two-step login: after the password, the 6-digit code from the authenticator app.
+const mfaToken = ref<string | null>(null);
+const mfaCode = ref('');
 
 const redirect = () => router.replace((route.query.redirect as string) || '/');
 
@@ -26,7 +29,12 @@ async function submit() {
   busy.value = true;
   error.value = null;
   try {
-    await auth.login(phone.value, password.value);
+    const token = await auth.login(phone.value, password.value);
+    if (token) {
+      mfaToken.value = token;
+      mfaCode.value = '';
+      return;
+    }
     ui.toast('Welcome back!', 'success');
     redirect();
   } catch (e) {
@@ -34,6 +42,26 @@ async function submit() {
       needsVerify.value = true;
       devCode.value = (e.details as { devCode?: string } | undefined)?.devCode ?? null;
     } else error.value = e instanceof Error ? e.message : 'Login failed';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function submitMfa() {
+  if (!mfaToken.value) return;
+  busy.value = true;
+  error.value = null;
+  try {
+    await auth.completeMfa(mfaToken.value, mfaCode.value);
+    ui.toast('Welcome back!', 'success');
+    redirect();
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'MFA_EXPIRED') {
+      mfaToken.value = null;
+      password.value = '';
+    }
+    mfaCode.value = '';
+    error.value = e instanceof Error ? e.message : 'Login failed';
   } finally {
     busy.value = false;
   }
@@ -56,11 +84,20 @@ async function verify(code: string) {
 
 <template>
   <section class="auth card">
-    <h1>{{ needsVerify ? $t('Verify your phone') : $t('Log in') }}</h1>
-    <p class="sub muted small">{{ needsVerify ? $t('Finish setting up your account.') : $t('Welcome back to EchoStake.') }}</p>
+    <h1>{{ needsVerify ? $t('Verify your phone') : mfaToken ? $t('Two-step login') : $t('Log in') }}</h1>
+    <p class="sub muted small">{{ needsVerify ? $t('Finish setting up your account.') : mfaToken ? $t('Open your authenticator app and enter the 6-digit code for EchoStake.') : $t('Welcome back to EchoStake.') }}</p>
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
     <OtpStep v-if="needsVerify" v-model:dev-code="devCode" :phone="phone" purpose="verify" :busy="busy" @submit="verify" />
+
+    <form v-else-if="mfaToken" novalidate @submit.prevent="submitMfa">
+      <div class="field">
+        <label for="mfa">{{ $t('6-digit code') }}</label>
+        <input id="mfa" v-model="mfaCode" class="input num" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" autofocus required @input="mfaCode = mfaCode.replace(/\D/g, '')" />
+      </div>
+      <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || mfaCode.length !== 6">{{ busy ? $t('Checking…') : $t('Continue') }}</button>
+      <p class="alt"><button type="button" class="linkish" @click="mfaToken = null">{{ $t('Back') }}</button> · <span class="muted">{{ $t('Lost your phone? Contact support.') }}</span></p>
+    </form>
 
     <form v-else novalidate @submit.prevent="submit">
       <div class="field">

@@ -14,6 +14,7 @@ import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
+import { backupNow, backupStatus } from '../services/backup.ts';
 import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -268,5 +269,18 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     const settings = updateSettings(db, patch);
     audit(db, adminId, 'settings_updated', patch, req.ip);
     return { settings };
+  });
+
+  // ---- Database backups ----
+  app.get('/admin/backups', async (req) => {
+    await admin(req);
+    return backupStatus(db);
+  });
+
+  app.post('/admin/backups', async (req) => {
+    const adminId = await admin(req);
+    const b = backupNow(db);
+    audit(db, adminId, 'backup_created', { name: b.name, copied: b.copied }, req.ip);
+    return { backup: b };
   });
 }

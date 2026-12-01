@@ -1,4 +1,6 @@
-import { one, run, tx, type DB } from '../db.ts';
+import { one, run, tx, type DB, type Row } from '../db.ts';
+import { newTotpSecret, openSecret, otpauthUri, sealSecret, verifyTotp } from '../lib/totp.ts';
+import { localPhone } from '../../../../packages/shared/phone.ts';
 import { badRequest, conflict, forbidden, tooMany, unauthorized } from '../lib/errors.ts';
 import { hashPassword, otpCode, randomToken, sha256, signAccessToken, verifyPassword } from '../lib/auth.ts';
 import { config } from '../config.ts';
@@ -103,9 +105,86 @@ export async function login(db: DB, sms: SmsSender, phone: string, password: str
       details: sms.live ? undefined : { devCode },
     });
   }
-  audit(db, user.id, 'login', null, ip, now);
   maybePromote(db, user as { id: number; phone: string; role: string }, now);
+  // Two-step login: the password was right, now ask for the authenticator code.
+  if (user.totp_enabled_at) {
+    audit(db, user.id, 'login_password_ok', null, ip, now);
+    return { mfaToken: issueMfaChallenge(db, user.id, now) };
+  }
+  audit(db, user.id, 'login', null, ip, now);
   return createSession(db, user.id, now);
+}
+
+// ---- Two-step login (authenticator app) ----
+const MFA_TTL_MS = 5 * 60_000;
+const MFA_MAX_ATTEMPTS = 5;
+
+function issueMfaChallenge(db: DB, userId: number, now: number): string {
+  const token = randomToken();
+  run(db, 'INSERT INTO mfa_challenges (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)', userId, sha256(token), now + MFA_TTL_MS, now);
+  return token;
+}
+
+/** Checks the user's current code; on success records the step so it can't be replayed. */
+function checkTotp(db: DB, user: Row, code: string, now: number): boolean {
+  if (!user.totp_secret) return false;
+  const step = verifyTotp(openSecret(user.totp_secret), code, now, user.totp_last_step ?? null);
+  if (step == null) return false;
+  run(db, 'UPDATE users SET totp_last_step = ? WHERE id = ?', step, user.id);
+  return true;
+}
+
+export async function completeMfaLogin(db: DB, token: string, code: string, ip: string | null, now = Date.now()) {
+  const c = one(db, 'SELECT * FROM mfa_challenges WHERE token_hash = ?', sha256(token));
+  if (!c || c.used || c.expires_at < now || c.attempts >= MFA_MAX_ATTEMPTS) {
+    throw unauthorized('MFA_EXPIRED', 'This sign-in has expired. Please log in again.');
+  }
+  const user = one(db, 'SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', c.user_id);
+  if (!user || user.suspended_at) throw unauthorized('MFA_EXPIRED', 'This sign-in has expired. Please log in again.');
+  if (!checkTotp(db, user, code, now)) {
+    run(db, 'UPDATE mfa_challenges SET attempts = attempts + 1 WHERE id = ?', c.id);
+    audit(db, user.id, 'mfa_failed', null, ip, now);
+    const left = MFA_MAX_ATTEMPTS - c.attempts - 1;
+    throw unauthorized('MFA_INVALID', left > 0 ? `Wrong code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong codes. Please log in again.');
+  }
+  run(db, 'UPDATE mfa_challenges SET used = 1 WHERE id = ?', c.id);
+  audit(db, user.id, 'login', { mfa: true }, ip, now);
+  return createSession(db, user.id, now);
+}
+
+export function totpStatus(db: DB, userId: number) {
+  const u = one(db, 'SELECT totp_enabled_at FROM users WHERE id = ?', userId)!;
+  return { enabled: u.totp_enabled_at != null, enabledAt: u.totp_enabled_at ?? null };
+}
+
+/** Starts setup: a new secret the player adds to their authenticator app. */
+export function startTotpSetup(db: DB, userId: number) {
+  const u = one(db, 'SELECT phone, totp_enabled_at FROM users WHERE id = ? AND deleted_at IS NULL', userId)!;
+  if (u.totp_enabled_at) throw conflict('MFA_ALREADY_ON', 'Two-step login is already on');
+  const secret = newTotpSecret();
+  run(db, 'UPDATE users SET totp_pending = ? WHERE id = ?', sealSecret(secret), userId);
+  return { secret, uri: otpauthUri(secret, localPhone(u.phone)) };
+}
+
+export function enableTotp(db: DB, userId: number, code: string, ip: string | null, now = Date.now()) {
+  const u = one(db, 'SELECT totp_pending, totp_enabled_at FROM users WHERE id = ?', userId)!;
+  if (u.totp_enabled_at) throw conflict('MFA_ALREADY_ON', 'Two-step login is already on');
+  if (!u.totp_pending) throw badRequest('MFA_NO_SETUP', 'Start the setup again');
+  const step = verifyTotp(openSecret(u.totp_pending), code, now);
+  if (step == null) throw badRequest('MFA_INVALID', 'That code is not right. Check the time on your phone and try the newest code.');
+  run(db, 'UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_enabled_at = ?, totp_last_step = ? WHERE id = ?', now, step, userId);
+  audit(db, userId, 'mfa_enabled', null, ip, now);
+  return totpStatus(db, userId);
+}
+
+export async function disableTotp(db: DB, userId: number, password: string, code: string, ip: string | null, now = Date.now()) {
+  const u = one(db, 'SELECT * FROM users WHERE id = ?', userId)!;
+  if (!u.totp_enabled_at) return totpStatus(db, userId);
+  if (!(await verifyPassword(password, u.password_hash))) throw badRequest('WRONG_PASSWORD', 'Current password is incorrect');
+  if (!checkTotp(db, u, code, now)) throw badRequest('MFA_INVALID', 'That code is not right');
+  run(db, 'UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE id = ?', userId);
+  audit(db, userId, 'mfa_disabled', null, ip, now);
+  return totpStatus(db, userId);
 }
 
 /** Rotates a refresh token. Reuse of a revoked token revokes all of the user's sessions. */

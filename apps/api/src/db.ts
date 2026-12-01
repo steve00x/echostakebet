@@ -105,6 +105,102 @@ function migrate(db: DB): void {
   // Refresh the original crash promo copy on databases seeded before the redesign.
   db.prepare("UPDATE promotions SET title = 'Ride the Comet', summary = 'Our original crash game: two bets a round, cash out before it crashes.' WHERE slug = 'crash-rocket' AND summary LIKE '%flies away%'").run();
   db.exec("CREATE INDEX IF NOT EXISTS crash_bets_wins ON crash_bets(status, created_at)");
+
+  // ---- Withdrawal review (held withdrawals wait for an admin) ----
+  addColumn('payments', 'review_status', 'TEXT'); // null | 'held' | 'approved' | 'rejected'
+  addColumn('payments', 'review_reasons', 'TEXT'); // JSON string[]
+  addColumn('payments', 'reviewed_by', 'INTEGER');
+  addColumn('payments', 'reviewed_at', 'INTEGER');
+  db.exec("CREATE INDEX IF NOT EXISTS payments_review ON payments(review_status) WHERE review_status IS NOT NULL");
+
+  // ---- Two-step login (authenticator app codes) ----
+  addColumn('users', 'totp_secret', 'TEXT'); // encrypted
+  addColumn('users', 'totp_pending', 'TEXT'); // encrypted, during setup
+  addColumn('users', 'totp_enabled_at', 'INTEGER');
+  addColumn('users', 'totp_last_step', 'INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS mfa_challenges (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    token_hash TEXT NOT NULL UNIQUE,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`);
+
+  // ---- Virtual football ----
+  db.exec(`CREATE TABLE IF NOT EXISTS virtual_rounds (
+    id INTEGER PRIMARY KEY,
+    server_seed TEXT NOT NULL,
+    seed_hash TEXT NOT NULL,
+    kickoff_at INTEGER NOT NULL UNIQUE,
+    ends_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'playing', 'done')),
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS virtual_matches (
+    id INTEGER PRIMARY KEY,
+    round_id INTEGER NOT NULL REFERENCES virtual_rounds(id),
+    idx INTEGER NOT NULL,
+    home TEXT NOT NULL,
+    away TEXT NOT NULL,
+    odds TEXT NOT NULL,
+    goals TEXT NOT NULL,
+    home_score INTEGER NOT NULL,
+    away_score INTEGER NOT NULL,
+    UNIQUE (round_id, idx)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS virtual_bets (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    round_id INTEGER NOT NULL REFERENCES virtual_rounds(id),
+    selections TEXT NOT NULL,
+    stake INTEGER NOT NULL,
+    excise INTEGER NOT NULL,
+    total_odds REAL NOT NULL,
+    potential_win INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'won', 'lost')),
+    payout INTEGER NOT NULL DEFAULT 0,
+    wht INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    settled_at INTEGER,
+    UNIQUE (user_id, idempotency_key)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS virtual_bets_round ON virtual_bets(round_id, status)');
+  db.exec('CREATE INDEX IF NOT EXISTS virtual_bets_user ON virtual_bets(user_id, id)');
+
+  // ---- Casino (dice, mines): provably fair with server seed + client seed + nonce ----
+  db.exec(`CREATE TABLE IF NOT EXISTS casino_seeds (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    server_seed TEXT NOT NULL,
+    server_hash TEXT NOT NULL,
+    client_seed TEXT NOT NULL,
+    nonce INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    revealed_at INTEGER
+  )`);
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS casino_seeds_active ON casino_seeds(user_id) WHERE active = 1');
+  db.exec(`CREATE TABLE IF NOT EXISTS casino_rounds (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    game TEXT NOT NULL CHECK (game IN ('dice', 'mines')),
+    seed_id INTEGER NOT NULL REFERENCES casino_seeds(id),
+    nonce INTEGER NOT NULL,
+    stake INTEGER NOT NULL,
+    params TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT '{}',
+    multiplier REAL NOT NULL DEFAULT 0,
+    payout INTEGER NOT NULL DEFAULT 0,
+    wht INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN ('active', 'won', 'lost')),
+    created_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS casino_rounds_user ON casino_rounds(user_id, id)');
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS casino_one_active_mines ON casino_rounds(user_id) WHERE game = 'mines' AND status = 'active'");
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>

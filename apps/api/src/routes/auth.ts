@@ -54,6 +54,15 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/auth/login', { config: authRateLimit }, async (req, reply) => {
     const body = parse(z.object({ phone, password: z.string().min(1).max(128) }), req.body);
     const s = await auth.login(db, sms, body.phone, body.password, req.ip);
+    if ('mfaToken' in s) return { mfaRequired: true, mfaToken: s.mfaToken };
+    setRefreshCookie(reply, s.refreshToken);
+    return { accessToken: s.accessToken, user: profile(db, s.userId) };
+  });
+
+  // Second step of a two-step login: the code from the authenticator app.
+  app.post('/auth/mfa', { config: authRateLimit }, async (req, reply) => {
+    const body = parse(z.object({ mfaToken: z.string().min(20).max(200), code }), req.body);
+    const s = await auth.completeMfaLogin(db, body.mfaToken, body.code, req.ip);
     setRefreshCookie(reply, s.refreshToken);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });

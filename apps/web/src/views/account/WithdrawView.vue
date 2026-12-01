@@ -21,7 +21,8 @@ async function withdraw() {
     const r = await post<{ payment: Payment; balance: number }>('/wallet/withdrawals', { amount: amount.value });
     payment.value = r.payment;
     auth.setBalance(r.balance);
-    poll = setInterval(check, 1500);
+    // A held withdrawal waits for our team; check less often.
+    poll = setInterval(check, r.payment.inReview ? 15_000 : 1500);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Withdrawal failed';
   } finally {
@@ -63,8 +64,12 @@ onBeforeUnmount(() => clearInterval(poll));
         </form>
       </template>
       <div v-else class="center">
-        <span class="status-pill" :class="payment.status">{{ payment.status }}</span>
-        <p v-if="payment.status === 'pending'">Sending {{ formatKESExact(payment.amount) }} to {{ payment.phone }}…</p>
+        <span class="status-pill" :class="payment.status">{{ payment.inReview && payment.status === 'pending' ? $t('Being checked') : payment.status }}</span>
+        <template v-if="payment.status === 'pending' && payment.inReview">
+          <p>{{ $t('Your withdrawal of {amount} is being checked by our team. This usually takes less than a day. The money is held safely and you will get a notification when it is sent.', { amount: formatKESExact(payment.amount) }) }}</p>
+          <button class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('Done') }}</button>
+        </template>
+        <p v-else-if="payment.status === 'pending'">Sending {{ formatKESExact(payment.amount) }} to {{ payment.phone }}…</p>
         <p v-else-if="payment.status === 'completed'">{{ formatKESExact(payment.amount) }} sent. M-Pesa ref {{ payment.receipt }}.</p>
         <p v-else>{{ payment.failureReason }}. The funds were returned to your balance.</p>
         <button v-if="payment.status !== 'pending'" class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('New withdrawal') }}</button>

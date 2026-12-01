@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { post, setAccessToken } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
+import TwoStepSetup from '@/components/TwoStepSetup.vue';
 
 const auth = useAuth();
 const ui = useUi();
@@ -59,6 +60,7 @@ async function remove() {
         <button class="btn btn-primary" :aria-busy="busy" :disabled="busy || next.length < 8 || !current">Update password</button>
       </form>
     </section>
+    <TwoStepSetup />
     <section class="card card-pad danger-zone">
       <h2>{{ $t('Delete account') }}</h2>
       <p class="muted small">{{ $t('Withdraw your balance first. Deleting your account is permanent and signs you out everywhere.') }}</p>

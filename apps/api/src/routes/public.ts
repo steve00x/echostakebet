@@ -39,6 +39,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       features: {
         betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
         builder: s.builderEnabled, partialCashout: s.partialCashoutEnabled,
+        virtuals: s.virtualsEnabled, casino: s.casinoEnabled, admin2fa: config.admin2faRequired,
       },
       bonuses: {
         welcome: { enabled: s.welcomeBonusEnabled, pct: s.welcomeBonusPct, maxKes: s.welcomeBonusMaxKes, minDepositKes: s.welcomeMinDepositKes },
@@ -147,6 +148,13 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/crash/top', async (req) => {
     const q = parse(z.object({ by: z.enum(['wins', 'multiplier']).default('wins') }), req.query);
     return { items: ctx.crash.top(q.by) };
+  });
+
+  // ---- Virtual football ----
+  app.get('/virtuals', async () => ctx.virtuals.overview());
+  app.get('/virtuals/rounds/:id', async (req) => {
+    const { id } = parse(idParam, req.params);
+    return { round: ctx.virtuals.round(id) };
   });
 
   app.get('/crash/rounds/:id', async (req) => {

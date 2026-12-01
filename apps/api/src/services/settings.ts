@@ -46,6 +46,32 @@ export const settingsSchema = z.object({
   /** Margin on bet builder prices (on top of the fair model price). */
   builderMargin: z.number().min(0).max(0.5),
   partialCashoutEnabled: z.boolean(),
+
+  // ---- Withdrawal safety: matching withdrawals wait for an admin ----
+  /** Withdrawals at or above this amount need approval. */
+  withdrawReviewKes: z.number().int().min(50).max(10_000_000),
+  /** Most withdrawals a player may request per day. */
+  withdrawDailyCount: z.number().int().min(1).max(100),
+  /** Accounts younger than this many hours need approval. 0 = off. */
+  withdrawReviewNewAccountHours: z.number().int().min(0).max(24 * 90),
+  /** Hold when the player has staked less than they deposited (money in and straight out). */
+  withdrawReviewPlaythrough: z.boolean(),
+  /** Hold when this many other accounts used the same IP address in the last 7 days. 0 = off. */
+  withdrawReviewSharedIp: z.number().int().min(0).max(100),
+
+  // ---- Crash weekly tournament (prizes paid as free bets) ----
+  crashTournamentEnabled: z.boolean(),
+  crashTournamentMinStakeKes: z.number().int().min(1).max(100_000),
+  crashTournamentPrizesKes: z.array(z.number().int().min(0).max(1_000_000)).max(20),
+
+  // ---- Virtual football ----
+  virtualsEnabled: z.boolean(),
+  virtualsMargin: z.number().min(0).max(0.3),
+
+  // ---- Casino: dice and mines ----
+  casinoEnabled: z.boolean(),
+  /** House edge on dice and mines multipliers. */
+  casinoEdge: z.number().min(0.005).max(0.1),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -79,6 +105,18 @@ const defaults = (): PlatformSettings => ({
   builderEnabled: true,
   builderMargin: 0.12,
   partialCashoutEnabled: true,
+  withdrawReviewKes: 20_000,
+  withdrawDailyCount: 5,
+  withdrawReviewNewAccountHours: 24,
+  withdrawReviewPlaythrough: true,
+  withdrawReviewSharedIp: 3,
+  crashTournamentEnabled: true,
+  crashTournamentMinStakeKes: 20,
+  crashTournamentPrizesKes: [1000, 500, 300, 200, 100, 100, 100, 100, 100, 100],
+  virtualsEnabled: true,
+  virtualsMargin: 0.1,
+  casinoEnabled: true,
+  casinoEdge: 0.03,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();

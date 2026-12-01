@@ -4,6 +4,8 @@ export interface User {
   id: number;
   phone: string;
   role: 'user' | 'admin';
+  /** Two-step login (authenticator app) is on. */
+  twoStep?: boolean;
   balance: number;
   excludedUntil: number | null;
   dailyDepositLimit: number | null;
@@ -79,6 +81,8 @@ export interface Payment {
   createdAt: number;
   completedAt: number | null;
   checkoutRequestId?: string;
+  /** Held by the safety checks until an admin approves it. */
+  inReview?: boolean;
 }
 
 export interface Promotion {
@@ -127,7 +131,7 @@ export interface PublicConfig {
   stake: { min: number; max: number; maxSelections: number; maxPayout: number };
   payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean };
   crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
-  features: { betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean };
+  features: { betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean; virtuals?: boolean; casino?: boolean; admin2fa?: boolean };
   bonuses?: {
     welcome: { enabled: boolean; pct: number; maxKes: number; minDepositKes: number };
     firstBetRefund: { enabled: boolean; maxKes: number };

@@ -44,9 +44,24 @@ function niceMax(v: number) {
   const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
   return step * exp;
 }
-const max = computed(() => niceMax(Math.max(0, ...props.data.flatMap((d) => d.values))));
-const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => f * max.value));
-const y = (v: number) => PAD.top + innerH.value - (v / max.value) * innerH.value;
+// Domain always includes 0. Negative values (e.g. a day the house lost) hang below the baseline.
+const lo = computed(() => {
+  const m = Math.min(0, ...props.data.flatMap((d) => d.values));
+  return m < 0 ? -niceMax(-m) : 0;
+});
+const max = computed(() => {
+  const m = Math.max(0, ...props.data.flatMap((d) => d.values));
+  return m > 0 || lo.value === 0 ? niceMax(m) : 0;
+});
+const ticks = computed(() => {
+  // No data yet: just the baseline, not a column of identical labels.
+  if (props.data.every((d) => d.values.every((v) => v === 0))) return [0];
+  if (lo.value === 0) return [0, 0.25, 0.5, 0.75, 1].map((f) => f * max.value);
+  const t = [lo.value, lo.value / 2, 0];
+  if (max.value > 0) t.push(max.value / 2, max.value);
+  return t;
+});
+const y = (v: number) => PAD.top + ((max.value - v) / (max.value - lo.value)) * innerH.value;
 
 const groupW = computed(() => innerW.value / Math.max(1, props.data.length));
 const barW = computed(() => Math.max(3, Math.min(16, (groupW.value * 0.72 - 2 * (props.series.length - 1)) / props.series.length)));
@@ -57,13 +72,15 @@ const barX = (gi: number, si: number) => {
 
 /** Bar with 4px rounded top, square base on the axis. */
 function barPath(x: number, v: number) {
-  const top = y(v);
+  const end = y(v);
   const base = y(0);
-  const h = base - top;
+  const h = Math.abs(base - end);
   if (h <= 0.5) return '';
   const r = Math.min(4, barW.value / 2, h);
   const w = barW.value;
-  return `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${base}Z`;
+  // Rounded at the data end; negative bars hang down from the baseline.
+  if (v >= 0) return `M${x},${base}V${end + r}Q${x},${end} ${x + r},${end}H${x + w - r}Q${x + w},${end} ${x + w},${end + r}V${base}Z`;
+  return `M${x},${base}V${end - r}Q${x},${end} ${x + r},${end}H${x + w - r}Q${x + w},${end} ${x + w},${end - r}V${base}Z`;
 }
 
 const labelEvery = computed(() => Math.max(1, Math.ceil(props.data.length / (innerW.value / 56))));

@@ -3,7 +3,9 @@ import { buildApp } from '../src/app.ts';
 import { seed } from '../src/services/engine.ts';
 import { SimulatedMpesa, handleB2CResult } from '../src/services/payments.ts';
 import { CrashGame } from '../src/services/crash.ts';
+import { VirtualLeague } from '../src/services/virtuals.ts';
 import { post } from '../src/services/wallet.ts';
+import { updateSettings } from '../src/services/settings.ts';
 import type { SmsSender } from '../src/services/auth.ts';
 
 /** Deterministic RNG (mulberry32). */
@@ -26,8 +28,12 @@ export async function makeApp() {
   const payments = new SimulatedMpesa(0);
   payments.onB2CResult = (r) => handleB2CResult(db, r);
   const crash = new CrashGame(db, { bettingMs: 5000 });
-  const app = await buildApp({ db, sms, payments, crash }, { rateLimit: false });
-  return { app, db, sent, payments, crash };
+  // Withdrawal review checks are tested on their own; everywhere else new test
+  // accounts withdraw straight away.
+  updateSettings(db, { withdrawReviewNewAccountHours: 0, withdrawReviewPlaythrough: false, withdrawReviewSharedIp: 0 });
+  const virtuals = new VirtualLeague(db);
+  const app = await buildApp({ db, sms, payments, crash, virtuals }, { rateLimit: false });
+  return { app, db, sent, payments, crash, virtuals };
 }
 
 export const lastCode = (sent: { message: string }[]) => /code is (\d{6})/.exec(sent.at(-1)!.message)![1]!;

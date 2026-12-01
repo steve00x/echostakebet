@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { unlockAdmin } from './twostep';
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-${name}.png`, fullPage: false });
@@ -160,6 +161,8 @@ test('admin console: overview, users, matches', async ({ page }) => {
 
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'EchoStake Control' })).toBeVisible();
+  // The admin area is locked until two-step login is on; set it up like an authenticator app would.
+  await unlockAdmin(page, () => shot(page, 'admin-2fa-setup'));
   await expect(page.locator('.kpis .stat')).toHaveCount(8);
   await expect(page.locator('figure.chart')).toHaveCount(3);
   await shot(page, 'admin-overview');
@@ -188,6 +191,19 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.getByRole('button', { name: 'Suspend' })).toBeVisible();
   await shot(page, 'admin-matches');
+
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Finance' }).click();
+  await expect(page.getByRole('heading', { name: 'Revenue by product' })).toBeVisible();
+  await expect(page.locator('.fin .kpis .stat')).toHaveCount(8);
+  await expect(page.locator('figure.chart')).toHaveCount(3);
+  await noHorizontalScroll(page);
+  await shot(page, 'admin-finance');
+
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Backups' }).click();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByText(/Backup saved: echostake-/)).toBeVisible();
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+  await shot(page, 'admin-backups');
 
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByText('match suspended').first()).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { unlockAdmin } from './twostep';
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-${name}.png`, fullPage: false });
@@ -141,7 +142,9 @@ test('favourites, personalised dashboard and notifications', async ({ page }) =>
 test('admin: leagues, fixtures, broadcasts and settings', async ({ page }) => {
   test.skip(isMobile(), 'Back-office flows are covered on desktop');
   const errors = trackErrors(page);
-  await signUp(page, '0799000001', 'admin-password-1');
+  await signUp(page, '0799000003', 'admin-password-1');
+  await page.goto('/admin');
+  await unlockAdmin(page);
   const nav = page.getByRole('navigation', { name: 'Admin sections' });
 
   // Create a league.

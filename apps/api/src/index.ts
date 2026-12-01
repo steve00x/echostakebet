@@ -7,6 +7,9 @@ import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
 import { DarajaMpesa, handleB2CResult, reconcilePending, SimulatedMpesa, type PaymentProvider } from './services/payments.ts';
 import { CrashGame } from './services/crash.ts';
+import { VirtualLeague } from './services/virtuals.ts';
+import { backupIfDue } from './services/backup.ts';
+import { awardTournamentIfDue } from './services/tournament.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
@@ -45,7 +48,8 @@ const sms = smsFromConfig();
 console.log(`[integrations] payments=${payments.name} sms=${sms.name} data=${config.dataSource}`);
 
 const crash = new CrashGame(db);
-const app = await buildApp({ db, sms, payments, crash, feed }, { logger: true });
+const virtuals = new VirtualLeague(db);
+const app = await buildApp({ db, sms, payments, crash, feed, virtuals }, { logger: true });
 
 await app.listen({ port: config.port, host: config.host });
 
@@ -78,13 +82,35 @@ bus.on('crash:players', (p) => io.emit('crash:players', p));
 const engine = new Engine(db);
 engine.start();
 crash.start();
+virtuals.start();
 feed?.start();
 
+// Daily database backup: checked every hour, first check a minute after start.
+const runBackup = () => {
+  try {
+    const b = backupIfDue(db);
+    if (b) console.log(`[backup] saved ${b.name}${b.copied ? ' (+ second copy)' : ''}`);
+  } catch (e) {
+    console.error('[backup] failed', e);
+  }
+};
+const payTournament = () => {
+  try {
+    const n = awardTournamentIfDue(db);
+    if (n) console.log('[crash] weekly tournament prizes paid to ' + n + ' players');
+  } catch (e) {
+    console.error('[crash] tournament payout failed', e);
+  }
+};
+const backupTimers = [setTimeout(runBackup, 60_000), setInterval(runBackup, 3600_000), setTimeout(payTournament, 30_000), setInterval(payTournament, 60_000)];
+
 const shutdown = async () => {
+  backupTimers.forEach((t) => clearTimeout(t));
   if (reconcileTimer) clearInterval(reconcileTimer);
   feed?.stop();
   engine.stop();
   crash.stop();
+  virtuals.stop();
   io.close();
   await app.close();
   db.close();

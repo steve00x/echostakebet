@@ -70,6 +70,14 @@ export const config = {
   engineTickMs: 2000,
   webDist: env.WEB_DIST ?? '../web/dist',
   /** "simulated" = fictional world; "oddsapi" = real fixtures/odds/scores from The Odds API. */
+  /** Admins must use two-step login (authenticator app) to reach the admin area. */
+  admin2faRequired: env.ADMIN_2FA_REQUIRED !== 'false',
+  /** Daily database backups. BACKUP_COPY_DIR is an optional second place (e.g. a synced cloud folder). */
+  backup: {
+    dir: env.BACKUP_DIR ?? 'data/backups',
+    copyDir: env.BACKUP_COPY_DIR ?? '',
+    keep: Number(env.BACKUP_KEEP ?? 14),
+  },
   dataSource: (env.DATA_SOURCE ?? 'simulated') as 'simulated' | 'oddsapi',
   oddsApi: {
     key: env.ODDS_API_KEY ?? '',

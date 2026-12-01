@@ -1,0 +1,545 @@
+<script setup lang="ts">
+// Original casino games: Dice and Mines, provably fair.
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import AppIcon from '@/components/AppIcon.vue';
+import CasinoFairness from '@/components/casino/CasinoFairness.vue';
+import { ApiError, get, post } from '@/api/client';
+import { useAuth } from '@/stores/auth';
+import { useUi } from '@/stores/ui';
+import { formatKES } from '@/utils/format';
+import { computePayout } from '@shared/money';
+import { CASINO_LIMITS, diceMultiplier, minesMultiplier } from '@shared/casino';
+import { t } from '@/i18n';
+
+interface Fair { serverHash: string; clientSeed: string; nonce: number; serverSeed: string | null }
+interface Round {
+  id: number; game: 'dice' | 'mines'; stake: number; status: string; multiplier: number; payout: number; createdAt: number; fairness: Fair;
+  dice?: { target: number; over: boolean; roll: number; chance: number; payoutMultiplier: number };
+  mines?: { count: number; revealed: number[]; hit: number | null; mines: number[] | null; current: number; next: number | null };
+}
+
+const auth = useAuth();
+const ui = useUi();
+const route = useRoute();
+const router = useRouter();
+const game = ref<'dice' | 'mines'>(route.query.game === 'mines' ? 'mines' : 'dice');
+watch(game, (g) => router.replace({ query: { game: g } }));
+const edge = 0.03; // shown estimate; the server applies the configured edge
+const stake = ref(20);
+const busy = ref(false);
+const error = ref<string | null>(null);
+const history = ref<Round[]>([]);
+const fairOpen = ref(false);
+
+const tax = computed(() => ui.config.tax);
+const net = (mult: number) => computePayout(Math.round((stake.value || 0) * 100), mult, tax.value, ui.config.stake.maxPayout).payout;
+
+function fail(e: unknown) {
+  error.value = e instanceof ApiError || e instanceof Error ? e.message : t('Something went wrong');
+}
+async function loadHistory() {
+  if (!auth.loggedIn) return;
+  try {
+    history.value = (await get<{ items: Round[] }>('/casino/history')).items;
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---- Dice ----
+const target = ref(50);
+const over = ref(false);
+const chance = computed(() => (over.value ? 100 - target.value : target.value));
+const diceMult = computed(() => diceMultiplier(target.value, over.value, edge));
+const chanceOk = computed(() => chance.value >= CASINO_LIMITS.minChance && chance.value <= CASINO_LIMITS.maxChance);
+const lastDice = ref<Round | null>(null);
+const rolling = ref(false);
+
+async function roll() {
+  if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: '/casino' } });
+  busy.value = true;
+  error.value = null;
+  rolling.value = true;
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/dice', { stake: stake.value, target: target.value, over: over.value });
+    await new Promise((res) => setTimeout(res, 350)); // a short roll so the result can be seen landing
+    lastDice.value = r.round;
+    auth.setBalance(r.balance);
+    history.value = [r.round, ...history.value].slice(0, 30);
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+    rolling.value = false;
+  }
+}
+
+// ---- Mines ----
+const mineCount = ref(3);
+const mines = ref<Round | null>(null);
+const active = computed(() => mines.value?.status === 'active');
+
+async function loadMines() {
+  if (!auth.loggedIn) return;
+  try {
+    const r = (await get<{ round: Round | null }>('/casino/mines')).round;
+    if (r) mines.value = r;
+  } catch {
+    /* ignore */
+  }
+}
+async function startMines() {
+  if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: '/casino?game=mines' } });
+  busy.value = true;
+  error.value = null;
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/mines/start', { stake: stake.value, mines: mineCount.value });
+    mines.value = r.round;
+    auth.setBalance(r.balance);
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function reveal(tile: number) {
+  if (!active.value || busy.value || tileState(tile) !== 'hidden') return;
+  busy.value = true;
+  error.value = null;
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/mines/reveal', { tile });
+    mines.value = r.round;
+    auth.setBalance(r.balance);
+    if (r.round.status !== 'active') history.value = [r.round, ...history.value].slice(0, 30);
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function cashout() {
+  busy.value = true;
+  error.value = null;
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/mines/cashout');
+    mines.value = r.round;
+    auth.setBalance(r.balance);
+    history.value = [r.round, ...history.value].slice(0, 30);
+    ui.toast(t('Cashed out {amount}', { amount: formatKES(r.round.payout) }), 'success');
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+  }
+}
+type Tile = 'hidden' | 'gem' | 'mine' | 'hit' | 'gem-dim';
+function tileState(i: number): Tile {
+  const m = mines.value?.mines;
+  if (!m) return 'hidden';
+  if (m.revealed.includes(i)) return 'gem';
+  if (m.hit === i) return 'hit';
+  if (m.mines?.includes(i)) return 'mine';
+  return m.mines ? 'gem-dim' : 'hidden';
+}
+const nextMult = computed(() => (active.value ? mines.value!.mines!.next : minesMultiplier(1, mineCount.value, edge)));
+
+onMounted(() => {
+  loadHistory();
+  loadMines();
+});
+watch(() => auth.loggedIn, () => {
+  loadHistory();
+  loadMines();
+});
+const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
+</script>
+
+<template>
+  <div class="page casino">
+    <header class="ch">
+      <div>
+        <span class="eyebrow">{{ $t('EchoStake originals') }}</span>
+        <h1><AppIcon name="cards" :size="26" /> {{ $t('Casino') }}</h1>
+        <p class="muted small">{{ $t('Simple, provably fair games. Every result can be checked.') }}</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" @click="fairOpen = true"><AppIcon name="shield" :size="16" /> {{ $t('Fairness') }}</button>
+    </header>
+
+    <div v-if="ui.config.features.casino === false" class="alert alert-warn">{{ $t('Casino games are paused right now. Please check back soon.') }}</div>
+
+    <div class="seg" role="tablist" :aria-label="$t('Casino games')">
+      <button class="seg-btn" :class="{ active: game === 'dice' }" role="tab" :aria-selected="game === 'dice'" @click="game = 'dice'"><AppIcon name="dice" :size="16" /> {{ $t('Dice') }}</button>
+      <button class="seg-btn" :class="{ active: game === 'mines' }" role="tab" :aria-selected="game === 'mines'" @click="game = 'mines'"><AppIcon name="gem" :size="16" /> {{ $t('Mines') }}</button>
+    </div>
+
+    <div class="board-grid">
+      <!-- Controls -->
+      <section class="card card-pad ctl">
+        <div class="field">
+          <label for="c-stake">{{ $t('Stake (KES)') }}</label>
+          <input id="c-stake" v-model.number="stake" class="input" type="number" inputmode="numeric" :min="CASINO_LIMITS.minStakeKes" :max="CASINO_LIMITS.maxStakeKes" step="1" :disabled="active" />
+          <div class="quick">
+            <button v-for="q in [10, 20, 50, 100]" :key="q" type="button" class="chip" :disabled="active" @click="stake = q">{{ q }}</button>
+            <button type="button" class="chip" :disabled="active" @click="stake = Math.max(CASINO_LIMITS.minStakeKes, Math.floor((stake || 0) / 2))">½</button>
+            <button type="button" class="chip" :disabled="active" @click="stake = Math.min(CASINO_LIMITS.maxStakeKes, (stake || 0) * 2)">2×</button>
+          </div>
+        </div>
+
+        <template v-if="game === 'dice'">
+          <div class="seg small-seg" role="group" :aria-label="$t('Roll direction')">
+            <button class="seg-btn" :class="{ active: !over }" :aria-pressed="!over" @click="over = false">{{ $t('Roll under') }}</button>
+            <button class="seg-btn" :class="{ active: over }" :aria-pressed="over" @click="over = true">{{ $t('Roll over') }}</button>
+          </div>
+          <div class="field">
+            <label for="c-target">{{ over ? $t('Win if the roll is over {n}', { n: target.toFixed(2) }) : $t('Win if the roll is under {n}', { n: target.toFixed(2) }) }}</label>
+            <input id="c-target" v-model.number="target" class="range" type="range" min="1" max="99" step="0.5" />
+          </div>
+          <div class="facts">
+            <div><span class="small muted">{{ $t('Win chance') }}</span><strong class="num" :class="{ bad: !chanceOk }">{{ chance.toFixed(2) }}%</strong></div>
+            <div><span class="small muted">{{ $t('Multiplier') }}</span><strong class="num">{{ diceMult.toFixed(4) }}x</strong></div>
+            <div><span class="small muted">{{ $t('Win after tax') }}</span><strong class="num up">{{ formatKES(net(diceMult)) }}</strong></div>
+          </div>
+          <p v-if="!chanceOk" class="field-error">{{ $t('Win chance must be between {a}% and {b}%.', { a: CASINO_LIMITS.minChance, b: CASINO_LIMITS.maxChance }) }}</p>
+          <div v-if="error" class="alert alert-error small">{{ error }}</div>
+          <button class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !stake || !chanceOk" @click="roll">{{ auth.loggedIn ? $t('Roll') : $t('Log in to play') }}</button>
+        </template>
+
+        <template v-else>
+          <div class="field">
+            <label for="c-mines">{{ $t('Mines: {n}', { n: mineCount }) }}</label>
+            <input id="c-mines" v-model.number="mineCount" class="range" type="range" :min="CASINO_LIMITS.minMines" :max="CASINO_LIMITS.maxMines" step="1" :disabled="active" />
+          </div>
+          <div class="facts">
+            <div><span class="small muted">{{ $t('Now') }}</span><strong class="num">{{ active ? `${mines!.mines!.current.toFixed(4)}x` : '—' }}</strong></div>
+            <div><span class="small muted">{{ $t('Next tile') }}</span><strong class="num">{{ nextMult ? `${nextMult.toFixed(4)}x` : '—' }}</strong></div>
+            <div><span class="small muted">{{ $t('Cash out now') }}</span><strong class="num up">{{ active && mines!.mines!.revealed.length ? formatKES(computePayout(mines!.stake, mines!.mines!.current, tax, ui.config.stake.maxPayout).payout) : '—' }}</strong></div>
+          </div>
+          <div v-if="error" class="alert alert-error small">{{ error }}</div>
+          <button v-if="!active" class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !stake" @click="startMines">{{ auth.loggedIn ? $t('Start game') : $t('Log in to play') }}</button>
+          <button v-else class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !mines!.mines!.revealed.length" @click="cashout">{{ $t('Cash out') }}</button>
+          <p class="small muted">{{ $t('Open tiles to raise the multiplier. Hit a mine and the stake is lost. Cash out any time after the first tile.') }}</p>
+        </template>
+      </section>
+
+      <!-- Game board -->
+      <section class="card stage">
+        <template v-if="game === 'dice'">
+          <div class="dice-stage">
+            <div class="roll num" :class="{ win: lastDice?.status === 'won', lose: lastDice?.status === 'lost', rolling }">{{ rolling ? '··.··' : lastDice ? lastDice.dice!.roll.toFixed(2) : '50.00' }}</div>
+            <div class="track" aria-hidden="true">
+              <span class="zone" :style="over ? { left: `${target}%`, right: '0' } : { left: '0', width: `${target}%` }" />
+              <span class="tgt" :style="{ left: `${target}%` }" />
+              <span v-if="lastDice && !rolling" class="mark" :class="lastDice.status" :style="{ left: `${lastDice.dice!.roll}%` }" />
+            </div>
+            <div class="scale small muted"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+            <p v-if="lastDice && !rolling" class="result" :class="lastDice.status" role="status">
+              {{ lastDice.status === 'won' ? $t('You won {amount}', { amount: formatKES(lastDice.payout) }) : $t('No win this time') }}
+            </p>
+          </div>
+        </template>
+        <template v-else>
+          <div class="mines-grid" role="grid" :aria-label="$t('Mines board')">
+            <button
+              v-for="i in 25"
+              :key="i - 1"
+              class="tile"
+              :class="tileState(i - 1)"
+              :disabled="!active || busy || tileState(i - 1) !== 'hidden'"
+              :aria-label="tileState(i - 1) === 'hidden' ? $t('Tile {n}', { n: i }) : tileState(i - 1)"
+              @click="reveal(i - 1)"
+            >
+              <AppIcon v-if="tileState(i - 1).startsWith('gem')" name="gem" :size="26" />
+              <AppIcon v-else-if="tileState(i - 1) === 'mine' || tileState(i - 1) === 'hit'" name="bomb" :size="26" />
+            </button>
+          </div>
+          <p v-if="mines && !active" class="result" :class="mines.status" role="status">
+            {{ mines.status === 'won' ? $t('Cashed out at {m}x: {amount}', { m: mines.multiplier.toFixed(4), amount: formatKES(mines.payout) }) : $t('Boom! That was a mine.') }}
+          </p>
+        </template>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="hh"><h2>{{ $t('My recent games') }}</h2></div>
+      <div v-if="!auth.loggedIn" class="empty small">{{ $t('Log in to see your games.') }}</div>
+      <div v-else-if="!history.length" class="empty small">{{ $t('No games yet.') }}</div>
+      <div v-for="h in history" :key="h.id" class="hrow">
+        <span class="muted small">{{ timeOf(h.createdAt) }}</span>
+        <span><AppIcon :name="h.game === 'dice' ? 'dice' : 'gem'" :size="14" /> {{ h.game === 'dice' ? $t('Dice') : $t('Mines') }} #{{ h.id }}</span>
+        <span class="small muted">{{ h.game === 'dice' ? `${h.dice!.over ? '>' : '<'} ${h.dice!.target} · ${h.dice!.roll.toFixed(2)}` : $t('{n} mines · {k} tiles', { n: h.mines!.count, k: h.mines!.revealed.length }) }}</span>
+        <span class="num">{{ formatKES(h.stake) }}</span>
+        <strong class="num" :class="h.status === 'won' ? 'up' : 'down'">{{ h.status === 'won' ? `+${formatKES(h.payout)}` : $t('Lost') }}</strong>
+      </div>
+    </section>
+
+    <p class="small muted foot">{{ $t('18+ only. Games of chance: only play with money you can afford to lose. Taxes apply as on all bets.') }}</p>
+
+    <CasinoFairness v-model:open="fairOpen" :history="history" @rotated="loadHistory" />
+  </div>
+</template>
+
+<style scoped>
+.casino {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ch {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ch h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+.ch h1 :deep(svg) {
+  color: var(--coral);
+}
+.ch p {
+  margin: 0;
+}
+.seg-btn :deep(svg) {
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+.board-grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ctl .field {
+  margin: 0;
+}
+.quick {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.chip {
+  flex: 1;
+  text-align: center;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  border-radius: var(--pill);
+  padding: 5px 0;
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.small-seg {
+  align-self: stretch;
+}
+.small-seg .seg-btn {
+  flex: 1;
+}
+.range {
+  width: 100%;
+  accent-color: var(--coral);
+  height: 28px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.facts > div {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.facts strong {
+  font-size: var(--fs-md);
+}
+.facts .bad {
+  color: var(--danger);
+}
+.big {
+  min-height: 50px;
+  font-size: var(--fs-lg);
+}
+.stage {
+  padding: 20px;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.dice-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: stretch;
+}
+.roll {
+  font-family: var(--display);
+  font-size: 64px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1;
+  transition: color 0.2s, transform 0.2s;
+}
+.roll.rolling {
+  color: var(--muted);
+  transform: scale(0.96);
+}
+.roll.win {
+  color: var(--success);
+}
+.roll.lose {
+  color: var(--danger);
+}
+.track {
+  position: relative;
+  height: 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 30%, var(--surface-3));
+}
+.zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--success) 70%, var(--surface-3));
+}
+.tgt {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.mark {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 3px solid var(--surface);
+  background: var(--danger);
+  transition: left 0.3s var(--ease);
+}
+.mark.won {
+  background: var(--success);
+}
+.scale {
+  display: flex;
+  justify-content: space-between;
+}
+.result {
+  margin: 8px 0 0;
+  text-align: center;
+  font-weight: 800;
+  font-size: var(--fs-lg);
+}
+.result.won {
+  color: var(--success);
+}
+.result.lost {
+  color: var(--danger);
+}
+.mines-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  max-width: 420px;
+  width: 100%;
+  margin: 0 auto;
+}
+.tile {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  border: 0;
+  background: var(--surface-3);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s, background 0.2s;
+}
+.tile.hidden:not(:disabled):hover {
+  transform: translateY(-2px);
+  background: color-mix(in srgb, var(--coral) 18%, var(--surface-3));
+}
+.tile:disabled {
+  cursor: default;
+}
+.tile.gem {
+  background: color-mix(in srgb, var(--success) 22%, var(--surface-2));
+  color: var(--success);
+  box-shadow: none;
+}
+.tile.gem-dim {
+  background: var(--surface-2);
+  color: color-mix(in srgb, var(--success) 50%, transparent);
+  box-shadow: none;
+}
+.tile.mine {
+  background: var(--surface-2);
+  color: var(--danger);
+  box-shadow: none;
+}
+.tile.hit {
+  background: var(--danger);
+  color: #fff;
+  box-shadow: none;
+}
+.hh {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.hh h2 {
+  margin: 0;
+}
+.hrow {
+  display: grid;
+  grid-template-columns: 48px 1fr 1.2fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.hrow :deep(svg) {
+  vertical-align: -2px;
+}
+.foot {
+  text-align: center;
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .board-grid {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    order: -1;
+    min-height: 0;
+    padding: 14px;
+  }
+  .roll {
+    font-size: 48px;
+  }
+  .hrow {
+    grid-template-columns: 1fr auto;
+  }
+  .hrow > :nth-child(1),
+  .hrow > :nth-child(3) {
+    display: none;
+  }
+}
+</style>

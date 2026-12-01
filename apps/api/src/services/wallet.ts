@@ -10,6 +10,10 @@ export type LedgerKind =
   | 'cashout'
   | 'crash_stake'
   | 'crash_payout'
+  | 'virtual_stake'
+  | 'virtual_payout'
+  | 'casino_stake'
+  | 'casino_payout'
   | 'adjustment';
 
 export function balance(db: DB, userId: number): number {

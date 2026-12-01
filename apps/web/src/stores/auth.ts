@@ -33,8 +33,16 @@ export const useAuth = defineStore('auth', () => {
     ready.value = true;
   }
 
-  async function login(phone: string, password: string) {
-    startSession(await post<SessionResponse>('/auth/login', { phone, password }));
+  /** Returns an mfaToken when the account uses two-step login; the code goes to completeMfa(). */
+  async function login(phone: string, password: string): Promise<string | null> {
+    const r = await post<SessionResponse | { mfaRequired: true; mfaToken: string }>('/auth/login', { phone, password });
+    if ('mfaToken' in r) return r.mfaToken;
+    startSession(r);
+    return null;
+  }
+
+  async function completeMfa(mfaToken: string, code: string) {
+    startSession(await post<SessionResponse>('/auth/mfa', { mfaToken, code }));
   }
 
   async function register(phone: string, password: string, ref?: string | null) {
@@ -71,5 +79,5 @@ export const useAuth = defineStore('auth', () => {
     user.value = u;
   }
 
-  return { user, ready, loggedIn, init, login, register, verify, logout, refreshMe, setBalance, setUser };
+  return { user, ready, loggedIn, init, login, completeMfa, register, verify, logout, refreshMe, setBalance, setUser };
 });

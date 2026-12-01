@@ -9,11 +9,14 @@ import { one, run } from '../db.ts';
 import { acceptCashout, createShare, getBet, listBets, placeBet } from '../services/bets.ts';
 import { listFreeBets, referralSummary } from '../services/bonuses.ts';
 import { answer } from '../services/assistant.ts';
+import { tournament } from '../services/tournament.ts';
+import { Casino } from '../services/casino.ts';
+import { statementCsv, statementData, statementPdf } from '../services/statement.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
-import { changePassword, deleteAccount } from '../services/auth.ts';
+import { changePassword, deleteAccount, disableTotp, enableTotp, startTotpSetup, totpStatus } from '../services/auth.ts';
 import { userStats } from '../services/stats.ts';
 import { addFavorite, feed, listFavorites, removeFavorite } from '../services/favorites.ts';
 import { listNotifications, markRead, unreadCount } from '../services/notifications.ts';
@@ -40,6 +43,21 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Account ----
   app.get('/me', async (req) => ({ user: profile(db, await requireUser(req)) }));
+
+  // ---- Two-step login ----
+  const sixDigits = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
+  app.get('/me/2fa', async (req) => totpStatus(db, await requireUser(req)));
+  app.post('/me/2fa/setup', async (req) => startTotpSetup(db, await requireUser(req)));
+  app.post('/me/2fa/enable', async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ code: sixDigits }), req.body);
+    return enableTotp(db, userId, b.code, req.ip);
+  });
+  app.post('/me/2fa/disable', async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ password: z.string().min(1).max(128), code: sixDigits }), req.body);
+    return disableTotp(db, userId, b.password, b.code, req.ip);
+  });
 
   // ---- Help assistant (guests welcome; logged-in players get account answers) ----
   app.post('/assistant', async (req) => {
@@ -292,6 +310,69 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Crash ----
   const crashSlot = z.union([z.literal(0), z.literal(1)]).default(0);
+
+  // ---- Account statement (PDF or CSV download) ----
+  app.get('/me/statement', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const userId = await requireUser(req);
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+    const q = parse(z.object({ from: date, to: date, format: z.enum(['pdf', 'csv']).default('pdf') }), req.query);
+    const d = statementData(db, userId, q.from, q.to);
+    const name = `echostake-statement-${q.from}-to-${q.to}.${q.format}`;
+    reply.header('content-disposition', `attachment; filename="${name}"`).header('cache-control', 'no-store');
+    if (q.format === 'csv') return reply.type('text/csv; charset=utf-8').send(statementCsv(d));
+    return reply.type('application/pdf').send(statementPdf(d));
+  });
+
+  // ---- Casino: dice & mines ----
+  const casino = new Casino(db);
+  const casinoLimit = { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
+  const wholeKes = z.number().int('Whole shillings only');
+  app.get('/casino/seed', async (req) => casino.seedInfo(await requireUser(req)));
+  app.post('/casino/seed/rotate', async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ clientSeed: z.string().trim().regex(/^[A-Za-z0-9_-]{1,32}$/, 'Letters and numbers only (up to 32)').optional() }), req.body ?? {});
+    return casino.rotateSeed(userId, b.clientSeed);
+  });
+  app.post('/casino/dice', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ stake: wholeKes, target: z.number().min(0).max(100), over: z.boolean() }), req.body);
+    return casino.dice(userId, b);
+  });
+  app.get('/casino/mines', async (req) => ({ round: casino.activeMines(await requireUser(req)) }));
+  app.post('/casino/mines/start', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ stake: wholeKes, mines: z.number().int() }), req.body);
+    return casino.minesStart(userId, b);
+  });
+  app.post('/casino/mines/reveal', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ tile: z.number().int().min(0).max(24) }), req.body);
+    return casino.minesReveal(userId, b.tile);
+  });
+  app.post('/casino/mines/cashout', async (req) => casino.minesCashout(await requireUser(req)));
+  app.get('/casino/history', async (req) => ({ items: casino.history(await requireUser(req)) }));
+
+  // ---- Virtual football ----
+  const vSel = z.object({ matchId: z.number().int().positive(), market: z.enum(['1X2', 'OU', 'GG']), pick: z.string().min(1).max(2) });
+  app.post('/virtuals/bets', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({
+      roundId: z.number().int().positive(),
+      selections: z.array(vSel).min(1).max(8),
+      stake: z.number().int('Whole shillings only'),
+      idempotencyKey,
+    }), req.body);
+    const bet = ctx.virtuals.placeBet(userId, b);
+    reply.code(201);
+    return { bet, balance: balance(db, userId) };
+  });
+  app.get('/virtuals/bets', async (req) => ({ items: ctx.virtuals.myBets(await requireUser(req)) }));
+
+  // Weekly tournament: open to guests; a logged-in player also sees their own rank.
+  app.get('/crash/tournament', async (req) => {
+    const userId = req.headers.authorization ? await requireUser(req) : null;
+    return tournament(db, userId);
+  });
 
   app.get('/crash/me', async (req) => {
     const userId = await requireUser(req);

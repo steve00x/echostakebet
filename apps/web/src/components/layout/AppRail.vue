@@ -19,6 +19,8 @@ const items = [
   { to: '/centre', label: 'Centre', icon: 'scoreboard', match: (p: string) => p.startsWith('/centre') },
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy', match: (p: string) => p.startsWith('/jackpots') },
   { to: '/crash', label: 'Crash', icon: 'rocket', match: (p: string) => p.startsWith('/crash') },
+  { to: '/virtuals', label: 'Virtuals', icon: 'gamepad', match: (p: string) => p.startsWith('/virtuals') },
+  { to: '/casino', label: 'Casino', icon: 'dice', match: (p: string) => p.startsWith('/casino') },
   { to: '/promotions', label: 'Offers', icon: 'gift', match: (p: string) => p.startsWith('/promotions') },
 ];
 </script>

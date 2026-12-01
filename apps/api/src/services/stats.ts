@@ -7,8 +7,8 @@ const DAY = 86_400_000;
 export const dayKey = (ts: number) => new Date(ts + EAT_OFFSET_MS).toISOString().slice(0, 10);
 const dayStart = (ts: number) => Math.floor((ts + EAT_OFFSET_MS) / DAY) * DAY - EAT_OFFSET_MS;
 
-const STAKE_KINDS = "('bet_stake','crash_stake')";
-const RETURN_KINDS = "('bet_payout','cashout','crash_payout','bet_refund')";
+const STAKE_KINDS = "('bet_stake','crash_stake','virtual_stake','casino_stake')";
+const RETURN_KINDS = "('bet_payout','cashout','crash_payout','bet_refund','virtual_payout','casino_payout')";
 
 /** Builds a dense day series (oldest first) from rows keyed by day bucket. */
 function series<K extends string>(rows: Record<string, number | string>[], days: number, now: number, keys: K[]) {

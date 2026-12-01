@@ -16,6 +16,9 @@ interface Settings {
   referralEnabled: boolean; referralRewardKes: number; referralMinDepositKes: number;
   freeBetMinOdds: number; freeBetDays: number;
   builderEnabled: boolean; builderMargin: number; partialCashoutEnabled: boolean;
+  withdrawReviewKes: number; withdrawDailyCount: number; withdrawReviewNewAccountHours: number; withdrawReviewPlaythrough: boolean; withdrawReviewSharedIp: number;
+  crashTournamentEnabled: boolean; crashTournamentMinStakeKes: number; crashTournamentPrizesKes: number[];
+  virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number;
 }
 
 const ui = useUi();
@@ -23,14 +26,30 @@ const { data, loading } = useAsync(() => get<{ settings: Settings }>('/admin/set
 const form = reactive<Partial<Settings>>({});
 const saving = ref(false);
 
-watch(data, (d) => d && Object.assign(form, d.settings), { immediate: true });
+// Tournament prizes are edited as a comma-separated list: 1st, 2nd, 3rd...
+const prizesText = ref('');
+const prizesInvalid = computed(() => !/^\s*(\d+\s*(,\s*\d+\s*)*)?$/.test(prizesText.value) || prizesText.value.split(',').filter((x) => x.trim()).length > 20);
+
+watch(data, (d) => {
+  if (!d) return;
+  Object.assign(form, d.settings);
+  prizesText.value = (d.settings.crashTournamentPrizesKes ?? []).join(', ');
+}, { immediate: true });
+watch(prizesText, (v) => {
+  if (prizesInvalid.value || !data.value) return;
+  const arr = v.split(',').map((x) => x.trim()).filter(Boolean).map(Number);
+  const cur = data.value.settings.crashTournamentPrizesKes ?? [];
+  form.crashTournamentPrizesKes = arr.length === cur.length && arr.every((x, i) => x === cur[i]) ? cur : arr;
+});
 
 const dirty = computed(() => !!data.value && (Object.keys(form) as (keyof Settings)[]).some((k) => form[k] !== data.value!.settings[k]));
-const invalid = computed(() => (form.minStakeKes ?? 0) > (form.maxStakeKes ?? 0));
+const invalid = computed(() => (form.minStakeKes ?? 0) > (form.maxStakeKes ?? 0) || prizesInvalid.value);
 
 const TOGGLES = [
   { key: 'bettingEnabled', label: 'Sports betting', hint: 'Turn off to pause all new bets (cash outs and settlement continue).' },
   { key: 'crashEnabled', label: 'Crash game', hint: 'Turn off to stop new crash bets.' },
+  { key: 'virtualsEnabled', label: 'Virtual football', hint: 'Turn off to stop new virtual bets (rounds already bet on still settle).' },
+  { key: 'casinoEnabled', label: 'Casino (Dice, Mines)', hint: 'Turn off to stop new casino games (a Mines game in progress can still be finished).' },
   { key: 'registrationsEnabled', label: 'New registrations', hint: 'Turn off to temporarily close sign-ups.' },
 ] as const;
 
@@ -51,7 +70,9 @@ async function save() {
 }
 
 function reset() {
-  if (data.value) Object.assign(form, data.value.settings);
+  if (!data.value) return;
+  Object.assign(form, data.value.settings);
+  prizesText.value = (data.value.settings.crashTournamentPrizesKes ?? []).join(', ');
 }
 </script>
 
@@ -140,6 +161,43 @@ function reset() {
     </section>
 
     <section class="card card-pad">
+      <h2><AppIcon name="shield" :size="18" /> Withdrawal safety checks</h2>
+      <p class="muted small">A withdrawal that matches any check is held for your approval under Payments → Needs review. The money is held, not lost.</p>
+      <div class="grid">
+        <div class="field"><label for="s-wrk">Review withdrawals from (KES)</label><input id="s-wrk" v-model.number="form.withdrawReviewKes" class="input" type="number" min="50" /></div>
+        <div class="field"><label for="s-wdc">Most withdrawals per day</label><input id="s-wdc" v-model.number="form.withdrawDailyCount" class="input" type="number" min="1" max="100" /></div>
+        <div class="field"><label for="s-wna">Review accounts younger than (hours, 0 = off)</label><input id="s-wna" v-model.number="form.withdrawReviewNewAccountHours" class="input" type="number" min="0" /></div>
+        <div class="field"><label for="s-wip">Review when this many other accounts share the IP (0 = off)</label><input id="s-wip" v-model.number="form.withdrawReviewSharedIp" class="input" type="number" min="0" max="100" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>Review unplayed deposits</strong><span class="muted small">Hold when a player has staked less than they deposited (money in and straight out).</span></span>
+        <span class="switch"><input v-model="form.withdrawReviewPlaythrough" type="checkbox" aria-label="Review unplayed deposits" /><span /></span>
+      </label>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="rocket" :size="18" /> Crash weekly tournament</h2>
+      <label class="tg">
+        <span><strong>Weekly tournament</strong><span class="muted small">Ranks players by their best cash-out each week (Monday to Sunday). Prizes are paid as free bets every Monday.</span></span>
+        <span class="switch"><input v-model="form.crashTournamentEnabled" type="checkbox" aria-label="Weekly tournament" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-tms">Minimum stake to count (KES)</label><input id="s-tms" v-model.number="form.crashTournamentMinStakeKes" class="input" type="number" min="1" /></div>
+        <div class="field wide"><label for="s-tp">Prizes in KES: 1st, 2nd, 3rd… (up to 20)</label><input id="s-tp" v-model="prizesText" class="input" inputmode="numeric" :aria-invalid="prizesInvalid" placeholder="1000, 500, 300" /></div>
+      </div>
+      <p v-if="prizesInvalid" class="field-error">Enter whole numbers separated by commas, up to 20 prizes.</p>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="gamepad" :size="18" /> Virtual football &amp; casino</h2>
+      <div class="grid">
+        <div class="field"><label for="s-vm">Virtual football margin (0–0.3)</label><input id="s-vm" v-model.number="form.virtualsMargin" class="input" type="number" step="0.01" min="0" max="0.3" /></div>
+        <div class="field"><label for="s-ce">Casino house edge (0.005–0.1)</label><input id="s-ce" v-model.number="form.casinoEdge" class="input" type="number" step="0.005" min="0.005" max="0.1" /></div>
+      </div>
+      <p class="muted small">A new virtual margin applies to rounds created after you save (about 9 minutes ahead).</p>
+    </section>
+
+    <section class="card card-pad">
       <h2><AppIcon name="megaphone" :size="18" /> Site announcement</h2>
       <div class="field">
         <label for="s-ann">Banner text (leave empty to hide) · {{ form.announcement?.length ?? 0 }}/240</label>
@@ -209,6 +267,16 @@ h2 {
 @media (max-width: 700px) {
   .grid {
     grid-template-columns: 1fr;
+  }
+}
+</style>
+<style scoped>
+.field.wide {
+  grid-column: span 2;
+}
+@media (max-width: 760px) {
+  .field.wide {
+    grid-column: auto;
   }
 }
 </style>

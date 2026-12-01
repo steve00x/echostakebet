@@ -11,6 +11,7 @@ import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { DarajaClient, DarajaError } from '../lib/daraja.ts';
+import { getSettings } from './settings.ts';
 
 export const LIMITS = {
   depositMinKes: 10,
@@ -127,6 +128,7 @@ function paymentDTO(p: Row) {
     id: p.id, direction: p.direction, amount: p.amount, phone: localPhone(p.phone), status: p.status,
     receipt: p.receipt, failureReason: p.failure_reason, createdAt: p.created_at, completedAt: p.completed_at,
     checkoutRequestId: p.direction === 'deposit' ? p.provider_ref : undefined,
+    inReview: p.review_status === 'held',
   };
 }
 
@@ -310,32 +312,119 @@ export function handleB2CTimeout(db: DB, payload: { Result?: { OriginatorConvers
   return { ok: true };
 }
 
+/**
+ * Reasons a withdrawal should wait for an admin. Empty = send straight away.
+ * Thresholds are admin settings; none of them block the player outright.
+ */
+export function withdrawalRisk(db: DB, user: Row, amount: number, now = Date.now()): string[] {
+  const s = getSettings(db);
+  const reasons: string[] = [];
+  if (amount >= s.withdrawReviewKes * 100) reasons.push(`Large withdrawal (${formatKES(s.withdrawReviewKes * 100)} or more)`);
+  if (s.withdrawReviewNewAccountHours > 0 && now - user.created_at < s.withdrawReviewNewAccountHours * 3600_000) {
+    reasons.push(`New account (under ${s.withdrawReviewNewAccountHours} hours old)`);
+  }
+  if (s.withdrawReviewPlaythrough) {
+    const dep = Number(one(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE user_id = ? AND direction = 'deposit' AND status = 'completed'", user.id)!.s);
+    const staked = Math.max(0, -Number(one(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE user_id = ? AND kind IN ('bet_stake','crash_stake','virtual_stake','casino_stake')", user.id)!.s));
+    if (dep > 0 && staked < dep) reasons.push(`Deposits not played through (staked ${formatKES(staked)} of ${formatKES(dep)} deposited)`);
+  }
+  if (s.withdrawReviewSharedIp > 0) {
+    const since = now - 7 * 86_400_000;
+    const others = Number(one(
+      db,
+      `SELECT COUNT(DISTINCT a.user_id) AS n FROM audit_log a
+        WHERE a.ip IS NOT NULL AND a.user_id IS NOT NULL AND a.user_id != ? AND a.created_at >= ?
+          AND a.ip IN (SELECT ip FROM audit_log WHERE user_id = ? AND ip IS NOT NULL AND created_at >= ?)`,
+      user.id, since, user.id, since,
+    )!.n);
+    if (others >= s.withdrawReviewSharedIp) reasons.push(`Same IP address as ${others} other account${others === 1 ? '' : 's'} this week`);
+  }
+  return reasons;
+}
+
 export async function initiateWithdrawal(db: DB, provider: PaymentProvider, userId: number, amountKes: number, ip: string | null, now = Date.now()) {
   const user = getActiveUser(db, userId);
   if (!Number.isInteger(amountKes) || amountKes < LIMITS.withdrawMinKes || amountKes > LIMITS.withdrawMaxKes) {
     throw badRequest('INVALID_AMOUNT', `Withdraw between KES ${LIMITS.withdrawMinKes} and KES ${LIMITS.withdrawMaxKes.toLocaleString()}`);
   }
+  const { withdrawDailyCount } = getSettings(db);
+  const today = Number(one(db, "SELECT COUNT(*) AS n FROM payments WHERE user_id = ? AND direction = 'withdrawal' AND status != 'failed' AND created_at >= ?", userId, dayStart(now))!.n);
+  if (today >= withdrawDailyCount) {
+    throw forbidden('WITHDRAW_LIMIT', `You can make up to ${withdrawDailyCount} withdrawal${withdrawDailyCount === 1 ? '' : 's'} a day. Please try again tomorrow.`);
+  }
   const amount = toCents(amountKes);
   const originatorId = rid('OC');
   // Hold the funds first, then call the provider; reversal happens if B2C fails.
-  const paymentId = tx(db, () => {
+  const { paymentId, reasons } = tx(db, () => {
     if (balance(db, userId) < amount) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance');
+    const reasons = withdrawalRisk(db, user, amount, now);
     const { id } = run(
       db,
-      "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at) VALUES (?, 'withdrawal', ?, ?, ?, ?)",
-      userId, amount, user.phone, originatorId, now,
+      "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at, review_status, review_reasons) VALUES (?, 'withdrawal', ?, ?, ?, ?, ?, ?)",
+      userId, amount, user.phone, originatorId, now, reasons.length ? 'held' : null, reasons.length ? JSON.stringify(reasons) : null,
     );
     post(db, userId, -amount, 'withdrawal', `payment:${id}`, 'M-Pesa withdrawal', now);
-    return id;
+    return { paymentId: id, reasons };
   });
-  audit(db, userId, 'withdrawal_initiated', { paymentId, amount }, ip, now);
+  audit(db, userId, reasons.length ? 'withdrawal_held' : 'withdrawal_initiated', { paymentId, amount, reasons: reasons.length ? reasons : undefined }, ip, now);
+  if (reasons.length) {
+    notify(db, userId, { kind: 'wallet', title: 'Withdrawal being checked', body: `Your withdrawal of ${formatKES(amount)} is being checked by our team and will be sent soon.`, link: '/account/transactions' }, now);
+    return getPayment(db, userId, paymentId);
+  }
+  await sendWithdrawal(db, provider, paymentId, now);
+  return getPayment(db, userId, paymentId);
+}
+
+async function sendWithdrawal(db: DB, provider: PaymentProvider, paymentId: number, now: number) {
+  const p = one(db, 'SELECT * FROM payments WHERE id = ?', paymentId)!;
   try {
-    await provider.b2c({ phone: user.phone, amountKes, originatorId });
+    await provider.b2c({ phone: p.phone, amountKes: p.amount / 100, originatorId: p.provider_ref });
   } catch (e) {
     failWithdrawal(db, paymentId, e instanceof Error ? e.message : 'Provider unavailable', now);
     throw friendly(e);
   }
-  return getPayment(db, userId, paymentId);
+}
+
+/** Withdrawals waiting for an admin, oldest first, with what the reviewer needs. */
+export function heldWithdrawals(db: DB) {
+  return all(
+    db,
+    `SELECT p.*, u.created_at AS user_created,
+            (SELECT COALESCE(SUM(amount), 0) FROM ledger l WHERE l.user_id = p.user_id) AS balance,
+            (SELECT COALESCE(SUM(amount), 0) FROM payments d WHERE d.user_id = p.user_id AND d.direction = 'deposit' AND d.status = 'completed') AS deposited,
+            (SELECT COALESCE(SUM(amount), 0) FROM payments w WHERE w.user_id = p.user_id AND w.direction = 'withdrawal' AND w.status = 'completed') AS withdrawn,
+            (SELECT -COALESCE(SUM(amount), 0) FROM ledger l WHERE l.user_id = p.user_id AND l.kind IN ('bet_stake','crash_stake','virtual_stake','casino_stake')) AS staked
+       FROM payments p JOIN users u ON u.id = p.user_id
+      WHERE p.review_status = 'held' AND p.status = 'pending' ORDER BY p.id`,
+  ).map((p) => ({
+    id: p.id, userId: p.user_id, phone: localPhone(p.phone), amount: p.amount, createdAt: p.created_at,
+    reasons: JSON.parse(p.review_reasons ?? '[]') as string[],
+    player: { joinedAt: p.user_created, balance: p.balance, deposited: p.deposited, withdrawn: p.withdrawn, staked: p.staked },
+  }));
+}
+
+function takeHeld(db: DB, paymentId: number, adminId: number, decision: 'approved' | 'rejected', now: number): Row {
+  return tx(db, () => {
+    const p = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'withdrawal' AND review_status = 'held' AND status = 'pending'", paymentId);
+    if (!p) throw notFound('This withdrawal is not waiting for review');
+    run(db, 'UPDATE payments SET review_status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', decision, adminId, now, paymentId);
+    return p;
+  });
+}
+
+/** Admin approves a held withdrawal: it is sent to M-Pesa now. */
+export async function approveWithdrawal(db: DB, provider: PaymentProvider, paymentId: number, adminId: number, ip: string | null, now = Date.now()) {
+  const p = takeHeld(db, paymentId, adminId, 'approved', now);
+  audit(db, adminId, 'withdrawal_approved', { paymentId, userId: p.user_id, amount: p.amount }, ip, now);
+  await sendWithdrawal(db, provider, paymentId, now);
+  return one(db, 'SELECT status FROM payments WHERE id = ?', paymentId)!.status as string;
+}
+
+/** Admin rejects a held withdrawal: the money goes back to the player's wallet. */
+export function rejectWithdrawal(db: DB, paymentId: number, adminId: number, reason: string, ip: string | null, now = Date.now()) {
+  const p = takeHeld(db, paymentId, adminId, 'rejected', now);
+  failWithdrawal(db, paymentId, reason, now);
+  audit(db, adminId, 'withdrawal_rejected', { paymentId, userId: p.user_id, amount: p.amount, reason }, ip, now);
 }
 
 function failWithdrawal(db: DB, paymentId: number, reason: string, now: number) {

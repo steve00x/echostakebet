@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
+import WithdrawalReview from './WithdrawalReview.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKESExact } from '@/utils/format';
 import { useUi } from '@/stores/ui';
 
 const ui = useUi();
 
-interface Row { id: number; userId: number; phone: string; direction: string; amount: number; status: string; receipt: string | null; failureReason: string | null; createdAt: number }
+interface Row { id: number; userId: number; phone: string; direction: string; amount: number; status: string; receipt: string | null; failureReason: string | null; createdAt: number; review: string | null }
 const status = ref('all');
 const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'payments');
 </script>
 
 <template>
+  <WithdrawalReview @changed="list.reload()" />
   <section class="card">
     <div class="toolbar">
       <div class="seg">
@@ -29,7 +31,7 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
             <td><RouterLink :to="`/admin/users/${p.userId}`" class="section-link">{{ p.phone }}</RouterLink></td>
             <td>{{ p.direction === 'deposit' ? 'Deposit' : 'Withdrawal' }}</td>
             <td class="r num" :class="p.direction === 'deposit' ? 'up' : ''">{{ p.direction === 'deposit' ? '+' : '−' }}{{ formatKESExact(p.amount) }}</td>
-            <td><span class="status-pill" :class="p.status">{{ p.status }}</span></td>
+            <td><span class="status-pill" :class="p.status">{{ p.review === 'held' && p.status === 'pending' ? 'in review' : p.status }}</span></td>
             <td class="muted">{{ p.receipt || p.failureReason || '—' }}</td>
             <td class="muted">{{ dateTime(p.createdAt) }}</td>
           </tr>

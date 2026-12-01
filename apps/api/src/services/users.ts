@@ -2,6 +2,7 @@ import { one, run, type DB, type Row } from '../db.ts';
 import { forbidden, unauthorized } from '../lib/errors.ts';
 import { balance } from './wallet.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
+import { config } from '../config.ts';
 
 export function getActiveUser(db: DB, userId: number): Row {
   const u = one(db, 'SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', userId);
@@ -13,6 +14,7 @@ export function getActiveUser(db: DB, userId: number): Row {
 export function requireAdminUser(db: DB, userId: number): Row {
   const u = getActiveUser(db, userId);
   if (u.role !== 'admin') throw forbidden('FORBIDDEN', 'Admin access required');
+  if (config.admin2faRequired && !u.totp_enabled_at) throw forbidden('ADMIN_2FA_REQUIRED', 'Turn on two-step login to use the admin area.');
   return u;
 }
 
@@ -28,6 +30,7 @@ export function profile(db: DB, userId: number) {
     id: u.id,
     phone: localPhone(u.phone),
     role: u.role as 'user' | 'admin',
+    twoStep: u.totp_enabled_at != null,
     balance: balance(db, u.id),
     excludedUntil: u.excluded_until,
     dailyDepositLimit: u.daily_deposit_limit,

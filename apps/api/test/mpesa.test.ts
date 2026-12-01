@@ -31,7 +31,7 @@ function fakeDaraja(opts: { query?: { ResultCode?: string; ResultDesc?: string; 
 
 function setup() {
   const db = openDb(':memory:');
-  const { id } = run(db, "INSERT INTO users (phone, password_hash, verified, created_at) VALUES ('254712345678', 'x', 1, ?)", Date.now());
+  const { id } = run(db, "INSERT INTO users (phone, password_hash, verified, created_at) VALUES ('254712345678', 'x', 1, ?)", Date.now() - 30 * 86_400_000);
   return { db, userId: id };
 }
 
