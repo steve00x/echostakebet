@@ -23,7 +23,7 @@ onMounted(async () => {
     <div v-if="missing" class="card empty">Promotion not found.</div>
     <div v-else-if="!promo" class="skeleton" style="height: 260px" />
     <article v-else class="card">
-      <div class="banner" :style="{ '--h': promo.hue }">
+      <div class="banner" :class="{ pic: promo.image }" :style="promo.image ? { '--h': promo.hue, '--img': `url(${promo.image})` } : { '--h': promo.hue }">
         <h1>{{ promo.title }}</h1>
         <p>{{ promo.summary }}</p>
       </div>
@@ -50,6 +50,16 @@ article {
   background:
     radial-gradient(circle at 85% 30%, hsl(calc(var(--h) * 1deg) 90% 60% / 0.6), transparent 50%),
     linear-gradient(120deg, hsl(calc(var(--h) * 1deg) 55% 18%), hsl(calc((var(--h) + 40) * 1deg) 60% 28%));
+}
+/* Artwork banners: darkened on the text side so the title stays readable. */
+.banner.pic {
+  padding: 64px 22px 28px;
+  background:
+    linear-gradient(90deg, rgb(12 8 22 / 0.88) 0%, rgb(12 8 22 / 0.55) 55%, rgb(12 8 22 / 0.15) 100%),
+    var(--img) center / cover;
+}
+.banner.pic p {
+  max-width: 420px;
 }
 .banner h1 {
   font-size: var(--fs-2xl);

@@ -71,8 +71,18 @@ const closesIn = computed(() => (jackpot.value ? countdown(jackpot.value.closesA
 .jp {
   background: linear-gradient(135deg, #3b2300 0%, #7a4a00 55%, #c27c00 100%);
 }
+/* Rocket artwork, darkened on the left where the text sits. */
 .cr {
-  background: linear-gradient(135deg, #2a0f3d 0%, #5b1f6e 50%, #ff3d6e 120%);
+  background:
+    linear-gradient(100deg, rgb(14 8 26 / 0.94) 0%, rgb(14 8 26 / 0.7) 45%, rgb(14 8 26 / 0.2) 100%),
+    url(/crash-hero.jpg) 65% center / cover no-repeat,
+    #2a0f3d;
+}
+.cr .curve {
+  display: none;
+}
+.cr .big {
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.55);
 }
 .tag {
   display: inline-flex;

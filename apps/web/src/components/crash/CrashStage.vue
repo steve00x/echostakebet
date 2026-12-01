@@ -6,8 +6,13 @@ import type { CrashStateDTO } from '@/api/types';
 import { CRASH_GROWTH, msForMultiplier, multiplierAt } from '@shared/crash';
 import { formatKES } from '@/utils/format';
 
-const props = defineProps<{ state: CrashStateDTO | null; now: () => number; bettingMs: number; players: number; staked: number }>();
-const emit = defineEmits<{ multiplier: [number] }>();
+const props = defineProps<{
+  state: CrashStateDTO | null; now: () => number; bettingMs: number; players: number; staked: number;
+  /** A cash-out to celebrate on the stage (changes id each time). */
+  celebrate?: { id: number; text: string } | null;
+}>();
+const emit = defineEmits<{ multiplier: [number]; countdown: [number] }>();
+let lastSec = -1;
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const multiplier = ref(1);
@@ -19,16 +24,39 @@ const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduce
 watch(
   () => props.state?.phase,
   (p) => {
-    if (p === 'crashed') crashSeenAt = performance.now();
+    if (p === 'crashed') {
+      crashSeenAt = performance.now();
+      if (!reduced) {
+        shaking.value = true;
+        setTimeout(() => (shaking.value = false), 520);
+      }
+    }
   },
 );
+
+// Shake on crash; a floating badge when the player cashes out.
+const shaking = ref(false);
+const badge = ref<{ id: number; text: string } | null>(null);
+let badgeTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => props.celebrate?.id,
+  () => {
+    if (!props.celebrate) return;
+    badge.value = { ...props.celebrate };
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => (badge.value = null), 1800);
+  },
+);
+const secLeft = computed(() => Math.ceil(remaining.value / 1000));
+const RING = 2 * Math.PI * 54;
 
 // Theme colours, re-read at most once a second (theme can change at runtime).
 let palette = { coral: '#ff5a4e', gold: '#ffc542', danger: '#ef4444', grid: '#333', faint: '#888' };
 let paletteAt = -Infinity;
 function colours(t: number) {
   if (t - paletteAt > 1000) {
-    const s = getComputedStyle(document.documentElement);
+    // Read from the stage itself: it keeps a dark palette in both themes.
+    const s = getComputedStyle(canvas.value ?? document.documentElement);
     const v = (n: string, f: string) => s.getPropertyValue(n).trim() || f;
     palette = { coral: v('--coral', palette.coral), gold: v('--gold', palette.gold), danger: v('--danger', palette.danger), grid: v('--border', palette.grid), faint: v('--faint', palette.faint) };
     paletteAt = t;
@@ -41,6 +69,72 @@ const hash = (n: number) => {
   const x = Math.sin(n * 127.1) * 43758.5453;
   return x - Math.floor(x);
 };
+
+/** EchoStake's own rocket, drawn in code: hull, coral nose and fins, porthole and a flickering flame. */
+function drawRocket(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, t: number, col: typeof palette, scale: number, burning: boolean) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  // Flame (longer and brighter while flying).
+  const flick = reduced ? 0.5 : hash(Math.floor(t / 45));
+  const len = (burning ? 16 : 6) + flick * (burning ? 9 : 3);
+  const flame = ctx.createLinearGradient(-7, 0, -7 - len, 0);
+  flame.addColorStop(0, '#fff6d6');
+  flame.addColorStop(0.3, col.gold);
+  flame.addColorStop(0.75, col.coral);
+  flame.addColorStop(1, 'transparent');
+  ctx.fillStyle = flame;
+  ctx.beginPath();
+  ctx.moveTo(-7, -4.2);
+  ctx.quadraticCurveTo(-7 - len * 0.55, -3 - flick * 2, -7 - len, 0);
+  ctx.quadraticCurveTo(-7 - len * 0.55, 3 + flick * 2, -7, 4.2);
+  ctx.closePath();
+  ctx.fill();
+  // Fins.
+  ctx.fillStyle = col.coral;
+  ctx.beginPath();
+  ctx.moveTo(-1, -4.5);
+  ctx.lineTo(-9, -10.5);
+  ctx.lineTo(-6.5, -4);
+  ctx.closePath();
+  ctx.moveTo(-1, 4.5);
+  ctx.lineTo(-9, 10.5);
+  ctx.lineTo(-6.5, 4);
+  ctx.closePath();
+  ctx.fill();
+  // Hull.
+  const hull = ctx.createLinearGradient(0, -6, 0, 6);
+  hull.addColorStop(0, '#ffffff');
+  hull.addColorStop(1, '#bdb4cf');
+  ctx.fillStyle = hull;
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.quadraticCurveTo(9, -6.2, -5, -5.2);
+  ctx.lineTo(-7.5, -4.2);
+  ctx.lineTo(-7.5, 4.2);
+  ctx.lineTo(-5, 5.2);
+  ctx.quadraticCurveTo(9, 6.2, 15, 0);
+  ctx.fill();
+  // Nose cone.
+  ctx.fillStyle = col.coral;
+  ctx.beginPath();
+  ctx.moveTo(15, 0);
+  ctx.quadraticCurveTo(12.5, -3.9, 9, -4.9);
+  ctx.lineTo(9, 4.9);
+  ctx.quadraticCurveTo(12.5, 3.9, 15, 0);
+  ctx.fill();
+  // Porthole.
+  ctx.fillStyle = '#1b1530';
+  ctx.beginPath();
+  ctx.arc(3.2, 0, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4fd8ff';
+  ctx.beginPath();
+  ctx.arc(3.2, 0, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
 
 function draw() {
   const s = props.state;
@@ -56,6 +150,12 @@ function draw() {
       emit('multiplier', m);
     }
     remaining.value = s.phase === 'betting' ? Math.max(0, s.bettingEndsAt - now) : 0;
+    // Countdown beeps for the last three seconds before take-off.
+    const sec = s.phase === 'betting' ? Math.ceil(remaining.value / 1000) : -1;
+    if (sec !== lastSec) {
+      lastSec = sec;
+      if (sec >= 1 && sec <= 3) emit('countdown', sec);
+    }
 
     const dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth;
@@ -161,35 +261,28 @@ function draw() {
         }
         ctx.globalAlpha = 1;
       }
-      // Echo rings: the brand's signal pulse.
+      // Echo rings: the brand's signal pulse, softer behind the rocket.
       if (!reduced) {
         const period = s.phase === 'betting' ? 1800 : 1200;
-        for (let k = 0; k < 3; k++) {
-          const p = ((t / period) + k / 3) % 1;
-          ctx.globalAlpha = (1 - p) * 0.55;
+        for (let k = 0; k < 2; k++) {
+          const p = ((t / period) + k / 2) % 1;
+          ctx.globalAlpha = (1 - p) * 0.35;
           ctx.strokeStyle = col.coral;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(ox, oy, 9 + p * 42, 0, Math.PI * 2);
+          ctx.arc(ox, oy, 14 + p * 46, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.globalAlpha = 1;
       }
-      // The comet: glow + bright core.
-      const glow = ctx.createRadialGradient(ox, oy, 0, ox, oy, 22);
-      glow.addColorStop(0, col.gold);
-      glow.addColorStop(0.45, col.coral);
-      glow.addColorStop(1, 'transparent');
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(ox, oy, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      // The rocket points along the curve; parked and gently bobbing before take-off.
+      let angle = -0.55;
+      if (elapsed > 150) {
+        const back = elapsed - 150;
+        angle = Math.atan2(tipY - y(Math.exp(CRASH_GROWTH * back)), tipX - x(back));
+      }
+      const bob = s.phase === 'betting' && !reduced ? Math.sin(t / 380) * 2 : 0;
+      drawRocket(ctx, ox, oy + bob, angle, t, col, w < 520 ? 1.25 : 1.6, s.phase === 'running');
     } else {
       // Burst: shards fly out and fade; a shock ring expands.
       const dt = crashSeenAt ? t - crashSeenAt : 2000;
@@ -231,44 +324,75 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
 </script>
 
 <template>
-  <section class="stage card" :class="state?.phase">
+  <section class="stage card" :class="[state?.phase, { shake: shaking }]">
+    <div class="art" aria-hidden="true" />
     <canvas ref="canvas" class="canvas" aria-hidden="true" />
     <div class="meta small">
       <span v-if="state" class="pill">Round #{{ state.roundId }}</span>
       <span class="pill">{{ players }} {{ players === 1 ? 'bet' : 'bets' }} · {{ formatKES(staked) }}</span>
     </div>
     <div class="overlay" aria-live="polite">
+      <!-- A dark plate behind the numbers keeps them readable over the artwork and the curve. -->
+      <div class="plate" aria-hidden="true" />
       <template v-if="state?.phase === 'betting'">
-        <div class="label">{{ $t('Next round in') }}</div>
-        <div class="big num">{{ (remaining / 1000).toFixed(1) }}s</div>
-        <div class="progress"><span :style="{ width: `${Math.min(100, (remaining / bettingMs) * 100)}%` }" /></div>
-        <div class="label small">{{ $t('Place your bets') }}</div>
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="54" class="track" />
+            <circle cx="60" cy="60" r="54" class="bar" :stroke-dasharray="RING" :stroke-dashoffset="RING * (1 - Math.min(1, remaining / bettingMs))" />
+          </svg>
+          <div :key="secLeft <= 3 ? secLeft : 'n'" class="big num count" :class="{ final: secLeft <= 3 }">{{ secLeft <= 3 ? secLeft : (remaining / 1000).toFixed(1) }}</div>
+        </div>
+        <div class="label">{{ secLeft <= 3 ? $t('Get ready…') : $t('Place your bets') }}</div>
       </template>
       <template v-else-if="state?.phase === 'running'">
         <div class="big num running" :class="tone">{{ multiplier.toFixed(2) }}x</div>
       </template>
       <template v-else-if="state?.phase === 'crashed'">
         <div class="label crashed">{{ $t('Crashed at') }}</div>
-        <div class="big num crashed">{{ multiplier.toFixed(2) }}x</div>
+        <div class="big num crashed boom">{{ multiplier.toFixed(2) }}x</div>
       </template>
     </div>
+    <Transition name="badge">
+      <div v-if="badge" :key="badge.id" class="badge" role="status">{{ badge.text }}</div>
+    </Transition>
+    <div v-if="shaking" class="flash" aria-hidden="true" />
   </section>
 </template>
 
 <style scoped>
+/* The stage keeps a dark look in both themes, so the artwork, curve and
+   multiplier always have strong contrast. */
 .stage {
+  --text: #ffffff;
+  --muted: #c3bcd4;
+  --faint: #9a93ad;
+  --border: rgb(255 255 255 / 0.09);
+  --surface-2: #221b33;
+  --surface-3: #2c2442;
   position: relative;
   height: 360px;
   overflow: hidden;
-  background:
-    radial-gradient(120% 90% at 0% 100%, color-mix(in srgb, var(--coral) 16%, transparent), transparent 60%),
-    radial-gradient(80% 60% at 100% 0%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 70%),
-    var(--surface);
+  color: var(--text);
+  background: #0d0a16;
+  border-color: rgb(255 255 255 / 0.08);
 }
-.stage.crashed {
+.art {
+  position: absolute;
+  inset: -12px;
   background:
-    radial-gradient(120% 90% at 0% 100%, color-mix(in srgb, var(--danger) 14%, transparent), transparent 60%),
-    var(--surface);
+    linear-gradient(180deg, rgb(10 7 20 / 0.8) 0%, rgb(10 7 20 / 0.86) 60%, rgb(10 7 20 / 0.94) 100%),
+    url(/crash-hero.jpg) center 40% / cover no-repeat;
+  transition: filter 0.4s;
+}
+.stage.running .art {
+  animation: drift 24s linear infinite alternate;
+}
+.stage.crashed .art {
+  filter: saturate(0.4) hue-rotate(-20deg) brightness(0.8);
+}
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1.04); }
+  to { transform: translate3d(-10px, 6px, 0) scale(1.08); }
 }
 .canvas {
   position: absolute;
@@ -285,11 +409,12 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
   justify-content: space-between;
   gap: 8px;
   pointer-events: none;
+  z-index: 2;
 }
 .pill {
   padding: 3px 10px;
   border-radius: var(--pill);
-  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  background: rgb(13 10 22 / 0.72);
   border: 1px solid var(--border);
   color: var(--muted);
   font-weight: 700;
@@ -303,6 +428,17 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
   justify-content: center;
   gap: 2px;
   pointer-events: none;
+  z-index: 1;
+}
+.plate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(440px, 92%);
+  height: 190px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgb(8 5 16 / 0.78), rgb(8 5 16 / 0.45) 60%, transparent);
+  z-index: -1;
 }
 .label {
   font-weight: 700;
@@ -313,32 +449,121 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.05;
-  text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 70%, transparent);
-}
-.running.low {
-  color: var(--text);
+  color: #fff;
+  -webkit-text-stroke: 1px rgb(0 0 0 / 0.25);
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.45), 0 0 28px rgb(0 0 0 / 0.85);
 }
 .running.mid {
-  color: var(--coral);
+  color: #ffb08a;
 }
 .running.high {
-  color: var(--gold);
+  color: #ffd66b;
 }
 .crashed {
-  color: var(--danger);
+  color: #ff6b7d;
 }
-.progress {
-  width: 200px;
-  height: 5px;
-  border-radius: 5px;
-  background: var(--surface-3);
-  overflow: hidden;
-  margin: 8px 0 4px;
+.boom {
+  animation: boom 0.5s var(--ease);
 }
-.progress span {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, var(--gold), var(--coral));
+@keyframes boom {
+  0% { transform: scale(1.35); }
+  60% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+.ring-wrap {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  display: grid;
+  place-items: center;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.ring .track {
+  fill: rgb(8 5 16 / 0.55);
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 6;
+}
+.ring .bar {
+  fill: none;
+  stroke: var(--coral);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.1s linear;
+}
+.count {
+  position: relative; /* above the ring's dark disc */
+  z-index: 1;
+  font-size: 40px;
+}
+.count.final {
+  font-size: 58px;
+  color: #ffd66b;
+  animation: pop 0.6s var(--ease);
+}
+@keyframes pop {
+  0% { transform: scale(1.6); opacity: 0.2; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.badge {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 8px 16px;
+  border-radius: var(--pill);
+  background: linear-gradient(135deg, #1fbf75, #13995c);
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 8px 26px rgb(19 153 92 / 0.45);
+  white-space: nowrap;
+}
+.badge-enter-active {
+  transition: transform 0.45s var(--ease), opacity 0.3s;
+}
+.badge-leave-active {
+  transition: transform 0.6s ease-in, opacity 0.6s;
+}
+.badge-enter-from {
+  transform: translate(-50%, 24px) scale(0.7);
+  opacity: 0;
+}
+.badge-leave-to {
+  transform: translate(-50%, -30px);
+  opacity: 0;
+}
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 60% 40%, rgb(255 80 90 / 0.35), transparent 70%);
+  animation: flash 0.5s ease-out forwards;
+}
+@keyframes flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.shake {
+  animation: shake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes shake {
+  10%, 90% { transform: translate3d(-1px, 0, 0); }
+  20%, 80% { transform: translate3d(3px, 0, 0); }
+  30%, 50%, 70% { transform: translate3d(-5px, 2px, 0); }
+  40%, 60% { transform: translate3d(5px, -2px, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage.running .art,
+  .boom,
+  .count.final,
+  .shake {
+    animation: none;
+  }
 }
 @media (max-width: 760px) {
   .stage {
@@ -346,6 +571,19 @@ const tone = computed(() => (multiplier.value >= 10 ? 'high' : multiplier.value 
   }
   .big {
     font-size: 46px;
+  }
+  .ring-wrap {
+    width: 110px;
+    height: 110px;
+  }
+  .count {
+    font-size: 32px;
+  }
+  .count.final {
+    font-size: 46px;
+  }
+  .plate {
+    height: 150px;
   }
 }
 </style>

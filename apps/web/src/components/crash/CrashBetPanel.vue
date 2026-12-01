@@ -11,6 +11,7 @@ import { formatKES } from '@/utils/format';
 import { load, save } from '@/utils/storage';
 import { t } from '@/i18n';
 import type { MyBet, Phase, Slot } from './types';
+import { sfx } from '@/utils/gameAudio';
 
 const props = defineProps<{ slot: Slot; phase: Phase | undefined; roundId: number | undefined; bet: MyBet | null; multiplier: number; removable?: boolean }>();
 const emit = defineEmits<{ change: [bet: MyBet | null]; remove: [] }>();
@@ -81,6 +82,7 @@ async function place() {
     const r = await post<{ bet: MyBet; balance: number }>('/crash/bets', { stake: prefs.stake, autoCashout: cashoutAuto.value, slot: props.slot });
     auth.setBalance(r.balance);
     emit('change', r.bet);
+    sfx.bet();
     if (autoLeft.value > 0) autoLeft.value -= 1;
     queued.value = false;
   } catch (e) {
@@ -104,6 +106,7 @@ async function cancel() {
     const r = await post<{ balance: number }>('/crash/bets/cancel', { slot: props.slot });
     auth.setBalance(r.balance);
     emit('change', null);
+    sfx.cancel();
   } catch (e) {
     fail(e, 'Could not cancel');
   } finally {

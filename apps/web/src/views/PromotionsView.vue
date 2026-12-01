@@ -15,7 +15,7 @@ onMounted(async () => {
     <div v-if="!promos" class="grid"><div v-for="i in 4" :key="i" class="skeleton" style="height: 180px" /></div>
     <div v-else class="grid">
       <RouterLink v-for="p in promos" :key="p.slug" :to="`/promotions/${p.slug}`" class="promo card" :style="{ '--h': p.hue }">
-        <div class="art" />
+        <div class="art" :class="{ pic: p.image }" :style="p.image ? { backgroundImage: `url(${p.image})` } : undefined" />
         <div class="body">
           <h2>{{ $t(p.title) }}</h2>
           <p class="muted small">{{ p.summary }}</p>
@@ -45,6 +45,11 @@ onMounted(async () => {
   background:
     radial-gradient(circle at 80% 40%, hsl(calc(var(--h) * 1deg) 90% 62% / 0.8), transparent 45%),
     linear-gradient(120deg, hsl(calc(var(--h) * 1deg) 55% 18%), hsl(calc((var(--h) + 40) * 1deg) 60% 30%));
+}
+.art.pic {
+  height: 130px;
+  background-size: cover;
+  background-position: center 40%;
 }
 .body {
   padding: 14px;

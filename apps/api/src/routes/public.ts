@@ -21,7 +21,7 @@ import { config } from '../config.ts';
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
 const promoDTO = (p: Record<string, unknown>) => ({
-  slug: p.slug, title: p.title, summary: p.summary, body: p.body, ctaLabel: p.cta_label, ctaLink: p.cta_link, hue: p.hue,
+  slug: p.slug, title: p.title, summary: p.summary, body: p.body, ctaLabel: p.cta_label, ctaLink: p.cta_link, hue: p.hue, image: p.image ?? null,
 });
 
 export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {

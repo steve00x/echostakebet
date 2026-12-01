@@ -22,6 +22,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/betslip', name: 'betslip', component: () => import('./views/BetslipView.vue'), meta: { title: 'Betslip' } },
   { path: '/share/:code', name: 'share', component: () => import('./views/ShareView.vue') },
   { path: '/jackpots', name: 'jackpots', component: () => import('./views/JackpotsView.vue'), meta: { title: 'Jackpot' } },
+  { path: '/games', name: 'games', component: () => import('./views/GamesView.vue'), meta: { title: 'Games' } },
   { path: '/crash', name: 'crash', component: () => import('./views/CrashView.vue'), meta: { title: 'Crash' } },
   { path: '/casino', name: 'casino', component: () => import('./views/CasinoView.vue'), meta: { title: 'Casino: Dice & Mines' } },
   { path: '/virtuals', name: 'virtuals', component: () => import('./views/VirtualsView.vue'), meta: { title: 'Virtual football' } },

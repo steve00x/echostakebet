@@ -106,6 +106,10 @@ function migrate(db: DB): void {
   db.prepare("UPDATE promotions SET title = 'Ride the Comet', summary = 'Our original crash game: two bets a round, cash out before it crashes.' WHERE slug = 'crash-rocket' AND summary LIKE '%flies away%'").run();
   db.exec("CREATE INDEX IF NOT EXISTS crash_bets_wins ON crash_bets(status, created_at)");
 
+  // ---- Promotion artwork (optional banner image) ----
+  addColumn('promotions', 'image', 'TEXT');
+  db.prepare("UPDATE promotions SET image = '/crash-hero.jpg' WHERE slug = 'crash-rocket' AND image IS NULL").run();
+
   // ---- Withdrawal review (held withdrawals wait for an admin) ----
   addColumn('payments', 'review_status', 'TEXT'); // null | 'held' | 'approved' | 'rejected'
   addColumn('payments', 'review_reasons', 'TEXT'); // JSON string[]

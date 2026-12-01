@@ -7,7 +7,12 @@ export interface PageMeta {
   title: string;
   description: string;
   image?: string;
+  /** Pixel size of image (defaults to the 1200x630 site card). */
+  imageSize?: [number, number];
 }
+
+// The Crash artwork, used for the Crash page and the games pages.
+const CRASH_ART = { image: '/crash-hero.jpg', imageSize: [713, 410] as [number, number] };
 
 const SITE = 'EchoStake';
 const DEFAULT: PageMeta = {
@@ -15,10 +20,13 @@ const DEFAULT: PageMeta = {
   description: 'Bet on football, basketball and more with live odds, big jackpots and crash. Instant M-Pesa deposits and withdrawals. 18+ only.',
 };
 
-const STATIC: Record<string, Omit<PageMeta, 'image'>> = {
+const STATIC: Record<string, PageMeta> = {
   '/live': { title: `Live betting | ${SITE}`, description: 'In-play odds and live scores from matches happening right now.' },
   '/sports': { title: `Sports | ${SITE}`, description: 'Football, basketball, tennis, ice hockey and rugby: hundreds of matches with deep markets.' },
-  '/crash': { title: `Crash | ${SITE}`, description: 'Cash out before it crashes. Two bets per round, auto cash-out and provably fair results.' },
+  '/crash': { title: `Crash | ${SITE}`, description: 'Ride the rocket and cash out before it crashes. Two bets per round, auto cash-out and provably fair results.', ...CRASH_ART },
+  '/games': { title: `Games | ${SITE}`, description: 'Crash, virtual football, Dice and Mines: original, provably fair games.', ...CRASH_ART },
+  '/virtuals': { title: `Virtual football | ${SITE}`, description: 'A new round of 8 matches every 3 minutes, 24/7. Results sealed before betting.' },
+  '/casino': { title: `Dice & Mines | ${SITE}`, description: 'Simple, provably fair casino games. Every result can be checked.' },
   '/centre': { title: `Scores & fixtures | ${SITE}`, description: 'Live scores, fixtures, results and league tables.' },
   '/results': { title: `Results | ${SITE}`, description: 'Final scores and settled markets.' },
   '/promotions': { title: `Offers | ${SITE}`, description: 'The latest EchoStake promotions.' },
@@ -84,8 +92,8 @@ export function renderIndex(template: string, meta: PageMeta, url: string, baseU
     `<meta property="og:title" content="${esc(meta.title)}" />`,
     `<meta property="og:description" content="${esc(meta.description)}" />`,
     `<meta property="og:image" content="${esc(abs(meta.image ?? '/og-default.png'))}" />`,
-    `<meta property="og:image:width" content="1200" />`,
-    `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:image:width" content="${meta.imageSize?.[0] ?? 1200}" />`,
+    `<meta property="og:image:height" content="${meta.imageSize?.[1] ?? 630}" />`,
     baseUrl ? `<meta property="og:url" content="${esc(abs(url))}" />` : '',
     `<meta name="twitter:card" content="summary_large_image" />`,
   ].filter(Boolean).join('\n    ');

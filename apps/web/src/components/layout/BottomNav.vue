@@ -25,7 +25,7 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
       <span v-if="slip.count" class="fab-odds num">{{ odds(slip.totalOdds) }} · {{ formatKES(slip.breakdown.payout).replace('KES ', '') }}</span>
       <span v-else class="fab-label">{{ $t('Slip') }}</span>
     </div>
-    <RouterLink to="/centre" class="item" :class="{ on: on('/centre') || on('/live') }"><AppIcon name="scoreboard" /><span>{{ $t('Scores') }}</span></RouterLink>
+    <RouterLink to="/games" class="item" :class="{ on: on('/games') || on('/crash') || on('/virtuals') || on('/casino') }"><AppIcon name="gamepad" /><span>{{ $t('Games') }}</span></RouterLink>
     <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: on('/account') || on('/mybets') }">
       <AppIcon name="user" /><span>{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
     </RouterLink>

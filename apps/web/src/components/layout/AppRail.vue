@@ -18,9 +18,8 @@ const items = [
   { to: '/live', label: 'Live', icon: 'live', match: (p: string) => p.startsWith('/live') },
   { to: '/centre', label: 'Centre', icon: 'scoreboard', match: (p: string) => p.startsWith('/centre') },
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy', match: (p: string) => p.startsWith('/jackpots') },
-  { to: '/crash', label: 'Crash', icon: 'rocket', match: (p: string) => p.startsWith('/crash') },
-  { to: '/virtuals', label: 'Virtuals', icon: 'gamepad', match: (p: string) => p.startsWith('/virtuals') },
-  { to: '/casino', label: 'Casino', icon: 'dice', match: (p: string) => p.startsWith('/casino') },
+  // One Games entry covers Crash, virtual football and the casino games.
+  { to: '/games', label: 'Games', icon: 'gamepad', match: (p: string) => ['/games', '/crash', '/virtuals', '/casino'].some((g) => p.startsWith(g)) },
   { to: '/promotions', label: 'Offers', icon: 'gift', match: (p: string) => p.startsWith('/promotions') },
 ];
 </script>

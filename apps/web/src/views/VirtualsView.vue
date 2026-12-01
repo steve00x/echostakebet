@@ -10,6 +10,9 @@ import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 import { computePayout } from '@shared/money';
 import { t } from '@/i18n';
+import { sfx } from '@/utils/gameAudio';
+import GamesNav from '@/components/games/GamesNav.vue';
+import SoundToggles from '@/components/games/SoundToggles.vue';
 
 type Market = '1X2' | 'OU' | 'GG';
 interface VMatch {
@@ -106,6 +109,7 @@ async function place() {
     });
     auth.setBalance(r.balance);
     ui.toast(t('Virtual bet #{id} placed', { id: r.bet.id }), 'success');
+    sfx.bet();
     picks.clear();
     slipOpen.value = false;
     loadMine();
@@ -135,6 +139,36 @@ const ticker = computed(() => {
     .sort((a, b) => b.minute - a.minute)
     .slice(0, 6);
 });
+
+// ---- Match sounds and the goal banner ----
+const goalFlash = ref<{ id: number; team: string } | null>(null);
+let goalTimer: ReturnType<typeof setTimeout> | undefined;
+let heardGoals = -1;
+let whistledFor = 0;
+let fullTimeFor = 0;
+watch(
+  () => [liveRound.value?.id ?? 0, ticker.value.length, minute.value] as const,
+  ([id, goals, min]) => {
+    if (!id) return;
+    if (whistledFor !== id) {
+      whistledFor = id;
+      heardGoals = goals;
+      if (min < 3) sfx.whistle();
+      return;
+    }
+    if (goals > heardGoals) {
+      heardGoals = goals;
+      sfx.goal();
+      goalFlash.value = { id: Date.now(), team: ticker.value[0]?.team ?? '' };
+      clearTimeout(goalTimer);
+      goalTimer = setTimeout(() => (goalFlash.value = null), 1800);
+    }
+    if (min >= 90 && fullTimeFor !== id) {
+      fullTimeFor = id;
+      sfx.whistle(true);
+    }
+  },
+);
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -176,12 +210,14 @@ watch(view, (v) => v === 'mine' && loadMine());
 
 <template>
   <div class="page vf">
+    <GamesNav />
     <header class="vh">
       <div>
         <span class="eyebrow">{{ data?.league ?? 'EchoStake Virtual League' }}</span>
         <h1><AppIcon name="soccer" :size="26" /> {{ $t('Virtual football') }}</h1>
         <p class="muted small">{{ $t('A new round of 8 matches every 3 minutes, 24/7. Each match plays out in about a minute.') }}</p>
       </div>
+      <SoundToggles theme="virtuals" />
       <div v-if="openRounds[0]" class="next card">
         <span class="small muted">{{ $t('Next kick-off') }}</span>
         <strong class="num">{{ clock(openRounds[0].kickoffAt - serverNow) }}</strong>
@@ -275,10 +311,13 @@ watch(view, (v) => v === 'mine' && loadMine());
           <div class="bar" role="progressbar" :aria-valuenow="minute" aria-valuemin="0" aria-valuemax="90" :aria-label="$t('Match time')"><span :style="{ width: `${(minute / 90) * 100}%` }" /></div>
           <span class="small muted">{{ minute >= 90 ? $t('Full time') : $t('Round at {time}', { time: kickTime(liveRound.kickoffAt) }) }}</span>
         </div>
+        <Transition name="goal">
+          <div v-if="goalFlash" :key="goalFlash.id" class="goal-banner" role="status">{{ $t('GOAL!') }} <span>{{ goalFlash.team }}</span></div>
+        </Transition>
         <div class="lgrid">
           <div v-for="m in liveRound.matches" :key="m.id" class="lm" :class="{ goal: recentGoal(m, minute) }">
             <span class="t">{{ m.home }}</span>
-            <strong class="sc num">{{ scoreAt(m, minute).h }} - {{ scoreAt(m, minute).a }}</strong>
+            <strong :key="`${scoreAt(m, minute).h}-${scoreAt(m, minute).a}`" class="sc num bump">{{ scoreAt(m, minute).h }} - {{ scoreAt(m, minute).a }}</strong>
             <span class="t r">{{ m.away }}</span>
           </div>
         </div>
@@ -703,6 +742,60 @@ watch(view, (v) => v === 'mine' && loadMine());
   }
   .lgrid {
     grid-template-columns: 1fr;
+  }
+}
+.live {
+  position: relative;
+}
+.goal-banner {
+  position: absolute;
+  left: 50%;
+  top: 46px;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  border-radius: var(--pill);
+  background: linear-gradient(135deg, #ff7a45, #ff3d6e);
+  color: #fff;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 10px 30px rgb(255 61 110 / 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.goal-banner span {
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  letter-spacing: 0;
+  margin-left: 6px;
+  opacity: 0.9;
+}
+.goal-enter-active {
+  transition: transform 0.4s var(--ease), opacity 0.3s;
+}
+.goal-leave-active {
+  transition: opacity 0.5s;
+}
+.goal-enter-from {
+  transform: translateX(-50%) scale(0.4);
+  opacity: 0;
+}
+.goal-leave-to {
+  opacity: 0;
+}
+.bump {
+  animation: bump 0.5s var(--ease);
+}
+@keyframes bump {
+  0% { transform: scale(1.5); color: var(--coral); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bump {
+    animation: none;
   }
 }
 </style>

@@ -11,6 +11,9 @@ import { formatKES } from '@/utils/format';
 import { computePayout } from '@shared/money';
 import { CASINO_LIMITS, diceMultiplier, minesMultiplier } from '@shared/casino';
 import { t } from '@/i18n';
+import { sfx } from '@/utils/gameAudio';
+import GamesNav from '@/components/games/GamesNav.vue';
+import SoundToggles from '@/components/games/SoundToggles.vue';
 
 interface Fair { serverHash: string; clientSeed: string; nonce: number; serverSeed: string | null }
 interface Round {
@@ -55,16 +58,24 @@ const diceMult = computed(() => diceMultiplier(target.value, over.value, edge));
 const chanceOk = computed(() => chance.value >= CASINO_LIMITS.minChance && chance.value <= CASINO_LIMITS.maxChance);
 const lastDice = ref<Round | null>(null);
 const rolling = ref(false);
+// While rolling, the display spins through random numbers.
+const spin = ref('50.00');
+let spinTimer: ReturnType<typeof setInterval> | undefined;
 
 async function roll() {
   if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: '/casino' } });
   busy.value = true;
   error.value = null;
   rolling.value = true;
+  sfx.roll();
+  clearInterval(spinTimer);
+  spinTimer = setInterval(() => (spin.value = (Math.random() * 100).toFixed(2)), 45);
   try {
     const r = await post<{ round: Round; balance: number }>('/casino/dice', { stake: stake.value, target: target.value, over: over.value });
-    await new Promise((res) => setTimeout(res, 350)); // a short roll so the result can be seen landing
+    await new Promise((res) => setTimeout(res, 420)); // a short roll so the result can be seen landing
     lastDice.value = r.round;
+    if (r.round.status === 'won') (r.round.multiplier >= 5 ? sfx.bigWin : sfx.win)();
+    else sfx.lose();
     auth.setBalance(r.balance);
     history.value = [r.round, ...history.value].slice(0, 30);
   } catch (e) {
@@ -72,6 +83,7 @@ async function roll() {
   } finally {
     busy.value = false;
     rolling.value = false;
+    clearInterval(spinTimer);
   }
 }
 
@@ -79,6 +91,7 @@ async function roll() {
 const mineCount = ref(3);
 const mines = ref<Round | null>(null);
 const active = computed(() => mines.value?.status === 'active');
+const boardShake = ref(false);
 
 async function loadMines() {
   if (!auth.loggedIn) return;
@@ -96,6 +109,7 @@ async function startMines() {
   try {
     const r = await post<{ round: Round; balance: number }>('/casino/mines/start', { stake: stake.value, mines: mineCount.value });
     mines.value = r.round;
+    sfx.bet();
     auth.setBalance(r.balance);
   } catch (e) {
     fail(e);
@@ -110,6 +124,14 @@ async function reveal(tile: number) {
   try {
     const r = await post<{ round: Round; balance: number }>('/casino/mines/reveal', { tile });
     mines.value = r.round;
+    if (r.round.status === 'lost') {
+      sfx.bomb();
+      boardShake.value = true;
+      setTimeout(() => (boardShake.value = false), 520);
+    } else if (r.round.status === 'won') {
+      sfx.coins();
+      sfx.bigWin();
+    } else sfx.gem(r.round.mines!.revealed.length);
     auth.setBalance(r.balance);
     if (r.round.status !== 'active') history.value = [r.round, ...history.value].slice(0, 30);
   } catch (e) {
@@ -124,6 +146,8 @@ async function cashout() {
   try {
     const r = await post<{ round: Round; balance: number }>('/casino/mines/cashout');
     mines.value = r.round;
+    sfx.coins();
+    sfx.win();
     auth.setBalance(r.balance);
     history.value = [r.round, ...history.value].slice(0, 30);
     ui.toast(t('Cashed out {amount}', { amount: formatKES(r.round.payout) }), 'success');
@@ -157,13 +181,17 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
 
 <template>
   <div class="page casino">
+    <GamesNav />
     <header class="ch">
       <div>
         <span class="eyebrow">{{ $t('EchoStake originals') }}</span>
         <h1><AppIcon name="cards" :size="26" /> {{ $t('Casino') }}</h1>
         <p class="muted small">{{ $t('Simple, provably fair games. Every result can be checked.') }}</p>
       </div>
-      <button class="btn btn-ghost btn-sm" type="button" @click="fairOpen = true"><AppIcon name="shield" :size="16" /> {{ $t('Fairness') }}</button>
+      <div class="tools">
+        <SoundToggles theme="casino" />
+        <button class="btn btn-ghost btn-sm" type="button" @click="fairOpen = true"><AppIcon name="shield" :size="16" /> {{ $t('Fairness') }}</button>
+      </div>
     </header>
 
     <div v-if="ui.config.features.casino === false" class="alert alert-warn">{{ $t('Casino games are paused right now. Please check back soon.') }}</div>
@@ -226,7 +254,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       <section class="card stage">
         <template v-if="game === 'dice'">
           <div class="dice-stage">
-            <div class="roll num" :class="{ win: lastDice?.status === 'won', lose: lastDice?.status === 'lost', rolling }">{{ rolling ? '··.··' : lastDice ? lastDice.dice!.roll.toFixed(2) : '50.00' }}</div>
+            <div class="roll num" :class="{ win: lastDice?.status === 'won', lose: lastDice?.status === 'lost', rolling }">{{ rolling ? spin : lastDice ? lastDice.dice!.roll.toFixed(2) : '50.00' }}</div>
             <div class="track" aria-hidden="true">
               <span class="zone" :style="over ? { left: `${target}%`, right: '0' } : { left: '0', width: `${target}%` }" />
               <span class="tgt" :style="{ left: `${target}%` }" />
@@ -239,7 +267,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
           </div>
         </template>
         <template v-else>
-          <div class="mines-grid" role="grid" :aria-label="$t('Mines board')">
+          <div class="mines-grid" :class="{ shake: boardShake }" role="grid" :aria-label="$t('Mines board')">
             <button
               v-for="i in 25"
               :key="i - 1"
@@ -373,6 +401,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
 }
 .stage {
   padding: 20px;
+  overflow: hidden; /* win and shake animations stay inside the board */
   min-height: 360px;
   display: flex;
   flex-direction: column;
@@ -385,6 +414,10 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
   align-items: stretch;
 }
 .roll {
+  /* Only as wide as the number, so the win zoom can't push the page wider. */
+  align-self: center;
+  width: fit-content;
+  min-width: 4.6ch;
   font-family: var(--display);
   font-size: 64px;
   font-weight: 700;
@@ -540,6 +573,79 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
   .hrow > :nth-child(1),
   .hrow > :nth-child(3) {
     display: none;
+  }
+}
+/* ---- Motion ---- */
+.tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.roll.win {
+  animation: glow 0.9s var(--ease);
+}
+.roll.lose {
+  animation: nudge 0.4s ease-out;
+}
+@keyframes glow {
+  0% { transform: scale(1.25); text-shadow: 0 0 0 transparent; }
+  40% { text-shadow: 0 0 34px color-mix(in srgb, var(--success) 70%, transparent); }
+  100% { transform: scale(1); }
+}
+@keyframes nudge {
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+.tile.gem,
+.tile.mine,
+.tile.hit {
+  animation: flip 0.38s var(--ease);
+}
+.tile.gem :deep(svg) {
+  animation: gempop 0.5s var(--ease);
+}
+@keyframes flip {
+  0% { transform: rotateY(90deg) scale(0.9); }
+  100% { transform: rotateY(0) scale(1); }
+}
+@keyframes gempop {
+  0% { transform: scale(0.3); }
+  60% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+.tile.hit {
+  animation: flip 0.3s var(--ease), boomglow 0.8s ease-out;
+}
+@keyframes boomglow {
+  0% { box-shadow: 0 0 0 0 rgb(217 45 80 / 0.9); }
+  100% { box-shadow: 0 0 0 22px rgb(217 45 80 / 0); }
+}
+.mines-grid.shake {
+  animation: bshake 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes bshake {
+  20%, 80% { transform: translate3d(3px, 0, 0); }
+  40%, 60% { transform: translate3d(-5px, 2px, 0); }
+  50% { transform: translate3d(5px, -2px, 0); }
+}
+.result {
+  animation: rise 0.4s var(--ease);
+}
+@keyframes rise {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roll.win,
+  .roll.lose,
+  .tile.gem,
+  .tile.mine,
+  .tile.hit,
+  .tile.gem :deep(svg),
+  .mines-grid.shake,
+  .result {
+    animation: none;
   }
 }
 </style>

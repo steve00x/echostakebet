@@ -14,7 +14,9 @@ import { useLive } from '@/stores/live';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 import { load, save } from '@/utils/storage';
-import { sfx, soundOn } from '@/utils/crashSound';
+import { music, sfx } from '@/utils/gameAudio';
+import SoundToggles from '@/components/games/SoundToggles.vue';
+import GamesNav from '@/components/games/GamesNav.vue';
 
 const auth = useAuth();
 const live = useLive();
@@ -115,8 +117,13 @@ onMounted(async () => {
     const prev = state.value;
     applyState(s);
     if (prev && prev.phase !== s.phase) {
-      if (s.phase === 'running') sfx.takeoff();
-      else if (s.phase === 'crashed') sfx.crash();
+      if (s.phase === 'running') {
+        sfx.go();
+        sfx.engineStart();
+      } else if (s.phase === 'crashed') {
+        sfx.crash();
+        music.intensity(0);
+      }
     }
     if (s.phase === 'betting' && prev?.roundId !== s.roundId) players.value = [];
     if (s.phase === 'crashed') {
@@ -145,22 +152,34 @@ watch(() => auth.loggedIn, loadMine);
 watch(
   () => [bets[0]?.status, bets[1]?.status] as const,
   (now, before) => {
-    if (now.some((st, i) => st === 'cashed_out' && before[i] === 'active')) sfx.cashout();
+    const won = ([0, 1] as const).find((i) => now[i] === 'cashed_out' && before[i] === 'active');
+    if (won != null) {
+      sfx.cashout();
+      const b = bets[won]!;
+      celebrate.value = { id: Date.now(), text: `+${formatKES(b.payout)} at ${(b.cashoutAt ?? multiplier.value).toFixed(2)}x` };
+    }
   },
 );
 onBeforeUnmount(() => socketOff?.());
+
+// Engine pitch and music energy follow the multiplier.
+const celebrate = ref<{ id: number; text: string } | null>(null);
+watch(multiplier, (m) => {
+  if (state.value?.phase !== 'running') return;
+  sfx.engineSet(m);
+  music.intensity(Math.min(1, Math.log(m) / Math.log(10)));
+});
 
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
 <template>
   <div class="page crash">
+    <GamesNav />
     <div class="page-title">
       <h1><AppIcon name="rocket" /> {{ $t('Crash') }}</h1>
       <span class="small muted">{{ $t('Original EchoStake game · provably fair') }}</span>
-      <button class="btn btn-ghost btn-sm snd" :aria-pressed="soundOn" :aria-label="soundOn ? 'Turn sound off' : 'Turn sound on'" :title="soundOn ? 'Sound on' : 'Sound off'" @click="sfx.toggle()">
-        <AppIcon :name="soundOn ? 'volume' : 'mute'" :size="16" />
-      </button>
+      <SoundToggles theme="crash" class="snd" />
       <button class="btn btn-ghost btn-sm fair-btn" @click="openFair(history[0]?.roundId ?? null)"><AppIcon name="shield" :size="15" /> {{ $t('Fairness') }}</button>
     </div>
 
@@ -179,7 +198,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
           </button>
         </div>
 
-        <CrashStage :state="state" :now="serverNow" :betting-ms="BETTING_MS" :players="roundStats.count" :staked="roundStats.staked" @multiplier="multiplier = $event" />
+        <CrashStage :state="state" :now="serverNow" :betting-ms="BETTING_MS" :players="roundStats.count" :staked="roundStats.staked" @multiplier="multiplier = $event" @countdown="sfx.tick($event)" :celebrate="celebrate" />
 
         <div class="panels" :class="{ two: twoBets }">
           <CrashBetPanel :slot="0" :phase="state?.phase" :round-id="state?.roundId" :bet="bets[0]" :multiplier="multiplier" @change="bets[0] = $event" />
@@ -293,8 +312,6 @@ h1 {
 }
 .snd {
   margin-left: auto;
-  width: 34px;
-  padding: 0;
 }
 .snd + .fair-btn {
   margin-left: 0;

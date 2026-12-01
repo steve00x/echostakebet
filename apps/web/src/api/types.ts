@@ -93,6 +93,8 @@ export interface Promotion {
   ctaLabel: string;
   ctaLink: string;
   hue: number;
+  /** Optional banner artwork (a path under the site, e.g. /crash-hero.jpg). */
+  image?: string | null;
 }
 
 export interface JackpotView {

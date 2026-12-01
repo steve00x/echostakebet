@@ -148,7 +148,7 @@ export function seed(db: DB, now = Date.now(), rng: Rng = Math.random, source: '
   if (source === 'oddsapi') {
     // Real-data mode: competitions, teams and fixtures come from the feed.
     PROMOTIONS.forEach((p, i) =>
-      run(db, 'INSERT INTO promotions (slug, title, summary, body, cta_label, cta_link, hue, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p.slug, p.title, p.summary, p.body, p.cta_label, p.cta_link, p.hue, i),
+      run(db, 'INSERT INTO promotions (slug, title, summary, body, cta_label, cta_link, hue, sort, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', p.slug, p.title, p.summary, p.body, p.cta_label, p.cta_link, p.hue, i, p.slug === 'crash-rocket' ? '/crash-hero.jpg' : null),
     );
     return true;
   }
@@ -159,7 +159,7 @@ export function seed(db: DB, now = Date.now(), rng: Rng = Math.random, source: '
     run(db, 'INSERT INTO competitions (sport_id, category_id, slug, name, featured, teams) VALUES (?, ?, ?, ?, ?, ?)', sportId, catId, c.slug, c.name, c.featured ? 1 : 0, JSON.stringify(c.teams));
   }
   PROMOTIONS.forEach((p, i) =>
-    run(db, 'INSERT INTO promotions (slug, title, summary, body, cta_label, cta_link, hue, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p.slug, p.title, p.summary, p.body, p.cta_label, p.cta_link, p.hue, i),
+    run(db, 'INSERT INTO promotions (slug, title, summary, body, cta_label, cta_link, hue, sort, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', p.slug, p.title, p.summary, p.body, p.cta_label, p.cta_link, p.hue, i, p.slug === 'crash-rocket' ? '/crash-hero.jpg' : null),
   );
   ensureWorld(db, now, rng);
   for (const sport of SPORTS) {

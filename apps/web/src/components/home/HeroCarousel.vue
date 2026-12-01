@@ -11,7 +11,7 @@ import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 
-interface Slide { key: string; eyebrow: string; title: string; text: string; cta: string; to: string; theme: string; hue?: number; art: 'jackpot' | 'live' | 'crash' | 'offer' }
+interface Slide { key: string; eyebrow: string; title: string; text: string; cta: string; to: string; theme: string; hue?: number; art: 'jackpot' | 'live' | 'crash' | 'offer'; image?: string | null }
 
 const auth = useAuth();
 const ui = useUi();
@@ -35,9 +35,9 @@ const slides = computed<Slide[]>(() => {
     key: 'live', eyebrow: liveCount.value ? `${liveCount.value} matches live now` : 'Live betting',
     title: 'Bet as it happens.', text: 'Prices move with every attack. Cash out whenever you like.', cta: 'Go to live', to: '/live', theme: 'violet', art: 'live',
   });
-  list.push({ key: 'crash', eyebrow: 'Crash', title: 'Cash out before it crashes.', text: 'Two bets a round, auto cash-out and provably fair results.', cta: 'Play Crash', to: '/crash', theme: 'coral', art: 'crash' });
+  list.push({ key: 'crash', eyebrow: 'Crash', title: 'Cash out before it crashes.', text: 'Two bets a round, auto cash-out and provably fair results.', cta: 'Play Crash', to: '/crash', theme: 'coral', art: 'crash', image: '/crash-hero.jpg' });
   for (const p of promos.value.slice(0, 3)) {
-    list.push({ key: `p-${p.slug}`, eyebrow: 'Offer', title: p.title, text: p.summary, cta: p.ctaLabel || 'See offer', to: p.ctaLink || `/promotions/${p.slug}`, theme: 'offer', hue: p.hue, art: 'offer' });
+    list.push({ key: `p-${p.slug}`, eyebrow: 'Offer', title: p.title, text: p.summary, cta: p.ctaLabel || 'See offer', to: p.ctaLink || `/promotions/${p.slug}`, theme: 'offer', hue: p.hue, art: 'offer', image: p.image });
   }
   return list;
 });
@@ -86,8 +86,8 @@ const onTouchEnd = (e: TouchEvent) => {
         v-for="(s, i) in slides"
         :key="s.key"
         class="slide"
-        :class="[`t-${s.theme}`]"
-        :style="s.hue != null ? { '--h': s.hue } : undefined"
+        :class="[`t-${s.theme}`, { pic: s.image }]"
+        :style="{ ...(s.hue != null ? { '--h': s.hue } : {}), ...(s.image ? { '--img': `url(${s.image})` } : {}) }"
         role="group"
         aria-roledescription="slide"
         :aria-label="`${i + 1} of ${slides.length}`"
@@ -101,7 +101,7 @@ const onTouchEnd = (e: TouchEvent) => {
           <RouterLink :to="s.to" class="btn cta">{{ $t(s.cta) }} <AppIcon name="chevron-right" :size="16" /></RouterLink>
         </div>
         <!-- Decorative artwork, drawn in code so there are no image assets to license. -->
-        <svg class="art" viewBox="0 0 300 220" aria-hidden="true">
+        <svg v-if="!s.image" class="art" viewBox="0 0 300 220" aria-hidden="true">
           <template v-if="s.art === 'jackpot'">
             <circle cx="190" cy="110" r="92" class="ring r1" /><circle cx="190" cy="110" r="66" class="ring r2" /><circle cx="190" cy="110" r="40" class="ring r3" />
             <path d="M160 92h60v14a30 30 0 0 1-60 0zM172 140h36v10h-36zM182 128h16v12h-16z" class="solid" />
@@ -181,6 +181,25 @@ const onTouchEnd = (e: TouchEvent) => {
 }
 .t-offer {
   background: radial-gradient(110% 130% at 100% 0%, hsl(calc((var(--h) + 40) * 1deg) 85% 62%) 0%, transparent 55%), linear-gradient(120deg, hsl(calc(var(--h) * 1deg) 60% 32%), hsl(calc((var(--h) + 20) * 1deg) 70% 48%));
+}
+/* Artwork slides: the picture fills the slide; a dark fade behind the copy keeps it readable. */
+.slide.pic {
+  color: #fff;
+  background:
+    linear-gradient(90deg, rgb(10 6 20 / 0.92) 0%, rgb(10 6 20 / 0.72) 38%, rgb(10 6 20 / 0.1) 75%),
+    var(--img) right center / cover no-repeat,
+    #0f0c17;
+}
+.slide.pic h2 {
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.5);
+}
+@media (max-width: 640px) {
+  .slide.pic {
+    background:
+      linear-gradient(0deg, rgb(10 6 20 / 0.94) 0%, rgb(10 6 20 / 0.7) 55%, rgb(10 6 20 / 0.25) 100%),
+      var(--img) 70% center / cover no-repeat,
+      #0f0c17;
+  }
 }
 .copy {
   position: relative;
