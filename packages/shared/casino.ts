@@ -46,3 +46,30 @@ export function minesMultiplier(safe: number, mines: number, edge: number, tiles
   for (let i = 0; i < safe; i++) m *= (tiles - i) / (tiles - mines - i);
   return r4((1 - edge) * m);
 }
+
+// ---- Two dice (real six-sided dice) ----
+export type TwoDiceBet = 'under' | 'seven' | 'over' | 'doubles' | 'sum';
+export const dieFace = (f: number) => Math.floor(f * 6) + 1;
+
+/** Ways (out of 36) that each bet wins. */
+export function twoDiceWays(bet: TwoDiceBet, sum?: number): number {
+  if (bet === 'under' || bet === 'over') return 15; // 2-6 or 8-12
+  if (bet === 'seven' || bet === 'doubles') return 6;
+  const n = sum ?? 0;
+  return n >= 2 && n <= 12 ? 6 - Math.abs(7 - n) : 0;
+}
+
+export function twoDiceWins(bet: TwoDiceBet, a: number, b: number, sum?: number): boolean {
+  const s = a + b;
+  if (bet === 'under') return s < 7;
+  if (bet === 'over') return s > 7;
+  if (bet === 'seven') return s === 7;
+  if (bet === 'doubles') return a === b;
+  return s === sum;
+}
+
+/** Fair odds (36 / ways) less the house edge, to 2 decimals (rounded down). */
+export function twoDiceMultiplier(bet: TwoDiceBet, edge: number, sum?: number): number {
+  const ways = twoDiceWays(bet, sum);
+  return ways ? Math.floor((1 - edge) * (36 / ways) * 100) / 100 : 0;
+}

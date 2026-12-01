@@ -22,3 +22,8 @@ export async function verifyDice(serverSeed: string, clientSeed: string, nonce: 
 export async function verifyMines(serverSeed: string, clientSeed: string, nonce: number, mines: number) {
   return minePositions(await floats(serverSeed, clientSeed, nonce, 25), mines);
 }
+
+export async function verifyTwoDice(serverSeed: string, clientSeed: string, nonce: number): Promise<[number, number]> {
+  const [a, b] = await floats(serverSeed, clientSeed, nonce, 2);
+  return [Math.floor(a! * 6) + 1, Math.floor(b! * 6) + 1];
+}

@@ -39,7 +39,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       features: {
         betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
         builder: s.builderEnabled, partialCashout: s.partialCashoutEnabled,
-        virtuals: s.virtualsEnabled, casino: s.casinoEnabled, admin2fa: config.admin2faRequired,
+        virtuals: s.virtualsEnabled, casino: s.casinoEnabled, ludo: s.ludoEnabled, admin2fa: config.admin2faRequired,
       },
       bonuses: {
         welcome: { enabled: s.welcomeBonusEnabled, pct: s.welcomeBonusPct, maxKes: s.welcomeBonusMaxKes, minDepositKes: s.welcomeMinDepositKes },

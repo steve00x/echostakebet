@@ -18,7 +18,7 @@ interface Settings {
   builderEnabled: boolean; builderMargin: number; partialCashoutEnabled: boolean;
   withdrawReviewKes: number; withdrawDailyCount: number; withdrawReviewNewAccountHours: number; withdrawReviewPlaythrough: boolean; withdrawReviewSharedIp: number;
   crashTournamentEnabled: boolean; crashTournamentMinStakeKes: number; crashTournamentPrizesKes: number[];
-  virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number;
+  virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number; ludoEnabled: boolean; ludoMultiplier: number;
 }
 
 const ui = useUi();
@@ -49,6 +49,7 @@ const TOGGLES = [
   { key: 'bettingEnabled', label: 'Sports betting', hint: 'Turn off to pause all new bets (cash outs and settlement continue).' },
   { key: 'crashEnabled', label: 'Crash game', hint: 'Turn off to stop new crash bets.' },
   { key: 'virtualsEnabled', label: 'Virtual football', hint: 'Turn off to stop new virtual bets (rounds already bet on still settle).' },
+  { key: 'ludoEnabled', label: 'Ludo', hint: 'Turn off to stop new Ludo games (games in progress can still be finished).' },
   { key: 'casinoEnabled', label: 'Casino (Dice, Mines)', hint: 'Turn off to stop new casino games (a Mines game in progress can still be finished).' },
   { key: 'registrationsEnabled', label: 'New registrations', hint: 'Turn off to temporarily close sign-ups.' },
 ] as const;
@@ -193,8 +194,9 @@ function reset() {
       <div class="grid">
         <div class="field"><label for="s-vm">Virtual football margin (0–0.3)</label><input id="s-vm" v-model.number="form.virtualsMargin" class="input" type="number" step="0.01" min="0" max="0.3" /></div>
         <div class="field"><label for="s-ce">Casino house edge (0.005–0.1)</label><input id="s-ce" v-model.number="form.casinoEdge" class="input" type="number" step="0.005" min="0.005" max="0.1" /></div>
+        <div class="field"><label for="s-lm">Ludo win multiplier (1.2–1.98)</label><input id="s-lm" v-model.number="form.ludoMultiplier" class="input" type="number" step="0.01" min="1.2" max="1.98" /></div>
       </div>
-      <p class="muted small">A new virtual margin applies to rounds created after you save (about 9 minutes ahead).</p>
+      <p class="muted small">A new virtual margin applies to rounds created after you save (about 9 minutes ahead). The Ludo multiplier applies to new games; skilled players can beat the computer more than half the time, so watch Ludo on the Finance page.</p>
     </section>
 
     <section class="card card-pad">

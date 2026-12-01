@@ -11,6 +11,8 @@ import { listFreeBets, referralSummary } from '../services/bonuses.ts';
 import { answer } from '../services/assistant.ts';
 import { tournament } from '../services/tournament.ts';
 import { Casino } from '../services/casino.ts';
+import { Ludo, LUDO_LIMITS } from '../services/ludo.ts';
+import { getSettings } from '../services/settings.ts';
 import { statementCsv, statementData, statementPdf } from '../services/statement.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
@@ -338,6 +340,11 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
     const b = parse(z.object({ stake: wholeKes, target: z.number().min(0).max(100), over: z.boolean() }), req.body);
     return casino.dice(userId, b);
   });
+  app.post('/casino/twodice', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ stake: wholeKes, bet: z.enum(['under', 'seven', 'over', 'doubles', 'sum']), sum: z.number().int().min(2).max(12).optional() }), req.body);
+    return casino.twoDice(userId, b);
+  });
   app.get('/casino/mines', async (req) => ({ round: casino.activeMines(await requireUser(req)) }));
   app.post('/casino/mines/start', casinoLimit, async (req) => {
     const userId = await requireUser(req);
@@ -351,6 +358,27 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   app.post('/casino/mines/cashout', async (req) => casino.minesCashout(await requireUser(req)));
   app.get('/casino/history', async (req) => ({ items: casino.history(await requireUser(req)) }));
+
+  // ---- Ludo against the computer ----
+  const ludo = new Ludo(db);
+  app.get('/ludo', async (req) => {
+    const userId = req.headers.authorization ? await requireUser(req) : null;
+    const s = getSettings(db);
+    return { game: userId ? ludo.active(userId) : null, config: { enabled: s.ludoEnabled, multiplier: s.ludoMultiplier, ...LUDO_LIMITS } };
+  });
+  app.post('/ludo/start', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ stake: wholeKes, mode: z.enum(['quick', 'classic']).default('quick') }), req.body);
+    return ludo.start(userId, b);
+  });
+  app.post('/ludo/roll', casinoLimit, async (req) => ludo.rollDice(await requireUser(req)));
+  app.post('/ludo/move', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ token: z.number().int().min(0).max(3) }), req.body);
+    return ludo.moveToken(userId, b.token);
+  });
+  app.post('/ludo/resign', async (req) => ludo.resign(await requireUser(req)));
+  app.get('/ludo/history', async (req) => ({ items: ludo.history(await requireUser(req)) }));
 
   // ---- Virtual football ----
   const vSel = z.object({ matchId: z.number().int().positive(), market: z.enum(['1X2', 'OU', 'GG']), pick: z.string().min(1).max(2) });

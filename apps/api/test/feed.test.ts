@@ -294,7 +294,11 @@ describe('feed scheduler', () => {
     const log: string[] = [];
     const feed = new Feed(db, fakeClient(log), [EPL]);
     feed.init();
-    const now = Date.now();
+    // The budget is per Nairobi day; keep "now + 2 hours" on the same day so the
+    // check doesn't fail late at night when the budget would reset at midnight.
+    const EAT = 3 * HOUR;
+    const dayEnd = Math.floor((Date.now() + EAT) / (24 * HOUR)) * 24 * HOUR - EAT + 24 * HOUR;
+    const now = Math.min(Date.now(), dayEnd - 2 * HOUR - 60_000);
     await feed.tick(now);
     // League odds, then per-match extras for the featured league (s1/odds).
     expect(log).toEqual(['soccer_epl/events', 'soccer_epl/odds', 's1/odds']);

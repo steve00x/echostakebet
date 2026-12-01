@@ -72,6 +72,11 @@ export const settingsSchema = z.object({
   casinoEnabled: z.boolean(),
   /** House edge on dice and mines multipliers. */
   casinoEdge: z.number().min(0.005).max(0.1),
+
+  // ---- Ludo against the computer ----
+  ludoEnabled: z.boolean(),
+  /** Paid (before tax) when the player beats the computer. */
+  ludoMultiplier: z.number().min(1.2).max(1.98),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -117,6 +122,8 @@ const defaults = (): PlatformSettings => ({
   virtualsMargin: 0.1,
   casinoEnabled: true,
   casinoEdge: 0.03,
+  ludoEnabled: true,
+  ludoMultiplier: 1.9,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();

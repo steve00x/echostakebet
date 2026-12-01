@@ -203,7 +203,57 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL,
     settled_at INTEGER
   )`);
+  // Two-dice game: widen the game check (SQLite can't alter a CHECK, so rebuild once).
+  const casinoSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'casino_rounds'").get() as Row | undefined)?.sql ?? '';
+  if (casinoSql && !casinoSql.includes('twodice')) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec(`BEGIN IMMEDIATE;
+      DROP INDEX IF EXISTS casino_one_active_mines;
+      CREATE TABLE casino_rounds_v2 (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        game TEXT NOT NULL CHECK (game IN ('dice', 'mines', 'twodice')),
+        seed_id INTEGER NOT NULL REFERENCES casino_seeds(id),
+        nonce INTEGER NOT NULL,
+        stake INTEGER NOT NULL,
+        params TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT '{}',
+        multiplier REAL NOT NULL DEFAULT 0,
+        payout INTEGER NOT NULL DEFAULT 0,
+        wht INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('active', 'won', 'lost')),
+        created_at INTEGER NOT NULL,
+        settled_at INTEGER
+      );
+      INSERT INTO casino_rounds_v2 SELECT id, user_id, game, seed_id, nonce, stake, params, state, multiplier, payout, wht, status, created_at, settled_at FROM casino_rounds;
+      DROP TABLE casino_rounds;
+      ALTER TABLE casino_rounds_v2 RENAME TO casino_rounds;
+      COMMIT;`);
+    db.exec('PRAGMA foreign_keys = ON');
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS casino_one_active_mines ON casino_rounds(user_id) WHERE game = 'mines' AND status = 'active'");
+  }
   db.exec('CREATE INDEX IF NOT EXISTS casino_rounds_user ON casino_rounds(user_id, id)');
+
+  // ---- Ludo against the computer ----
+  db.exec(`CREATE TABLE IF NOT EXISTS ludo_games (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    mode TEXT NOT NULL CHECK (mode IN ('quick', 'classic')),
+    stake INTEGER NOT NULL,
+    multiplier REAL NOT NULL,
+    server_seed TEXT NOT NULL,
+    server_hash TEXT NOT NULL,
+    client_seed TEXT NOT NULL,
+    state TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'won', 'lost')),
+    payout INTEGER NOT NULL DEFAULT 0,
+    wht INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    settled_at INTEGER
+  )`);
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ludo_one_active ON ludo_games(user_id) WHERE status = 'active'");
+  db.exec('CREATE INDEX IF NOT EXISTS ludo_user ON ludo_games(user_id, id)');
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS casino_one_active_mines ON casino_rounds(user_id) WHERE game = 'mines' AND status = 'active'");
 }
 

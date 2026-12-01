@@ -559,6 +559,7 @@ watch(view, (v) => v === 'mine' && loadMine());
 }
 .chip {
   flex: 1;
+  justify-content: center;
   text-align: center;
   border: 1px solid var(--border);
   background: none;

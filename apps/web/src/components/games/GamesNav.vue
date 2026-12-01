@@ -9,7 +9,9 @@ const items = [
   { to: '/games', label: 'All games', icon: 'gamepad', on: () => route.path === '/games' },
   { to: '/crash', label: 'Crash', icon: 'rocket', on: () => route.path.startsWith('/crash') },
   { to: '/virtuals', label: 'Virtual football', icon: 'soccer', on: () => route.path.startsWith('/virtuals') },
-  { to: '/casino?game=dice', label: 'Dice', icon: 'dice', on: () => route.path === '/casino' && route.query.game !== 'mines' },
+  { to: '/ludo', label: 'Ludo', icon: 'gamepad', on: () => route.path.startsWith('/ludo') },
+  { to: '/casino?game=dice', label: 'Dice', icon: 'dice', on: () => route.path === '/casino' && (!route.query.game || route.query.game === 'dice') },
+  { to: '/casino?game=roll', label: 'Number Roll', icon: 'chart', on: () => route.path === '/casino' && route.query.game === 'roll' },
   { to: '/casino?game=mines', label: 'Mines', icon: 'gem', on: () => route.path === '/casino' && route.query.game === 'mines' },
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy', on: () => route.path.startsWith('/jackpots') },
 ];

@@ -62,12 +62,19 @@ const kickIn = computed(() => {
         <div class="info"><strong>{{ $t('Virtual football') }}</strong><span class="small muted">{{ kickIn ? $t('Next kick-off in {t}', { t: kickIn }) : $t('A new round every 3 minutes') }}</span></div>
       </RouterLink>
 
+      <RouterLink to="/ludo" class="tile ludo">
+        <div class="art" aria-hidden="true">
+          <span class="lboard"><i class="q r" /><i class="q g" /><i class="q b" /><i class="q y" /><b class="tk tr" /><b class="tk ty" /></span>
+        </div>
+        <div class="info"><strong>{{ $t('Ludo') }}</strong><span class="small muted">{{ $t('Beat the computer, win 1.9x') }}</span></div>
+      </RouterLink>
+
       <RouterLink to="/casino?game=dice" class="tile dice">
         <div class="art" aria-hidden="true">
           <span class="die d1"><i /><i /><i /><i /><i /></span>
           <span class="die d2"><i /><i /><i /></span>
         </div>
-        <div class="info"><strong>{{ $t('Dice') }}</strong><span class="small muted">{{ $t('Pick your odds, roll under or over') }}</span></div>
+        <div class="info"><strong>{{ $t('Dice') }}</strong><span class="small muted">{{ $t('Two dice: bet on the total or doubles') }}</span></div>
       </RouterLink>
 
       <RouterLink to="/casino?game=mines" class="tile mines">
@@ -255,6 +262,46 @@ const kickIn = computed(() => {
   70% { transform: rotate(-20deg) translateY(-14px); }
   85% { transform: rotate(12deg) translateY(0); }
 }
+.ludo .art {
+  background: linear-gradient(135deg, #2a1f45, #3b2a8f);
+}
+.lboard {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 12px;
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #fbfaff;
+  transform: rotate(-8deg);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.35);
+}
+.q {
+  border-radius: 6px;
+}
+.q.r { background: #e5402f; }
+.q.g { background: #2fb36b; }
+.q.b { background: #2f7de0; }
+.q.y { background: #f2b42a; }
+.tk {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.4);
+  animation: hop 2.4s ease-in-out infinite;
+}
+.tk.tr { background: #e5402f; left: 14px; top: 14px; }
+.tk.ty { background: #f2b42a; right: 14px; bottom: 14px; animation-delay: 1.2s; }
+@keyframes hop {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(22px, -6px); }
+  50% { transform: translate(44px, 0); }
+  75% { transform: translate(22px, 6px); }
+}
 .mines .art {
   background: linear-gradient(135deg, #1a1430, #2c2442);
   grid-template-columns: repeat(5, 26px);
@@ -295,6 +342,7 @@ const kickIn = computed(() => {
 }
 @media (prefers-reduced-motion: reduce) {
   .ball,
+  .tk,
   .die,
   .cell.g,
   .jp .art :deep(svg) {

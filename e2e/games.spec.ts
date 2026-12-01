@@ -54,10 +54,19 @@ test('casino: roll dice, play mines, and verify a game after changing seeds', as
   await registerAndDeposit(page, '500');
   await page.goto('/casino');
   await expect(page.getByRole('heading', { name: /Casino/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Roll', exact: true }).click();
-  await expect(page.locator('.result')).toHaveText(/You won KES|No win this time/);
+  // Two real dice.
+  await page.getByRole('radio', { name: /Doubles/ }).click();
+  await page.getByRole('button', { name: 'Roll the dice' }).click();
+  await expect(page.locator('.result')).toHaveText(/You won KES|No win this time/, { timeout: 10_000 });
+  await expect(page.getByRole('img', { name: /Die showing [1-6]/ })).toHaveCount(2);
   await noHorizontalScroll(page);
   await shot(page, 'casino-dice');
+
+  // Number Roll (0-100).
+  await page.getByRole('tab', { name: 'Number Roll' }).click();
+  await page.getByRole('button', { name: 'Roll', exact: true }).click();
+  await expect(page.locator('.result')).toHaveText(/You won KES|No win this time/);
+  await shot(page, 'casino-roll');
 
   await page.getByRole('tab', { name: 'Mines' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();

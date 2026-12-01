@@ -14,7 +14,7 @@ export const PRODUCTS = ['sports', 'crash', 'virtuals', 'casino'] as const;
 export type Product = (typeof PRODUCTS)[number];
 
 // Which product a ledger row belongs to, from its reference.
-const PRODUCT_SQL = `CASE WHEN ref LIKE 'crash:%' THEN 'crash' WHEN ref LIKE 'virtual:%' THEN 'virtuals' WHEN ref LIKE 'casino:%' THEN 'casino' ELSE 'sports' END`;
+const PRODUCT_SQL = `CASE WHEN ref LIKE 'crash:%' THEN 'crash' WHEN ref LIKE 'virtual:%' THEN 'virtuals' WHEN ref LIKE 'casino:%' OR ref LIKE 'ludo:%' THEN 'casino' ELSE 'sports' END`;
 const STAKE = "('bet_stake','crash_stake','virtual_stake','casino_stake')";
 const RETURN = "('bet_payout','cashout','bet_refund','crash_payout','virtual_payout','casino_payout')";
 

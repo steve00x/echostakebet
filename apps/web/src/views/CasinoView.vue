@@ -9,7 +9,8 @@ import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 import { computePayout } from '@shared/money';
-import { CASINO_LIMITS, diceMultiplier, minesMultiplier } from '@shared/casino';
+import { CASINO_LIMITS, diceMultiplier, minesMultiplier, twoDiceMultiplier, type TwoDiceBet } from '@shared/casino';
+import DiceCube from '@/components/games/DiceCube.vue';
 import { t } from '@/i18n';
 import { sfx } from '@/utils/gameAudio';
 import GamesNav from '@/components/games/GamesNav.vue';
@@ -17,8 +18,9 @@ import SoundToggles from '@/components/games/SoundToggles.vue';
 
 interface Fair { serverHash: string; clientSeed: string; nonce: number; serverSeed: string | null }
 interface Round {
-  id: number; game: 'dice' | 'mines'; stake: number; status: string; multiplier: number; payout: number; createdAt: number; fairness: Fair;
+  id: number; game: 'dice' | 'mines' | 'twodice'; stake: number; status: string; multiplier: number; payout: number; createdAt: number; fairness: Fair;
   dice?: { target: number; over: boolean; roll: number; chance: number; payoutMultiplier: number };
+  twoDice?: { bet: TwoDiceBet; sum: number | null; dice: [number, number]; payoutMultiplier: number };
   mines?: { count: number; revealed: number[]; hit: number | null; mines: number[] | null; current: number; next: number | null };
 }
 
@@ -26,7 +28,9 @@ const auth = useAuth();
 const ui = useUi();
 const route = useRoute();
 const router = useRouter();
-const game = ref<'dice' | 'mines'>(route.query.game === 'mines' ? 'mines' : 'dice');
+// 'dice' = two real dice; 'roll' = the 0-100 number game; 'mines'.
+const game = ref<'dice' | 'roll' | 'mines'>(route.query.game === 'mines' ? 'mines' : route.query.game === 'roll' ? 'roll' : 'dice');
+watch(() => route.query.game, (g) => (game.value = g === 'mines' ? 'mines' : g === 'roll' ? 'roll' : 'dice'));
 watch(game, (g) => router.replace({ query: { game: g } }));
 const edge = 0.03; // shown estimate; the server applies the configured edge
 const stake = ref(20);
@@ -86,6 +90,50 @@ async function roll() {
     clearInterval(spinTimer);
   }
 }
+
+// ---- Two dice ----
+const tdBet = ref<TwoDiceBet>('over');
+const tdSum = ref(7);
+const tdOptions = computed(() => [
+  { bet: 'under' as const, label: t('Under 7'), hint: '2 – 6' },
+  { bet: 'seven' as const, label: t('Exactly 7'), hint: '7' },
+  { bet: 'over' as const, label: t('Over 7'), hint: '8 – 12' },
+  { bet: 'doubles' as const, label: t('Doubles'), hint: '1-1 … 6-6' },
+].map((o) => ({ ...o, mult: twoDiceMultiplier(o.bet, edge) })));
+const tdMult = computed(() => twoDiceMultiplier(tdBet.value, edge, tdSum.value));
+const lastTwo = ref<Round | null>(null);
+const tdRolling = ref(false);
+const tdFaces = ref<[number, number]>([5, 2]);
+async function rollTwo() {
+  if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: '/casino?game=dice' } });
+  busy.value = true;
+  error.value = null;
+  tdRolling.value = true;
+  sfx.roll();
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/twodice', { stake: stake.value, bet: tdBet.value, ...(tdBet.value === 'sum' ? { sum: tdSum.value } : {}) });
+    await new Promise((res) => setTimeout(res, 650)); // let the dice tumble
+    tdFaces.value = r.round.twoDice!.dice;
+    tdRolling.value = false;
+    await new Promise((res) => setTimeout(res, 700)); // and land before the result shows
+    lastTwo.value = r.round;
+    auth.setBalance(r.balance);
+    history.value = [r.round, ...history.value].slice(0, 30);
+    if (r.round.status === 'won') (r.round.multiplier >= 5 ? sfx.bigWin : sfx.win)();
+    else sfx.lose();
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+    tdRolling.value = false;
+  }
+}
+const gameName = (g: Round['game']) => (g === 'twodice' ? t('Dice') : g === 'dice' ? t('Number Roll') : t('Mines'));
+const betName = (r: Round) => {
+  const b = r.twoDice!;
+  const name = b.bet === 'sum' ? t('Total {n}', { n: b.sum ?? 0 }) : (tdOptions.value.find((o) => o.bet === b.bet)?.label ?? b.bet);
+  return `${name} · ${b.dice[0]} + ${b.dice[1]} = ${b.dice[0] + b.dice[1]}`;
+};
 
 // ---- Mines ----
 const mineCount = ref(3);
@@ -198,6 +246,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
 
     <div class="seg" role="tablist" :aria-label="$t('Casino games')">
       <button class="seg-btn" :class="{ active: game === 'dice' }" role="tab" :aria-selected="game === 'dice'" @click="game = 'dice'"><AppIcon name="dice" :size="16" /> {{ $t('Dice') }}</button>
+      <button class="seg-btn" :class="{ active: game === 'roll' }" role="tab" :aria-selected="game === 'roll'" @click="game = 'roll'"><AppIcon name="chart" :size="16" /> {{ $t('Number Roll') }}</button>
       <button class="seg-btn" :class="{ active: game === 'mines' }" role="tab" :aria-selected="game === 'mines'" @click="game = 'mines'"><AppIcon name="gem" :size="16" /> {{ $t('Mines') }}</button>
     </div>
 
@@ -215,6 +264,28 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
         </div>
 
         <template v-if="game === 'dice'">
+          <div class="bets" role="radiogroup" :aria-label="$t('Your bet')">
+            <button v-for="o in tdOptions" :key="o.bet" type="button" class="bet" :class="{ on: tdBet === o.bet }" role="radio" :aria-checked="tdBet === o.bet" @click="tdBet = o.bet">
+              <strong>{{ o.label }}</strong><span class="small muted">{{ o.hint }}</span><span class="num mult">{{ o.mult.toFixed(2) }}x</span>
+            </button>
+            <button type="button" class="bet wide" :class="{ on: tdBet === 'sum' }" role="radio" :aria-checked="tdBet === 'sum'" @click="tdBet = 'sum'">
+              <strong>{{ $t('Exact total') }}</strong>
+              <span class="sums">
+                <span v-for="n in 11" :key="n" class="sum num" :class="{ on: tdBet === 'sum' && tdSum === n + 1 }" @click.stop="tdBet = 'sum'; tdSum = n + 1">{{ n + 1 }}</span>
+              </span>
+              <span class="num mult">{{ twoDiceMultiplier('sum', edge, tdSum).toFixed(2) }}x</span>
+            </button>
+          </div>
+          <div class="facts">
+            <div><span class="small muted">{{ $t('Your bet') }}</span><strong>{{ tdBet === 'sum' ? $t('Total {n}', { n: tdSum }) : tdOptions.find((o) => o.bet === tdBet)?.label }}</strong></div>
+            <div><span class="small muted">{{ $t('Multiplier') }}</span><strong class="num">{{ tdMult.toFixed(2) }}x</strong></div>
+            <div><span class="small muted">{{ $t('Win after tax') }}</span><strong class="num up">{{ formatKES(net(tdMult)) }}</strong></div>
+          </div>
+          <div v-if="error" class="alert alert-error small">{{ error }}</div>
+          <button class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !stake" @click="rollTwo">{{ auth.loggedIn ? $t('Roll the dice') : $t('Log in to play') }}</button>
+        </template>
+
+        <template v-else-if="game === 'roll'">
           <div class="seg small-seg" role="group" :aria-label="$t('Roll direction')">
             <button class="seg-btn" :class="{ active: !over }" :aria-pressed="!over" @click="over = false">{{ $t('Roll under') }}</button>
             <button class="seg-btn" :class="{ active: over }" :aria-pressed="over" @click="over = true">{{ $t('Roll over') }}</button>
@@ -253,6 +324,21 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       <!-- Game board -->
       <section class="card stage">
         <template v-if="game === 'dice'">
+          <div class="two-stage">
+            <div class="table">
+              <DiceCube :value="tdFaces[0]" :rolling="tdRolling" :size="96" />
+              <DiceCube :value="tdFaces[1]" :rolling="tdRolling" :size="96" tone="red" />
+            </div>
+            <div class="total" :class="lastTwo && !tdRolling ? lastTwo.status : ''">
+              <span class="small muted">{{ $t('Total') }}</span>
+              <strong class="num">{{ tdRolling ? '…' : tdFaces[0] + tdFaces[1] }}</strong>
+            </div>
+            <p v-if="lastTwo && !tdRolling && !busy" class="result" :class="lastTwo.status" role="status">
+              {{ lastTwo.status === 'won' ? $t('You won {amount}', { amount: formatKES(lastTwo.payout) }) : $t('No win this time') }}
+            </p>
+          </div>
+        </template>
+        <template v-else-if="game === 'roll'">
           <div class="dice-stage">
             <div class="roll num" :class="{ win: lastDice?.status === 'won', lose: lastDice?.status === 'lost', rolling }">{{ rolling ? spin : lastDice ? lastDice.dice!.roll.toFixed(2) : '50.00' }}</div>
             <div class="track" aria-hidden="true">
@@ -294,8 +380,8 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       <div v-else-if="!history.length" class="empty small">{{ $t('No games yet.') }}</div>
       <div v-for="h in history" :key="h.id" class="hrow">
         <span class="muted small">{{ timeOf(h.createdAt) }}</span>
-        <span><AppIcon :name="h.game === 'dice' ? 'dice' : 'gem'" :size="14" /> {{ h.game === 'dice' ? $t('Dice') : $t('Mines') }} #{{ h.id }}</span>
-        <span class="small muted">{{ h.game === 'dice' ? `${h.dice!.over ? '>' : '<'} ${h.dice!.target} · ${h.dice!.roll.toFixed(2)}` : $t('{n} mines · {k} tiles', { n: h.mines!.count, k: h.mines!.revealed.length }) }}</span>
+        <span><AppIcon :name="h.game === 'mines' ? 'gem' : h.game === 'dice' ? 'chart' : 'dice'" :size="14" /> {{ gameName(h.game) }} #{{ h.id }}</span>
+        <span class="small muted">{{ h.game === 'twodice' ? betName(h) : h.game === 'dice' ? `${h.dice!.over ? '>' : '<'} ${h.dice!.target} · ${h.dice!.roll.toFixed(2)}` : $t('{n} mines · {k} tiles', { n: h.mines!.count, k: h.mines!.revealed.length }) }}</span>
         <span class="num">{{ formatKES(h.stake) }}</span>
         <strong class="num" :class="h.status === 'won' ? 'up' : 'down'">{{ h.status === 'won' ? `+${formatKES(h.payout)}` : $t('Lost') }}</strong>
       </div>
@@ -357,6 +443,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
 }
 .chip {
   flex: 1;
+  justify-content: center;
   text-align: center;
   border: 1px solid var(--border);
   background: none;
@@ -646,6 +733,93 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
   .mines-grid.shake,
   .result {
     animation: none;
+  }
+}
+/* ---- Two dice ---- */
+.bets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  transition: border-color 0.2s, background 0.2s;
+}
+.bet.on {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+}
+.bet .mult {
+  font-weight: 800;
+  color: var(--coral);
+}
+.bet.wide {
+  grid-column: 1 / -1;
+}
+.sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.sum {
+  min-width: 30px;
+  padding: 4px 0;
+  border-radius: 8px;
+  text-align: center;
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  background: var(--surface-3);
+  cursor: pointer;
+}
+.sum.on {
+  background: var(--coral);
+  color: var(--coral-ink);
+}
+.two-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.table {
+  display: flex;
+  gap: 34px;
+  justify-content: center;
+  padding: 34px 40px;
+  border-radius: 22px;
+  background: radial-gradient(circle at 50% 40%, #1c7a48, #0f4a2c 75%);
+  box-shadow: inset 0 0 0 6px #6b3e1f, inset 0 0 0 9px #3b220f, 0 12px 30px rgb(0 0 0 / 0.35);
+}
+.total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.total strong {
+  font-family: var(--display);
+  font-size: 44px;
+  line-height: 1;
+}
+.total.won strong {
+  color: var(--success);
+}
+.total.lost strong {
+  color: var(--danger);
+}
+@media (max-width: 480px) {
+  .table {
+    gap: 22px;
+    padding: 26px 24px;
   }
 }
 </style>

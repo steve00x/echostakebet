@@ -37,6 +37,7 @@ const products = [
   { to: '/games', label: 'Games', icon: 'gamepad' },
   { to: '/crash', label: 'Crash', icon: 'rocket' },
   { to: '/virtuals', label: 'Virtuals', icon: 'gamepad' },
+  { to: '/ludo', label: 'Ludo', icon: 'gamepad' },
   { to: '/casino', label: 'Casino', icon: 'dice' },
   { to: '/promotions', label: 'Offers', icon: 'gift' },
   { to: '/results', label: 'Results', icon: 'list' },
