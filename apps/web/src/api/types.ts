@@ -64,6 +64,8 @@ export interface Bet {
   } | null;
   cashout?: { gross: number; wht: number; payout: number } | null;
   freeBet?: boolean;
+  /** Code others can use to load the same selections (made on first share). */
+  shareCode?: string | null;
   builder?: boolean;
   cashedOutPart?: number;
 }

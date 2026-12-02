@@ -446,6 +446,9 @@ function migrate(db: DB): void {
   // ---- Admin alerts (throttled per kind) ----
   db.exec('CREATE TABLE IF NOT EXISTS admin_alerts (kind TEXT PRIMARY KEY, last_at INTEGER NOT NULL)');
 
+  // ---- Share codes for placed bets (the selections, never the stake) ----
+  addColumn('bets', 'share_code', 'TEXT');
+
   // ---- Crash: the house edge each round is played with ----
   addColumn('crash_rounds', 'edge', 'REAL');
   addColumn('crash_rounds', 'capped_at', 'REAL'); // multiplier where the round payout limit cashed everyone out

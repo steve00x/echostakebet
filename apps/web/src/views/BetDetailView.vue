@@ -3,12 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { t } from '@/i18n';
 import AppIcon from '@/components/AppIcon.vue';
+import ShareCode from '@/components/ShareCode.vue';
+import { useBetslip } from '@/stores/betslip';
 import { ApiError, get, post } from '@/api/client';
 import type { Bet } from '@/api/types';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { dateTime, formatKES, kickoff, odds } from '@/utils/format';
 
+const slip = useBetslip();
 const route = useRoute();
 const auth = useAuth();
 const ui = useUi();
@@ -91,6 +94,7 @@ onBeforeUnmount(() => clearInterval(timer));
           <div class="kv"><span>{{ bet.status === 'open' ? $t('Potential payout') : $t('Payout') }}</span><strong>{{ formatKES(bet.status === 'open' ? bet.potentialWin : bet.payout) }}</strong></div>
           <div v-if="bet.wht" class="kv"><span>{{ $t('Withholding tax') }}</span><strong>{{ formatKES(bet.wht) }}</strong></div>
         </div>
+        <ShareCode v-if="bet.kind === 'sports'" class="share-box" :code="bet.shareCode" :load="() => slip.shareBet(bet!.id)" />
 
         <div v-if="bet.status === 'open' && bet.kind === 'sports'" class="cashout">
           <template v-if="bet.cashout">
@@ -156,6 +160,9 @@ onBeforeUnmount(() => clearInterval(timer));
 </template>
 
 <style scoped>
+.share-box {
+  margin-top: 12px;
+}
 .back {
   display: inline-flex;
   align-items: center;

@@ -100,6 +100,15 @@ test('full journey: register, deposit via M-Pesa simulator, bet, view bet, cash 
   await slip.getByRole('button', { name: /Place bet/ }).click();
   await expect(slip.getByText('Bet placed')).toBeVisible();
   await expect(page.locator('.topbar .bal')).toContainText('800.00');
+  // Share the placed bet: one code that loads the same selections for anyone.
+  await slip.getByRole('button', { name: 'Get share code' }).click();
+  const shareCode = (await slip.locator('.share .code').textContent())!.trim();
+  expect(shareCode).toMatch(/^[A-Z2-9]{7}$/);
+  const friend = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin });
+  const fp = await friend.newPage();
+  await fp.goto(`/share/${shareCode}`);
+  await expect(fp.getByText('Loaded 2 shared selections')).toBeVisible();
+  await friend.close();
   await slip.getByRole('button', { name: 'View my bets' }).click();
 
   await expect(page).toHaveURL(/\/mybets/);

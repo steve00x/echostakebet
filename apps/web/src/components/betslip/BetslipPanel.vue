@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '../AppIcon.vue';
+import ShareCode from '../ShareCode.vue';
 import { useBetslip } from '@/stores/betslip';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
@@ -66,20 +67,6 @@ async function primary() {
   }
 }
 
-async function share() {
-  try {
-    const url = await slip.share();
-    if (navigator.share) {
-      await navigator.share({ title: 'My EchoStake betslip', url }).catch(() => undefined);
-    } else {
-      await navigator.clipboard.writeText(url);
-      ui.toast('Share link copied', 'success');
-    }
-  } catch {
-    ui.toast('Could not create share link', 'error');
-  }
-}
-
 async function loadCode() {
   const code = shareCode.value.trim();
   if (!code) return;
@@ -113,6 +100,7 @@ function done(goToBets: boolean) {
       <p class="muted small">Bet #{{ placed.id }} · {{ placed.selections?.length }} selection(s) · Odds {{ odds(placed.totalOdds) }}</p>
       <div class="kv"><span>{{ $t('Stake') }}</span><strong>{{ formatKES(placed.stake) }}</strong></div>
       <div class="kv"><span>{{ $t('Potential payout') }}</span><strong>{{ formatKES(placed.potentialWin) }}</strong></div>
+      <ShareCode v-if="placed.kind === 'sports'" :code="placed.shareCode" :load="() => slip.shareBet(placed!.id)" />
       <div class="row-btns">
         <button class="btn btn-ghost btn-sm" @click="done(false)">{{ $t('Continue betting') }}</button>
         <button class="btn btn-primary btn-sm" @click="done(true)">{{ $t('View my bets') }}</button>
@@ -208,7 +196,7 @@ function done(goToBets: boolean) {
         >
           {{ slip.placing ? $t('Placing…') : action.label }}
         </button>
-        <button class="btn btn-ghost btn-block btn-sm share" @click="share"><AppIcon name="share" :size="16" /> {{ $t('Share betslip') }}</button>
+        <ShareCode :key="slip.selections.map((s) => s.outcomeId).join('-')" :load="slip.shareCode" />
       </div>
     </template>
   </section>

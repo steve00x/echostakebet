@@ -839,6 +839,15 @@ export const SW: Record<string, string> = {
   '{league} games': 'Mechi za {league}',
   'Games today': 'Mechi za leo',
   // ---- Virtuals, casino, tournament, two-step login, statements ----
+  // ---- Share codes ----
+  'Share': 'Shiriki',
+  'Code': 'Msimbo',
+  'Bet with me on EchoStake! Use code {code} or open {link}': 'Beti nami EchoStake! Tumia msimbo {code} au fungua {link}',
+  'Could not create a share code': 'Imeshindwa kutengeneza msimbo wa kushiriki',
+  'Code {code} copied': 'Msimbo {code} umenakiliwa',
+  'My EchoStake bet': 'Beti yangu ya EchoStake',
+  'Message with the code copied: paste it in WhatsApp or SMS': 'Ujumbe wenye msimbo umenakiliwa: ubandike kwenye WhatsApp au SMS',
+  'Get share code': 'Pata msimbo wa kushiriki',
   // ---- Crash limits ----
   'The most one bet can win is {amount}: it cashes out by itself when it gets there.': 'Kiwango cha juu ambacho bet moja inaweza kushinda ni {amount}: inajitoa yenyewe ikifika hapo.',
   'A round pays out at most {amount} in total: if that is reached, every bet still flying cashes out at that moment.': 'Raundi moja inalipa jumla ya {amount} zaidi: kiwango hicho kikifikiwa, kila bet iliyobaki inatolewa wakati huo huo.',

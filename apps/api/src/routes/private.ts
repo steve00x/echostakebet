@@ -6,7 +6,7 @@ import { forbidden, notFound } from '../lib/errors.ts';
 import { clearRefreshCookie, requireUser } from '../lib/http.ts';
 import { config } from '../config.ts';
 import { one, run } from '../db.ts';
-import { acceptCashout, createShare, getBet, listBets, placeBet } from '../services/bets.ts';
+import { acceptCashout, createShare, getBet, listBets, placeBet, shareBet } from '../services/bets.ts';
 import { listFreeBets, referralSummary } from '../services/bonuses.ts';
 import { answer } from '../services/assistant.ts';
 import { tournament } from '../services/tournament.ts';
@@ -173,6 +173,12 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/bets/:id', async (req) => {
     const userId = await requireUser(req);
     return { bet: getBet(db, userId, parse(idParam, req.params).id) };
+  });
+
+  // A code (and link) for a placed bet, so friends can load the same selections.
+  app.post('/bets/:id/share', async (req) => {
+    const userId = await requireUser(req);
+    return { code: shareBet(db, userId, parse(idParam, req.params).id) };
   });
 
   app.post('/bets/:id/cashout', async (req) => {

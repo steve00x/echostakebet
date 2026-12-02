@@ -131,6 +131,7 @@ function betSummary(b: Row) {
     createdAt: b.created_at,
     settledAt: b.settled_at,
     freeBet: !!b.free_bet_id,
+    shareCode: (b.share_code ?? null) as string | null,
     builder: !!b.builder,
     cashedOutPart: b.cashed_out_part ?? 0,
   };
@@ -351,6 +352,21 @@ export function createShare(db: DB, outcomeIds: number[], now = Date.now()): str
     if (Number(r.changes) === 1) return code;
   }
   throw new Error('Could not allocate share code');
+}
+
+/**
+ * The share code of a placed sports bet: made the first time, then always the same.
+ * Whoever loads it gets the same selections at current odds; never the stake or the player.
+ */
+export function shareBet(db: DB, userId: number, betId: number, now = Date.now()): string {
+  const b = one(db, 'SELECT id, kind, share_code FROM bets WHERE id = ? AND user_id = ?', betId, userId);
+  if (!b) throw notFound('Bet not found');
+  if (b.kind !== 'sports') throw badRequest('NOT_SHAREABLE', 'Only sports bets can be shared');
+  if (b.share_code) return b.share_code as string;
+  const ids = all(db, 'SELECT outcome_id FROM bet_selections WHERE bet_id = ? ORDER BY id', betId).map((r) => r.outcome_id as number);
+  const code = createShare(db, ids, now);
+  run(db, 'UPDATE bets SET share_code = ? WHERE id = ?', code, betId);
+  return code;
 }
 
 export function getShare(db: DB, code: string) {

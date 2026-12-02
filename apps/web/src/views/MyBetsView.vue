@@ -60,7 +60,7 @@ onBeforeUnmount(() => clearInterval(timer));
               {{ b.kind === 'jackpot' ? 'Jackpot' : b.selectionCount === 1 ? 'Single' : `Multi (${b.selectionCount})` }}
               <span class="muted small">#{{ b.id }}</span>
             </div>
-            <div class="muted small">{{ dateTime(b.createdAt) }}</div>
+            <div class="muted small">{{ dateTime(b.createdAt) }}<template v-if="b.shareCode"> · {{ $t('Code') }} <strong class="num">{{ b.shareCode }}</strong></template></div>
           </div>
           <div class="nums">
             <div class="small muted">Stake {{ formatKES(b.stake) }}<template v-if="b.kind === 'sports'"> · Odds {{ odds(b.totalOdds) }}</template></div>

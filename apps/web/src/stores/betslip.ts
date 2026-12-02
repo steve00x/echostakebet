@@ -151,6 +151,15 @@ export const useBetslip = defineStore('betslip', () => {
     }
   }
 
+  /** A code for the selections in the slip (before betting). */
+  async function shareCode(): Promise<string> {
+    return (await post<{ code: string }>('/share', { outcomeIds: selections.value.map((s) => s.outcomeId) })).code;
+  }
+  /** A code for a bet already placed (the same one every time). */
+  async function shareBet(betId: number): Promise<string> {
+    return (await post<{ code: string }>(`/bets/${betId}/share`)).code;
+  }
+
   async function share(): Promise<string> {
     const { code } = await post<{ code: string }>('/share', { outcomeIds: selections.value.map((s) => s.outcomeId) });
     return `${location.origin}/share/${code}`;
@@ -166,6 +175,6 @@ export const useBetslip = defineStore('betslip', () => {
   return {
     selections, stake, acceptAny, placing, error, lastBet, items, count, totalOdds, hasChanges, hasUnavailable, breakdown,
     freeBets, freeBetId, freeBet, loadFreeBets,
-    isSelected, toggle, remove, clear, acceptChanges, removeUnavailable, place, share, loadShared,
+    isSelected, toggle, remove, clear, acceptChanges, removeUnavailable, place, share, shareCode, shareBet, loadShared,
   };
 });
