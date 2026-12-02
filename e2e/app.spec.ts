@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { unlockAdmin } from './twostep';
+import { stepAt, totpCode, unlockAdmin } from './twostep';
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `e2e/screenshots/${test.info().project.name}-${name}.png`, fullPage: false });
@@ -162,7 +162,7 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'EchoStake Control' })).toBeVisible();
   // The admin area is locked until two-step login is on; set it up like an authenticator app would.
-  await unlockAdmin(page, () => shot(page, 'admin-2fa-setup'));
+  const totpSecret = await unlockAdmin(page, () => shot(page, 'admin-2fa-setup'));
   await expect(page.locator('.kpis .stat')).toHaveCount(8);
   await expect(page.locator('figure.chart')).toHaveCount(3);
   await shot(page, 'admin-overview');
@@ -196,6 +196,8 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Revenue by product' })).toBeVisible();
   await expect(page.locator('.fin .kpis .stat')).toHaveCount(8);
   await expect(page.locator('figure.chart')).toHaveCount(3);
+  await expect(page.getByRole('heading', { name: 'Money check' })).toBeVisible();
+  await expect(page.getByText(/simulated: no real account/)).toBeVisible();
   await noHorizontalScroll(page);
   await shot(page, 'admin-finance');
 
@@ -204,6 +206,43 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await expect(page.getByText(/Backup saved: echostake-/)).toBeVisible();
   await expect(page.locator('tbody tr').first()).toBeVisible();
   await shot(page, 'admin-backups');
+
+  // Send M-Pesa to a number (simulated here): password and authenticator code each time.
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Payments' }).click();
+  await page.fill('#sm-phone', '0722000111');
+  await page.fill('#sm-amt', '150');
+  await page.fill('#sm-why', 'Test refund');
+  await page.fill('#sm-pw', 'admin-password-1');
+  await page.fill('#sm-code', totpCode(totpSecret, stepAt(Date.now()) + 1));
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: /^Send KES 150/ }).click();
+  await expect(page.getByText(/KES 150 is being sent to 0722000111/)).toBeVisible();
+  await expect(page.locator('.sm tbody tr').first()).toContainText('Sent', { timeout: 15_000 });
+  await shot(page, 'admin-send-mpesa');
+
+  // Back-office upgrades: team & roles, risk, support inbox, campaigns.
+  const nav = page.getByRole('navigation', { name: 'Admin sections' });
+  await expect(page.locator('.bar .status-pill')).toHaveText('CEO');
+  await nav.getByRole('link', { name: 'Team' }).click();
+  await expect(page.getByRole('heading', { name: 'Admin team' })).toBeVisible();
+  const me = page.locator('tbody tr', { hasText: '(you)' });
+  await expect(me).toBeVisible();
+  await me.getByRole('button', { name: 'Logins' }).click();
+  await expect(page.locator('.logins li').first()).toContainText('Logged in');
+  await noHorizontalScroll(page);
+  await shot(page, 'admin-team');
+  await nav.getByRole('link', { name: 'Risk' }).click();
+  await expect(page.getByRole('heading', { name: /Big bets/ })).toBeVisible();
+  await noHorizontalScroll(page);
+  await shot(page, 'admin-risk');
+  await nav.getByRole('link', { name: 'Support' }).click();
+  await expect(page.getByRole('button', { name: /Waiting for us/ })).toBeVisible();
+  await noHorizontalScroll(page);
+  await nav.getByRole('link', { name: 'Campaigns' }).click();
+  await expect(page.getByRole('heading', { name: 'Free bets to a group' })).toBeVisible();
+  await expect(page.getByText(/players · most it can cost/)).toBeVisible();
+  await noHorizontalScroll(page);
+  await shot(page, 'admin-campaigns');
 
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByText('match suspended').first()).toBeVisible();

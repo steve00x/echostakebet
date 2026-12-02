@@ -13,7 +13,8 @@
     "test": "npm run test -w @echostake/api && npm run test -w @echostake/web",
     "typecheck": "npm run typecheck -w @echostake/api && npm run typecheck -w @echostake/web",
     "test:e2e": "playwright test",
-    "make-admin": "npm run make-admin -w @echostake/api --"
+    "make-admin": "npm run make-admin -w @echostake/api --",
+    "mpesa-credential": "npm run mpesa-credential -w @echostake/api --"
   },
   "engines": {
     "node": ">=24"

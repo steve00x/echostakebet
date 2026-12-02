@@ -35,7 +35,7 @@ const idParam = z.object({ id: z.coerce.number().int().positive() });
 const idempotencyKey = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const page = z.object({ page: z.coerce.number().int().min(1).max(1000).default(1) });
 
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);

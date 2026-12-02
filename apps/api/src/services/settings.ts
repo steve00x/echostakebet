@@ -77,6 +77,15 @@ export const settingsSchema = z.object({
   ludoEnabled: z.boolean(),
   /** Paid (before tax) when the player beats the computer. */
   ludoMultiplier: z.number().min(1.2).max(1.98),
+
+  /** Most KES all admins together may send by M-Pesa in a day (0 = payouts off). */
+  adminPayoutDailyKes: z.number().int().min(0).max(10_000_000),
+  /** Payouts and withdrawals of this many KES or more need a second admin (0 = off). */
+  dualApprovalKes: z.number().int().min(0).max(10_000_000),
+  /** Bets with a stake of this many KES or more show as big-bet alerts. */
+  bigBetKes: z.number().int().min(10).max(10_000_000),
+  /** Most KES we may have to pay out on any single outcome; bets beyond it are refused (0 = off). */
+  maxOutcomeLiabilityKes: z.number().int().min(0).max(100_000_000),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -124,6 +133,10 @@ const defaults = (): PlatformSettings => ({
   casinoEdge: 0.03,
   ludoEnabled: true,
   ludoMultiplier: 1.9,
+  adminPayoutDailyKes: 50_000,
+  dualApprovalKes: 20_000,
+  bigBetKes: 10_000,
+  maxOutcomeLiabilityKes: 2_000_000,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();

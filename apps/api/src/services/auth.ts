@@ -60,7 +60,8 @@ function maybePromote(db: DB, user: { id: number; phone: string; role: string },
   if (user.role === 'admin') return;
   const admins = config.adminPhones.map((p) => normalizeKenyanPhone(p)).filter(Boolean);
   if (admins.includes(user.phone)) {
-    run(db, "UPDATE users SET role = 'admin' WHERE id = ?", user.id);
+    // Bootstrap admins (ADMIN_PHONES) get full access.
+    run(db, "UPDATE users SET role = 'admin', admin_role = COALESCE(admin_role, 'ceo') WHERE id = ?", user.id);
     audit(db, user.id, 'admin_bootstrap', null, null, now);
   }
 }

@@ -4,6 +4,9 @@ export interface User {
   id: number;
   phone: string;
   role: 'user' | 'admin';
+  /** CEO, Director, Finance, Support or Trader (admins only). */
+  adminRole?: import('@shared/roles').AdminRole | null;
+  permissions?: import('@shared/roles').Permission[];
   /** Two-step login (authenticator app) is on. */
   twoStep?: boolean;
   balance: number;

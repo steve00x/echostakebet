@@ -4,6 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import GroupedBarChart from '@/components/charts/GroupedBarChart.vue';
 import { get } from '@/api/client';
 import { compactKES, dayLabel, formatKES, percent } from '@/utils/format';
+import Reconciliation from './Reconciliation.vue';
 
 type Product = 'sports' | 'crash' | 'virtuals' | 'casino';
 interface Finance {
@@ -48,6 +49,7 @@ const signed = (c: number) => (c < 0 ? `−${formatKES(-c)}` : formatKES(c));
       </div>
     </div>
     <div v-if="error" class="alert alert-error">{{ error }}</div>
+    <Reconciliation />
 
     <section class="kpis">
       <template v-if="!f"><div v-for="i in 8" :key="i" class="skeleton" style="height: 96px; border-radius: var(--r-lg)" /></template>

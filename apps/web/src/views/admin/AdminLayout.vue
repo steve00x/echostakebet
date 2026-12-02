@@ -4,27 +4,35 @@ import AppIcon from '@/components/AppIcon.vue';
 import TwoStepSetup from '@/components/TwoStepSetup.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
+import { ROLE_NAMES, type Permission } from '@shared/roles';
 
 const auth = useAuth();
 const ui = useUi();
 // The admin area needs two-step login (unless the server has it switched off).
 const locked = computed(() => ui.config.features.admin2fa !== false && !auth.user?.twoStep);
 
-const nav = [
-  { to: '/admin', label: 'Overview', icon: 'home', exact: true },
-  { to: '/admin/users', label: 'Users', icon: 'user' },
-  { to: '/admin/bets', label: 'Bets', icon: 'ticket' },
-  { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers' },
-  { to: '/admin/matches', label: 'Fixtures', icon: 'calendar' },
-  { to: '/admin/feed', label: 'Data feed', icon: 'trend' },
-  { to: '/admin/integrations', label: 'Integrations', icon: 'layers' },
-  { to: '/admin/finance', label: 'Finance', icon: 'chart' },
-  { to: '/admin/payments', label: 'Payments', icon: 'wallet' },
-  { to: '/admin/notifications', label: 'Notifications', icon: 'megaphone' },
-  { to: '/admin/settings', label: 'Settings', icon: 'settings' },
-  { to: '/admin/backups', label: 'Backups', icon: 'database' },
-  { to: '/admin/audit', label: 'Audit log', icon: 'shield' },
+const all: { to: string; label: string; icon: string; need: Permission; exact?: boolean }[] = [
+  { to: '/admin', label: 'Overview', icon: 'home', need: 'overview', exact: true },
+  { to: '/admin/users', label: 'Users', icon: 'user', need: 'players' },
+  { to: '/admin/bets', label: 'Bets', icon: 'ticket', need: 'bets' },
+  { to: '/admin/risk', label: 'Risk', icon: 'fire', need: 'risk' },
+  { to: '/admin/support', label: 'Support', icon: 'chat', need: 'support' },
+  { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers', need: 'trading' },
+  { to: '/admin/matches', label: 'Fixtures', icon: 'calendar', need: 'trading' },
+  { to: '/admin/feed', label: 'Data feed', icon: 'trend', need: 'trading' },
+  { to: '/admin/integrations', label: 'Integrations', icon: 'layers', need: 'settings' },
+  { to: '/admin/finance', label: 'Finance', icon: 'chart', need: 'finance' },
+  { to: '/admin/payments', label: 'Payments', icon: 'wallet', need: 'payments' },
+  { to: '/admin/notifications', label: 'Notifications', icon: 'megaphone', need: 'marketing' },
+  { to: '/admin/campaigns', label: 'Campaigns', icon: 'gift', need: 'marketing' },
+  { to: '/admin/team', label: 'Team', icon: 'users', need: 'team' },
+  { to: '/admin/settings', label: 'Settings', icon: 'settings', need: 'settings' },
+  { to: '/admin/backups', label: 'Backups', icon: 'database', need: 'settings' },
+  { to: '/admin/audit', label: 'Audit log', icon: 'shield', need: 'audit' },
 ];
+// Only show the sections this admin's role may use (the server enforces it too).
+const nav = computed(() => all.filter((n) => auth.user?.permissions?.includes(n.need) ?? true));
+const roleName = computed(() => (auth.user?.adminRole ? ROLE_NAMES[auth.user.adminRole] : 'Admin'));
 </script>
 
 <template>
@@ -34,7 +42,7 @@ const nav = [
         <span class="eyebrow ops">Back office</span>
         <h1>EchoStake Control</h1>
       </div>
-      <span class="status-pill admin">Admin</span>
+      <span class="status-pill admin">{{ roleName }}</span>
     </header>
     <section v-if="locked" class="lock">
       <div class="alert alert-warn" role="status">

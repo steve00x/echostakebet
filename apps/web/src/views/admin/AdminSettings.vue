@@ -18,7 +18,8 @@ interface Settings {
   builderEnabled: boolean; builderMargin: number; partialCashoutEnabled: boolean;
   withdrawReviewKes: number; withdrawDailyCount: number; withdrawReviewNewAccountHours: number; withdrawReviewPlaythrough: boolean; withdrawReviewSharedIp: number;
   crashTournamentEnabled: boolean; crashTournamentMinStakeKes: number; crashTournamentPrizesKes: number[];
-  virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number; ludoEnabled: boolean; ludoMultiplier: number;
+  virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number; ludoEnabled: boolean; ludoMultiplier: number; adminPayoutDailyKes: number;
+  dualApprovalKes: number; bigBetKes: number; maxOutcomeLiabilityKes: number;
 }
 
 const ui = useUi();
@@ -166,6 +167,10 @@ function reset() {
       <p class="muted small">A withdrawal that matches any check is held for your approval under Payments → Needs review. The money is held, not lost.</p>
       <div class="grid">
         <div class="field"><label for="s-wrk">Review withdrawals from (KES)</label><input id="s-wrk" v-model.number="form.withdrawReviewKes" class="input" type="number" min="50" /></div>
+        <div class="field"><label for="s-apd">Admin M-Pesa sends per day, all admins (KES, 0 = off)</label><input id="s-apd" v-model.number="form.adminPayoutDailyKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-dual">Two approvals from (KES, 0 = off)</label><input id="s-dual" v-model.number="form.dualApprovalKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-big">Big-bet alert from stake (KES)</label><input id="s-big" v-model.number="form.bigBetKes" class="input" type="number" min="10" step="10" /></div>
+        <div class="field"><label for="s-exp">Most we may pay on one outcome (KES, 0 = off)</label><input id="s-exp" v-model.number="form.maxOutcomeLiabilityKes" class="input" type="number" min="0" step="10000" /></div>
         <div class="field"><label for="s-wdc">Most withdrawals per day</label><input id="s-wdc" v-model.number="form.withdrawDailyCount" class="input" type="number" min="1" max="100" /></div>
         <div class="field"><label for="s-wna">Review accounts younger than (hours, 0 = off)</label><input id="s-wna" v-model.number="form.withdrawReviewNewAccountHours" class="input" type="number" min="0" /></div>
         <div class="field"><label for="s-wip">Review when this many other accounts share the IP (0 = off)</label><input id="s-wip" v-model.number="form.withdrawReviewSharedIp" class="input" type="number" min="0" max="100" /></div>

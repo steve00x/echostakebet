@@ -5,13 +5,15 @@ import { randomBytes } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { balance, post } from './wallet.ts';
-import { assertNotExcluded, audit, getActiveUser } from './users.ts';
+import { assertNotExcluded, audit, getActiveUser, requirePermission } from './users.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { DarajaClient, DarajaError } from '../lib/daraja.ts';
 import { getSettings } from './settings.ts';
+import { config } from '../config.ts';
+import { handlePayoutResult } from './payouts.ts';
 
 export const LIMITS = {
   depositMinKes: 10,
@@ -53,6 +55,10 @@ export interface PaymentProvider {
   queryStk?(checkoutRequestId: string): Promise<{ resultCode: number; resultDesc: string } | null>;
   /** Verifies credentials (e.g. obtains an OAuth token). */
   testConnection?(): Promise<void>;
+  /** Asks Safaricom for the business balance; the answer comes back by callback for this check id. */
+  accountBalance?(checkId: number): Promise<void>;
+  /** Asks Safaricom what happened to a sent payment; the answer comes back by callback for this check id. */
+  transactionStatus?(originatorId: string, checkId: number): Promise<void>;
 }
 
 /** Real M-Pesa via Safaricom Daraja (sandbox or production). */
@@ -80,6 +86,14 @@ export class DarajaMpesa implements PaymentProvider {
 
   async testConnection() {
     await this.client.accessToken();
+  }
+
+  accountBalance(checkId: number) {
+    return this.client.accountBalance(checkId);
+  }
+
+  transactionStatus(originatorId: string, checkId: number) {
+    return this.client.transactionStatus({ originatorId, checkId });
   }
 }
 
@@ -190,6 +204,23 @@ export async function initiateDeposit(db: DB, provider: PaymentProvider, userId:
  * is invalid"), so known result codes are translated; unknown ones keep
  * Safaricom's text.
  */
+/** Plain-language reasons for failed M-Pesa sends (B2C: withdrawals and admin payouts). */
+export function b2cFailureMessage(code: number, desc: string): string {
+  const d = (desc ?? '').toLowerCase();
+  if (d.includes('credit party customer type') || code === 2040) {
+    return config.daraja.env === 'sandbox'
+      ? "The Daraja sandbox can only send to its test number (254708374149), not real phones. In production this number would receive the money."
+      : "This number can't receive M-Pesa payments (it may not be registered for M-Pesa).";
+  }
+  if (d.includes('initiator is not allowed')) {
+    return "Safaricom won't let this initiator send from this shortcode. Use the shortcode, initiator name and security credential from the same Daraja app (MPESA_B2C_SHORTCODE, MPESA_INITIATOR_NAME, MPESA_SECURITY_CREDENTIAL).";
+  }
+  if (code === 1 || d.includes('insufficient')) return 'The business M-Pesa account does not have enough money for this payment. Top it up and try again.';
+  if (code === 2001 || d.includes('initiator information is invalid') || d.includes('security credential')) return 'Safaricom rejected the B2C login details. Check MPESA_INITIATOR_NAME and MPESA_SECURITY_CREDENTIAL in .env.';
+  if (code === 8 || d.includes('maximum') || d.includes('limit')) return 'This amount is above the allowed M-Pesa limit. Try a smaller amount.';
+  return desc || 'M-Pesa could not send the money.';
+}
+
 export function stkFailureMessage(code: number, desc: string): string {
   const d = desc.toLowerCase();
   if (code === 1 || d.includes('insufficient')) return 'Your M-Pesa balance is too low for this amount. Top up M-Pesa or try a smaller amount.';
@@ -396,6 +427,7 @@ async function sendWithdrawal(db: DB, provider: PaymentProvider, paymentId: numb
 
 /** Withdrawals waiting for an admin, oldest first, with what the reviewer needs. */
 export function heldWithdrawals(db: DB) {
+  const dual = getSettings(db).dualApprovalKes * 100;
   return all(
     db,
     `SELECT p.*, u.created_at AS user_created,
@@ -403,11 +435,14 @@ export function heldWithdrawals(db: DB) {
             (SELECT COALESCE(SUM(amount), 0) FROM payments d WHERE d.user_id = p.user_id AND d.direction = 'deposit' AND d.status = 'completed') AS deposited,
             (SELECT COALESCE(SUM(amount), 0) FROM payments w WHERE w.user_id = p.user_id AND w.direction = 'withdrawal' AND w.status = 'completed') AS withdrawn,
             (SELECT -COALESCE(SUM(amount), 0) FROM ledger l WHERE l.user_id = p.user_id AND l.kind IN ('bet_stake','crash_stake','virtual_stake','casino_stake')) AS staked
+       , (SELECT phone FROM users f WHERE f.id = p.first_approved_by) AS first_phone
        FROM payments p JOIN users u ON u.id = p.user_id
       WHERE p.review_status = 'held' AND p.status = 'pending' ORDER BY p.id`,
   ).map((p) => ({
     id: p.id, userId: p.user_id, phone: localPhone(p.phone), amount: p.amount, createdAt: p.created_at,
     reasons: JSON.parse(p.review_reasons ?? '[]') as string[],
+    firstApproval: p.first_approved_by ? { adminId: p.first_approved_by as number, admin: localPhone(p.first_phone), at: p.first_approved_at as number } : null,
+    needsSecond: dual > 0 && p.amount >= dual,
     player: { joinedAt: p.user_created, balance: p.balance, deposited: p.deposited, withdrawn: p.withdrawn, staked: p.staked },
   }));
 }
@@ -423,6 +458,19 @@ function takeHeld(db: DB, paymentId: number, adminId: number, decision: 'approve
 
 /** Admin approves a held withdrawal: it is sent to M-Pesa now. */
 export async function approveWithdrawal(db: DB, provider: PaymentProvider, paymentId: number, adminId: number, ip: string | null, now = Date.now()) {
+  // Big withdrawals need two different admins; the second must be a CEO or Director.
+  const held = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'withdrawal' AND review_status = 'held' AND status = 'pending'", paymentId);
+  if (!held) throw notFound('This withdrawal is not waiting for review');
+  const { dualApprovalKes } = getSettings(db);
+  if (dualApprovalKes > 0 && held.amount >= dualApprovalKes * 100) {
+    if (!held.first_approved_by) {
+      run(db, 'UPDATE payments SET first_approved_by = ?, first_approved_at = ? WHERE id = ? AND first_approved_by IS NULL', adminId, now, paymentId);
+      audit(db, adminId, 'withdrawal_first_approval', { paymentId, userId: held.user_id, amount: held.amount }, ip, now);
+      return 'waiting_second';
+    }
+    if (held.first_approved_by === adminId) throw conflict('SAME_ADMIN', 'A different CEO or Director must give the second approval.');
+    requirePermission(db, adminId, 'approve');
+  }
   const p = takeHeld(db, paymentId, adminId, 'approved', now);
   audit(db, adminId, 'withdrawal_approved', { paymentId, userId: p.user_id, amount: p.amount }, ip, now);
   await sendWithdrawal(db, provider, paymentId, now);
@@ -434,6 +482,39 @@ export function rejectWithdrawal(db: DB, paymentId: number, adminId: number, rea
   const p = takeHeld(db, paymentId, adminId, 'rejected', now);
   failWithdrawal(db, paymentId, reason, now);
   audit(db, adminId, 'withdrawal_rejected', { paymentId, userId: p.user_id, amount: p.amount, reason }, ip, now);
+}
+
+/** A sent withdrawal counts as stuck when Safaricom hasn't answered within this time. */
+export const STUCK_AFTER_MS = 5 * 60_000;
+
+/** Withdrawals sent to M-Pesa whose result never came back (not ones held for review). */
+export function stuckWithdrawals(db: DB, now = Date.now()) {
+  return all(
+    db,
+    `SELECT p.* FROM payments p
+      WHERE p.direction = 'withdrawal' AND p.status = 'pending' AND (p.review_status IS NULL OR p.review_status = 'approved')
+        AND COALESCE(p.reviewed_at, p.created_at) < ? ORDER BY p.id`,
+    now - STUCK_AFTER_MS,
+  ).map((p) => ({ id: p.id as number, userId: p.user_id as number, phone: localPhone(p.phone), amount: p.amount as number, createdAt: p.created_at as number }));
+}
+
+/**
+ * Admin settles a stuck withdrawal by hand: refund it to the player's wallet, or
+ * mark it paid with the M-Pesa code (after checking it really arrived).
+ */
+export function resolveStuckWithdrawal(db: DB, paymentId: number, adminId: number | null, input: { action: 'refund' | 'paid'; receipt?: string; reason: string }, ip: string | null, now = Date.now()) {
+  const p = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'withdrawal' AND status = 'pending'", paymentId);
+  if (!p) throw notFound('This withdrawal is no longer pending');
+  if (p.review_status === 'held') throw conflict('HELD', 'This withdrawal is waiting for review: approve or reject it under Needs review');
+  if (input.action === 'refund') {
+    failWithdrawal(db, paymentId, input.reason, now);
+  } else {
+    const receipt = (input.receipt ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{8,12}$/.test(receipt)) throw badRequest('INVALID_RECEIPT', 'Enter the M-Pesa code from the confirmation message (e.g. QX12AB34CD)');
+    run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ? AND status = 'pending'", receipt, now, paymentId);
+    notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(p.amount)} sent to M-Pesa (${receipt}).`, link: '/account/transactions' }, now);
+  }
+  audit(db, adminId, input.action === 'refund' ? 'withdrawal_refunded_by_admin' : 'withdrawal_marked_paid', { paymentId, userId: p.user_id, amount: p.amount, receipt: input.receipt ?? null, reason: input.reason }, ip, now);
 }
 
 function failWithdrawal(db: DB, paymentId: number, reason: string, now: number) {
@@ -450,13 +531,14 @@ function failWithdrawal(db: DB, paymentId: number, reason: string, now: number) 
 export function handleB2CResult(db: DB, payload: B2CResult, now = Date.now()): { ok: boolean } {
   const r = payload?.Result;
   if (!r?.OriginatorConversationID) throw badRequest('BAD_CALLBACK', 'Malformed callback');
+  if (handlePayoutResult(db, payload, now)) return { ok: true }; // an admin payout, not a player withdrawal
   const p = one(db, "SELECT * FROM payments WHERE provider_ref = ? AND direction = 'withdrawal'", r.OriginatorConversationID);
   if (!p || p.status !== 'pending') return { ok: true };
   if (r.ResultCode === 0) {
     run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ?", r.TransactionID, now, p.id);
     notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(p.amount)} sent to M-Pesa (${r.TransactionID}).`, link: '/account/transactions' }, now);
   } else {
-    failWithdrawal(db, p.id, r.ResultDesc, now);
+    failWithdrawal(db, p.id, b2cFailureMessage(Number(r.ResultCode), r.ResultDesc), now);
   }
   return { ok: true };
 }

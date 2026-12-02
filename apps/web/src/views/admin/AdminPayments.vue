@@ -2,7 +2,9 @@
 import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
 import WithdrawalReview from './WithdrawalReview.vue';
+import StuckWithdrawals from './StuckWithdrawals.vue';
 import PaybillUnmatched from './PaybillUnmatched.vue';
+import SendMpesa from './SendMpesa.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKESExact } from '@/utils/format';
 import { useUi } from '@/stores/ui';
@@ -15,7 +17,9 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
 </script>
 
 <template>
+  <SendMpesa />
   <WithdrawalReview @changed="list.reload()" />
+  <StuckWithdrawals @changed="list.reload()" />
   <PaybillUnmatched />
   <section class="card">
     <div class="toolbar">

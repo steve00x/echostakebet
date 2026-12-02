@@ -16,7 +16,7 @@ export function totpCode(base32: string, step: number) {
 }
 
 /** On the locked admin screen: turn on two-step login with a generated code. */
-export async function unlockAdmin(page: Page, onQr?: () => Promise<unknown>) {
+export async function unlockAdmin(page: Page, onQr?: () => Promise<unknown>): Promise<string> {
   await expect(page.getByText('Turn on two-step login to use the admin area.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn on two-step login' }).click();
   await expect(page.getByAltText('QR code for your authenticator app')).toBeVisible();
@@ -25,4 +25,5 @@ export async function unlockAdmin(page: Page, onQr?: () => Promise<unknown>) {
   await page.fill('#tsc', totpCode(secret, stepAt(Date.now())));
   await page.getByRole('button', { name: 'Turn on', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Admin sections' })).toBeVisible();
+  return secret;
 }

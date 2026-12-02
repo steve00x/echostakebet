@@ -44,6 +44,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/account/bonuses', name: 'bonuses', component: () => import('./views/account/BonusesView.vue'), meta: { title: 'Bonuses', auth: true } },
   { path: '/account/referrals', name: 'referrals', component: () => import('./views/account/ReferralView.vue'), meta: { title: 'Refer a friend', auth: true } },
   { path: '/account/alerts', name: 'alerts', component: () => import('./views/account/AlertsView.vue'), meta: { title: 'Alerts', auth: true } },
+  { path: '/account/support/:id(\d+)?', name: 'support', component: () => import('./views/account/SupportView.vue'), meta: { title: 'Support', auth: true } },
   { path: '/account/security', name: 'security', component: () => import('./views/account/SecurityView.vue'), meta: { title: 'Security', auth: true } },
   { path: '/profile/:rest(.*)*', redirect: (to) => `/account/${(to.params.rest as string[] | undefined)?.join('/') ?? ''}` },
 
@@ -66,6 +67,10 @@ const routes: RouteRecordRaw[] = [
       { path: 'feed', name: 'admin-feed', component: () => import('./views/admin/AdminFeed.vue'), meta: { title: 'Admin · Data feed' } },
       { path: 'notifications', name: 'admin-notifications', component: () => import('./views/admin/AdminNotifications.vue'), meta: { title: 'Admin · Notifications' } },
       { path: 'settings', name: 'admin-settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'Admin · Settings' } },
+      { path: 'support', name: 'admin-support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'Admin · Support' } },
+      { path: 'campaigns', name: 'admin-campaigns', component: () => import('./views/admin/AdminCampaigns.vue'), meta: { title: 'Admin · Campaigns' } },
+      { path: 'risk', name: 'admin-risk', component: () => import('./views/admin/AdminRisk.vue'), meta: { title: 'Admin · Risk' } },
+      { path: 'team', name: 'admin-team', component: () => import('./views/admin/AdminTeam.vue'), meta: { title: 'Admin · Team' } },
       { path: 'audit', name: 'admin-audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'Admin · Audit log' } },
     ],
   },

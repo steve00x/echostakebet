@@ -52,6 +52,7 @@ const links = [
   { to: '/account/alerts', label: 'Alerts', icon: 'bell', sub: 'Push & SMS' },
   { to: '/account/transactions', label: 'Transactions', icon: 'wallet', sub: 'Wallet history' },
   { to: '/account/responsible-gaming', label: 'Play safe', icon: 'shield', sub: 'Limits & breaks' },
+  { to: '/account/support', label: 'Support', icon: 'chat', sub: 'Write to our team' },
   { to: '/account/security', label: 'Security', icon: 'lock', sub: 'Password & account' },
 ];
 

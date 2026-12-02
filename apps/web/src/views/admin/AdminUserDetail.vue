@@ -5,6 +5,8 @@ import GroupedBarChart from '@/components/charts/GroupedBarChart.vue';
 import { ApiError, get, post } from '@/api/client';
 import type { UserStats } from '@/api/types';
 import { useUi } from '@/stores/ui';
+import { useAuth } from '@/stores/auth';
+import PlayerProfile from './PlayerProfile.vue';
 import { compactKES, dateTime, dayLabel, formatKES, formatKESExact, odds, percent } from '@/utils/format';
 
 interface Detail {
@@ -17,6 +19,9 @@ interface Detail {
 
 const route = useRoute();
 const ui = useUi();
+const auth = useAuth();
+// Suspend, adjust and free bets need the "manage players" permission (CEO, Director, Support).
+const canManage = computed(() => auth.user?.permissions?.includes('players.manage') ?? true);
 const d = ref<Detail | null>(null);
 const error = ref<string | null>(null);
 const adjAmount = ref<number | null>(null);
@@ -123,7 +128,7 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
             :height="190"
           />
         </section>
-        <section class="card card-pad actions">
+        <section v-if="canManage" class="card card-pad actions">
           <h2>Actions</h2>
           <form @submit.prevent="adjust">
             <label class="small muted" for="adj">Balance adjustment (KES, negative to debit)</label>
@@ -151,6 +156,8 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
           </div>
         </section>
       </div>
+
+      <PlayerProfile :user-id="d.user.id" />
 
       <div class="grid2">
         <section class="card">

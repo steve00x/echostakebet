@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import EmptyState from '@/components/ui/EmptyState.vue';
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue';
-import { get } from '@/api/client';
+import { ApiError, get, post } from '@/api/client';
 import type { FreeBet } from '@/api/types';
 import { useAsync } from '@/composables/useAsync';
 import { useUi } from '@/stores/ui';
@@ -11,9 +11,28 @@ import { dateTime, formatKES } from '@/utils/format';
 import { t } from '@/i18n';
 
 const ui = useUi();
-const { data, loading } = useAsync(() => get<{ active: FreeBet[]; history: FreeBet[] }>('/bonuses'));
+const { data, loading, reload } = useAsync(() => get<{ active: FreeBet[]; history: FreeBet[] }>('/bonuses'));
 const b = computed(() => ui.config.bonuses);
 const kes = (v: number) => formatKES(v * 100);
+
+// Promo codes from our campaigns (SMS, social, partners).
+const code = ref('');
+const redeeming = ref(false);
+const codeError = ref<string | null>(null);
+async function redeem() {
+  redeeming.value = true;
+  codeError.value = null;
+  try {
+    const r = await post<{ amount: number }>('/me/promo-code', { code: code.value.trim() });
+    ui.toast(t('{amount} free bet added', { amount: formatKES(r.amount) }), 'success');
+    code.value = '';
+    await reload();
+  } catch (e) {
+    codeError.value = e instanceof ApiError ? e.message : t('Could not use the code');
+  } finally {
+    redeeming.value = false;
+  }
+}
 
 const offers = computed(() => {
   const c = b.value;
@@ -42,6 +61,15 @@ const statusLabel = (s: FreeBet['status']) => ({ used: t('Used'), expired: t('Ex
 <template>
   <div class="page narrow bonuses">
     <div class="page-title"><h1>{{ $t('Bonuses & free bets') }}</h1></div>
+
+    <form class="card card-pad promo" @submit.prevent="redeem">
+      <label for="promo-code"><strong>{{ $t('Have a promo code?') }}</strong></label>
+      <div class="promo-row">
+        <input id="promo-code" v-model="code" class="input num" maxlength="30" autocomplete="off" :placeholder="$t('Enter code')" @input="code = code.toUpperCase()" />
+        <button class="btn btn-primary" type="submit" :disabled="redeeming || code.trim().length < 2" :aria-busy="redeeming">{{ $t('Use code') }}</button>
+      </div>
+      <p v-if="codeError" class="small down" role="alert">{{ codeError }}</p>
+    </form>
 
     <SkeletonBlock v-if="loading" :rows="2" :height="80" />
     <template v-else>
@@ -95,6 +123,24 @@ const statusLabel = (s: FreeBet['status']) => ({ used: t('Used'), expired: t('Ex
 </template>
 
 <style scoped>
+.promo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.promo-row {
+  display: flex;
+  gap: 8px;
+}
+.promo-row .input {
+  flex: 1;
+  min-width: 0;
+  letter-spacing: 0.08em;
+}
+.promo p {
+  margin: 0;
+}
 .bonuses {
   display: flex;
   flex-direction: column;

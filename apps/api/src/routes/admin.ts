@@ -16,8 +16,10 @@ import { revokeAll } from '../services/auth.ts';
 import { repriceMatch } from '../services/catalog.ts';
 import { voidMatch } from '../services/bets.ts';
 import { adminOverview, userStats } from '../services/stats.ts';
-import { approveWithdrawal, heldWithdrawals, rejectWithdrawal } from '../services/payments.ts';
+import { approveWithdrawal, heldWithdrawals, rejectWithdrawal, resolveStuckWithdrawal, stuckWithdrawals } from '../services/payments.ts';
 import { financeReport } from '../services/finance.ts';
+import { lastStatusChecks } from '../services/mpesa-checks.ts';
+import { approvePayout, listPayouts, rejectPayout, sendPayout } from '../services/payouts.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { toCents } from '../../../../packages/shared/money.ts';
 
@@ -253,10 +255,60 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
     };
   });
 
+  // ---- Admin payouts (real M-Pesa to any number) ----
+  app.get('/admin/payouts', async (req) => {
+    await admin(req);
+    return listPayouts(db);
+  });
+
+  app.post('/admin/payouts', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({
+      phone: z.string().trim().min(9).max(15),
+      amount: z.number().int('Whole shillings only'),
+      reason,
+      password: z.string().min(1).max(128),
+      code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
+      idempotencyKey: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/),
+    }), req.body);
+    const payout = await sendPayout(db, ctx.payments, adminId, { phone: b.phone, amountKes: b.amount, reason: b.reason, password: b.password, code: b.code, idempotencyKey: b.idempotencyKey }, req.ip);
+    return { payout };
+  });
+
+  // Second approval for big payouts (CEO or Director, not the admin who asked).
+  app.post('/admin/payouts/:id/approve', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ password: z.string().min(1).max(128), code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional() }), req.body);
+    return { payout: await approvePayout(db, ctx.payments, id, adminId, b, req.ip) };
+  });
+  app.post('/admin/payouts/:id/reject', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ reason }), req.body);
+    return { payout: rejectPayout(db, id, adminId, b.reason, req.ip) };
+  });
+
   // ---- Withdrawal review ----
   app.get('/admin/withdrawals/review', async (req) => {
     await admin(req);
     return { withdrawals: heldWithdrawals(db) };
+  });
+
+  // Sent to M-Pesa but Safaricom's result never arrived: settle by hand.
+  app.get('/admin/withdrawals/stuck', async (req) => {
+    await admin(req);
+    const withdrawals = stuckWithdrawals(db);
+    const checks = lastStatusChecks(db, withdrawals.map((w) => w.id));
+    return { withdrawals: withdrawals.map((w) => ({ ...w, lastCheck: checks[w.id] ?? null })), canCheck: !!ctx.payments.transactionStatus };
+  });
+
+  app.post('/admin/withdrawals/:id/resolve', async (req) => {
+    const adminId = await admin(req);
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ action: z.enum(['refund', 'paid']), receipt: z.string().trim().max(20).optional(), reason }), req.body);
+    resolveStuckWithdrawal(db, id, adminId, b, req.ip);
+    return { ok: true };
   });
 
   app.post('/admin/withdrawals/:id/approve', async (req) => {

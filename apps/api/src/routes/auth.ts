@@ -1,11 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { parse } from '../lib/validate.ts';
 import { authRateLimit, clearRefreshCookie, REFRESH_COOKIE, requireCsrfHeader, setRefreshCookie } from '../lib/http.ts';
 import { config } from '../config.ts';
 import * as auth from '../services/auth.ts';
-import { profile } from '../services/users.ts';
+import { audit, profile } from '../services/users.ts';
 import { maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 
 const phone = z.string().transform((v, ctx) => {
@@ -22,6 +22,8 @@ const code = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
 export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, sms } = ctx;
   // Codes are shown on screen only while SMS is not actually being sent.
+  // Login history: which browser or phone each new session came from.
+  const device = (req: FastifyRequest, userId: number) => audit(db, userId, 'session_started', { device: String(req.headers['user-agent'] ?? 'unknown').slice(0, 180) }, req.ip);
   const dev = (devCode: string | null) => (sms.live || !devCode ? {} : { devCode });
 
   app.post('/auth/register', { config: authRateLimit }, async (req) => {
@@ -41,6 +43,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/auth/verify', { config: authRateLimit }, async (req, reply) => {
     const body = parse(z.object({ phone, code }), req.body);
     const s = await auth.verifyAccount(db, body.phone, body.code, req.ip);
+    device(req, s.userId);
     setRefreshCookie(reply, s.refreshToken);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });
@@ -55,6 +58,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
     const body = parse(z.object({ phone, password: z.string().min(1).max(128), remember: z.boolean().default(true) }), req.body);
     const s = await auth.login(db, sms, body.phone, body.password, req.ip, Date.now(), body.remember);
     if ('mfaToken' in s) return { mfaRequired: true, mfaToken: s.mfaToken };
+    device(req, s.userId);
     setRefreshCookie(reply, s.refreshToken, s.remember);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });
@@ -63,6 +67,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/auth/mfa', { config: authRateLimit }, async (req, reply) => {
     const body = parse(z.object({ mfaToken: z.string().min(20).max(200), code }), req.body);
     const s = await auth.completeMfaLogin(db, body.mfaToken, body.code, req.ip);
+    device(req, s.userId);
     setRefreshCookie(reply, s.refreshToken, s.remember);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });

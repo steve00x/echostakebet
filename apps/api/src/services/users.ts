@@ -3,6 +3,7 @@ import { forbidden, unauthorized } from '../lib/errors.ts';
 import { balance } from './wallet.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { config } from '../config.ts';
+import { ADMIN_ROLES, can, ROLE_NAMES, ROLE_PERMISSIONS, type AdminRole, type Permission } from '../../../../packages/shared/roles.ts';
 
 export function getActiveUser(db: DB, userId: number): Row {
   const u = one(db, 'SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', userId);
@@ -18,6 +19,16 @@ export function requireAdminUser(db: DB, userId: number): Row {
   return u;
 }
 
+/** The admin's role (admins from before roles existed count as CEO). */
+export const adminRoleOf = (u: Row): AdminRole => (ADMIN_ROLES as readonly string[]).includes(u.admin_role) ? (u.admin_role as AdminRole) : 'ceo';
+
+/** Admin who also holds a permission; throws 403 with a plain message otherwise. */
+export function requirePermission(db: DB, userId: number, p: Permission): Row {
+  const u = requireAdminUser(db, userId);
+  if (!can(adminRoleOf(u), p)) throw forbidden('NO_PERMISSION', `Your role (${ROLE_NAMES[adminRoleOf(u)]}) can't do this. Ask the CEO or a Director.`);
+  return u;
+}
+
 export function assertNotExcluded(user: Row, now: number): void {
   if (user.excluded_until && user.excluded_until > now) {
     throw forbidden('SELF_EXCLUDED', `Your account is on a break until ${new Date(user.excluded_until).toISOString()}`);
@@ -30,6 +41,8 @@ export function profile(db: DB, userId: number) {
     id: u.id,
     phone: localPhone(u.phone),
     role: u.role as 'user' | 'admin',
+    adminRole: u.role === 'admin' ? adminRoleOf(u) : null,
+    permissions: u.role === 'admin' ? ROLE_PERMISSIONS[adminRoleOf(u)] : [],
     twoStep: u.totp_enabled_at != null,
     balance: balance(db, u.id),
     excludedUntil: u.excluded_until,

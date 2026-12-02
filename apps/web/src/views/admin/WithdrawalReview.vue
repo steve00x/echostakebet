@@ -4,13 +4,19 @@ import { onMounted, ref } from 'vue';
 import { get, post } from '@/api/client';
 import { dateTime, formatKES, timeAgo } from '@/utils/format';
 import { useUi } from '@/stores/ui';
+import { useAuth } from '@/stores/auth';
 
 const emit = defineEmits<{ changed: [] }>();
 interface Held {
   id: number; userId: number; phone: string; amount: number; createdAt: number; reasons: string[];
+  needsSecond: boolean; firstApproval: { adminId: number; admin: string; at: number } | null;
   player: { joinedAt: number; balance: number; deposited: number; withdrawn: number; staked: number };
 }
 const ui = useUi();
+const auth = useAuth();
+// The second approval of a big withdrawal: a CEO or Director who didn't give the first.
+const canSecond = (w: Held) => !!auth.user?.permissions?.includes('approve') && w.firstApproval?.adminId !== auth.user?.id;
+const approveLabel = (w: Held) => (!w.needsSecond ? 'Approve & send' : w.firstApproval ? 'Second approval & send' : 'First approval');
 const items = ref<Held[] | null>(null);
 const busy = ref<number | null>(null);
 const rejecting = ref<number | null>(null);
@@ -25,12 +31,13 @@ async function load() {
   }
 }
 async function approve(w: Held) {
-  if (!confirm(`Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
+  const first = w.needsSecond && !w.firstApproval;
+  if (!confirm(first ? `Give the first approval for ${formatKES(w.amount)} to ${w.phone}? A CEO or Director must then give the second.` : `Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
   busy.value = w.id;
   error.value = null;
   try {
-    await post(`/admin/withdrawals/${w.id}/approve`);
-    ui.toast(`Withdrawal #${w.id} approved and sent`, 'success');
+    const r = await post<{ status: string }>(`/admin/withdrawals/${w.id}/approve`);
+    ui.toast(r.status === 'waiting_second' ? `First approval given. Withdrawal #${w.id} now needs a CEO or Director.` : `Withdrawal #${w.id} approved and sent`, 'success');
     await load();
     emit('changed');
   } catch (e) {
@@ -74,6 +81,11 @@ defineExpose({ load });
           <RouterLink :to="`/admin/users/${w.userId}`" class="section-link">{{ w.phone }}</RouterLink>
           <span class="muted small">#{{ w.id }} · {{ timeAgo(w.createdAt) }}</span>
         </div>
+        <p v-if="w.needsSecond" class="second small">
+          <strong>Two approvals needed.</strong>
+          <template v-if="w.firstApproval"> First approval by {{ w.firstApproval.admin }} {{ timeAgo(w.firstApproval.at) }}. Waiting for a CEO or Director.</template>
+          <template v-else> Any admin gives the first; a different CEO or Director gives the second.</template>
+        </p>
         <ul class="reasons">
           <li v-for="r in w.reasons" :key="r">{{ r }}</li>
         </ul>
@@ -87,7 +99,7 @@ defineExpose({ load });
       </div>
       <div class="acts">
         <template v-if="rejecting !== w.id">
-          <button class="btn btn-primary btn-sm" :disabled="busy === w.id" @click="approve(w)">Approve &amp; send</button>
+          <button v-if="!w.firstApproval || canSecond(w)" class="btn btn-primary btn-sm" :disabled="busy === w.id" @click="approve(w)">{{ approveLabel(w) }}</button>
           <button class="btn btn-ghost btn-sm" :disabled="busy === w.id" @click="rejecting = w.id; reason = ''">Reject</button>
         </template>
         <form v-else class="rej" @submit.prevent="reject(w)">
@@ -104,6 +116,13 @@ defineExpose({ load });
 </template>
 
 <style scoped>
+.second {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--violet-soft);
+  color: var(--text);
+}
 .review {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
 }

@@ -168,6 +168,44 @@ export class DarajaClient {
     }
   }
 
+  /** Where Safaricom sends the answer to a balance or status question (our check id is in the path). */
+  checkUrl(kind: 'result' | 'timeout', checkId: number) {
+    return `${this.cfg.publicBaseUrl}/api/v1/payments/mpesa/check-${kind}/${this.cfg.callbackSecret}/${checkId}`;
+  }
+
+  /** Asks for the business account balance. The answer arrives at checkUrl. */
+  async accountBalance(checkId: number) {
+    const r = await this.post<{ ResponseCode?: string; ResponseDescription?: string }>('/mpesa/accountbalance/v1/query', {
+      Initiator: this.cfg.initiatorName,
+      SecurityCredential: this.cfg.securityCredential,
+      CommandID: 'AccountBalance',
+      PartyA: this.cfg.b2cShortcode,
+      IdentifierType: '4',
+      Remarks: 'Balance check',
+      QueueTimeOutURL: this.checkUrl('timeout', checkId),
+      ResultURL: this.checkUrl('result', checkId),
+    });
+    if (r.ResponseCode != null && r.ResponseCode !== '0') throw new DarajaError(200, r.ResponseDescription || 'Balance check was not accepted');
+  }
+
+  /** Asks what happened to a payment we sent (by our OriginatorConversationID). The answer arrives at checkUrl. */
+  async transactionStatus(p: { originatorId: string; checkId: number }) {
+    const r = await this.post<{ ResponseCode?: string; ResponseDescription?: string }>('/mpesa/transactionstatus/v1/query', {
+      Initiator: this.cfg.initiatorName,
+      SecurityCredential: this.cfg.securityCredential,
+      CommandID: 'TransactionStatusQuery',
+      TransactionID: '',
+      OriginalConversationID: p.originatorId,
+      PartyA: this.cfg.b2cShortcode,
+      IdentifierType: '4',
+      ResultURL: this.checkUrl('result', p.checkId),
+      QueueTimeOutURL: this.checkUrl('timeout', p.checkId),
+      Remarks: 'Status check',
+      Occasion: 'Withdrawal',
+    });
+    if (r.ResponseCode != null && r.ResponseCode !== '0') throw new DarajaError(200, r.ResponseDescription || 'Status check was not accepted');
+  }
+
   /** Sends money to the customer (B2C v3). Our id becomes the OriginatorConversationID. */
   async b2c(p: { phone: string; amountKes: number; originatorId: string; remarks?: string }) {
     const r = await this.post<{ ConversationID: string; OriginatorConversationID: string; ResponseCode: string; ResponseDescription: string }>(

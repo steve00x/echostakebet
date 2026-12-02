@@ -15,6 +15,11 @@ import { publicRoutes } from './routes/public.ts';
 import { privateRoutes } from './routes/private.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { adminManageRoutes } from './routes/admin-manage.ts';
+import { adminTeamRoutes } from './routes/admin-team.ts';
+import { adminOpsRoutes } from './routes/admin-ops.ts';
+import { requireUser } from './lib/http.ts';
+import { requirePermission } from './services/users.ts';
+import { permissionFor } from '../../../packages/shared/roles.ts';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -63,11 +68,20 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
       // Rate limiting applies to the API only - never to the static site
       // assets, or a busy shared IP could be locked out of the app itself.
       if (opts.rateLimit !== false) await api.register(rateLimit, { max: config.apiRateLimit, timeWindow: '1 minute' });
+      // One gate for the whole back office: every /admin route needs the right role.
+      api.addHook('onRequest', async (req) => {
+        const path = req.url.replace(/^\/api\/v1/, '');
+        if (!path.startsWith('/admin')) return;
+        const userId = await requireUser(req);
+        requirePermission(ctx.db, userId, permissionFor(req.method, path));
+      });
       publicRoutes(api, ctx);
       authRoutes(api, ctx);
       privateRoutes(api, ctx);
       adminRoutes(api, ctx);
       adminManageRoutes(api, ctx);
+      adminTeamRoutes(api, ctx);
+      adminOpsRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );

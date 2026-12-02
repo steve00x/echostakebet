@@ -71,7 +71,8 @@ const needLogin = (c: Ctx, what: L): Omit<AssistantReply, 'intent'> => ({
 
 function supportLinks(lang: Lang): AssistantLink[] {
   const b = config.brand;
-  const out: AssistantLink[] = [];
+  // Our own inbox first: the team answers in the app and the player is notified.
+  const out: AssistantLink[] = [{ label: say(lang, { en: 'Write to our team', sw: 'Iandikie timu yetu' }), to: '/account/support?new=1' }];
   if (b.whatsapp) out.push({ label: 'WhatsApp', to: `https://wa.me/${b.whatsapp}` });
   if (b.supportPhone) out.push({ label: say(lang, { en: 'Call {n}', sw: 'Piga {n}' }, { n: b.supportPhone }), to: `tel:${b.supportPhone.replace(/\s/g, '')}` });
   if (b.supportEmail) out.push({ label: say(lang, { en: 'Email us', sw: 'Tutumie barua pepe' }), to: `mailto:${b.supportEmail}` });

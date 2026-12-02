@@ -9,6 +9,7 @@ import { notify } from './notifications.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
 import { settleJackpotsForMatch } from './jackpots.ts';
+import { assertExposure } from './risk.ts';
 import {
   MAX_SELECTIONS, combineOdds, computePayout, formatKES, toCents,
 } from '../../../../packages/shared/money.ts';
@@ -98,6 +99,8 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
       const used = run(db, "UPDATE free_bets SET status = 'used' WHERE id = ? AND status = 'active'", freeBet.id);
       if (used.changes !== 1) throw conflict('FREE_BET_USED', 'This free bet has already been used');
     } else if (balance(db, userId) < stake) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance. Please deposit.');
+    // Risk control: no single outcome may carry more than the exposure limit.
+    assertExposure(db, rows.map((r) => r.outcome_id as number), breakdown.payout);
     const { id } = run(
       db,
       `INSERT INTO bets (user_id, kind, stake, excise, total_odds, potential_win, idempotency_key, created_at, free_bet_id, builder)

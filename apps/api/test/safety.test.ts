@@ -71,3 +71,33 @@ describe('withdrawal safety checks', () => {
     expect(third.json().error.code).toBe('WITHDRAW_LIMIT');
   });
 });
+
+describe('stuck withdrawals (M-Pesa never answered)', () => {
+  it('lists them after a few minutes and lets an admin refund or mark them paid', async () => {
+    const { t, admin, player } = await setup();
+    fund(t.db, player.userId, 1000);
+    const old = Date.now() - 10 * 60_000;
+    const mk = (ref: string) => {
+      const { id } = run(t.db, "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at) VALUES (?, 'withdrawal', 20000, '254711111111', ?, ?)", player.userId, ref, old);
+      run(t.db, "INSERT INTO ledger (user_id, amount, kind, ref, description, created_at) VALUES (?, -20000, 'withdrawal', ?, 'M-Pesa withdrawal', ?)", player.userId, `payment:${id}`, old);
+      return id;
+    };
+    const a = mk('OC_stuck_a');
+    const b = mk('OC_stuck_b');
+    const h = { authorization: `Bearer ${admin.token}` };
+    const list = (await t.app.inject({ url: '/api/v1/admin/withdrawals/stuck', headers: h })).json().withdrawals;
+    expect(list.map((w: { id: number }) => w.id)).toEqual([a, b]);
+    expect(balance(t.db, player.userId)).toBe(600 * 100);
+
+    const refund = await t.app.inject({ method: 'POST', url: `/api/v1/admin/withdrawals/${a}/resolve`, headers: h, payload: { action: 'refund', reason: 'No answer from M-Pesa' } });
+    expect(refund.statusCode).toBe(200);
+    expect(balance(t.db, player.userId)).toBe(800 * 100);
+    expect(one(t.db, 'SELECT status FROM payments WHERE id = ?', a)!.status).toBe('failed');
+
+    expect((await t.app.inject({ method: 'POST', url: `/api/v1/admin/withdrawals/${b}/resolve`, headers: h, payload: { action: 'paid', receipt: 'x', reason: 'Checked statement' } })).statusCode).toBe(400);
+    await t.app.inject({ method: 'POST', url: `/api/v1/admin/withdrawals/${b}/resolve`, headers: h, payload: { action: 'paid', receipt: 'qx12ab34cd', reason: 'Checked statement' } });
+    expect(one(t.db, 'SELECT status, receipt FROM payments WHERE id = ?', b)).toMatchObject({ status: 'completed', receipt: 'QX12AB34CD' });
+    expect(balance(t.db, player.userId)).toBe(800 * 100); // paid: no refund
+    expect((await t.app.inject({ method: 'POST', url: `/api/v1/admin/withdrawals/${b}/resolve`, headers: h, payload: { action: 'refund', reason: 'again' } })).statusCode).toBe(404);
+  });
+});

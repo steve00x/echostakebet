@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type DB = DatabaseSync;
-type Param = string | number | bigint | null | Uint8Array;
+export type Param = string | number | bigint | null | Uint8Array;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
 
@@ -113,6 +113,11 @@ function migrate(db: DB): void {
   // ---- Remember me ----
   addColumn('refresh_tokens', 'remember', 'INTEGER NOT NULL DEFAULT 1');
   addColumn('refresh_tokens', 'replaced_at', 'INTEGER'); // set when rotated (not on logout)
+
+  // ---- Admin roles: CEO, Director, Finance, Support, Trader ----
+  addColumn('users', 'admin_role', 'TEXT');
+  // Admins from before roles existed keep full access.
+  db.exec("UPDATE users SET admin_role = 'ceo' WHERE role = 'admin' AND admin_role IS NULL");
 
   // ---- Withdrawal review (held withdrawals wait for an admin) ----
   addColumn('payments', 'review_status', 'TEXT'); // null | 'held' | 'approved' | 'rejected'
@@ -253,6 +258,22 @@ function migrate(db: DB): void {
     resolved_at INTEGER
   )`);
 
+  // ---- Admin payouts: real M-Pesa (B2C) sent by an admin to any number ----
+  db.exec(`CREATE TABLE IF NOT EXISTS admin_payouts (
+    id INTEGER PRIMARY KEY,
+    admin_id INTEGER NOT NULL REFERENCES users(id),
+    phone TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    originator_id TEXT NOT NULL UNIQUE,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
+    receipt TEXT,
+    failure_reason TEXT,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+  )`);
+
   // ---- Ludo against the computer ----
   db.exec(`CREATE TABLE IF NOT EXISTS ludo_games (
     id INTEGER PRIMARY KEY,
@@ -274,6 +295,98 @@ function migrate(db: DB): void {
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ludo_one_active ON ludo_games(user_id) WHERE status = 'active'");
   db.exec('CREATE INDEX IF NOT EXISTS ludo_user ON ludo_games(user_id, id)');
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS casino_one_active_mines ON casino_rounds(user_id) WHERE game = 'mines' AND status = 'active'");
+
+  // ---- Two-person approval for big amounts ----
+  addColumn('admin_payouts', 'approval', 'TEXT'); // null (not needed) | 'waiting' | 'approved' | 'rejected'
+  addColumn('admin_payouts', 'approved_by', 'INTEGER');
+  addColumn('admin_payouts', 'approved_at', 'INTEGER');
+  addColumn('payments', 'first_approved_by', 'INTEGER');
+  addColumn('payments', 'first_approved_at', 'INTEGER');
+
+  // ---- Questions we ask Safaricom: business balance, status of a stuck withdrawal ----
+  db.exec(`CREATE TABLE IF NOT EXISTS mpesa_checks (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('balance', 'status')),
+    payment_id INTEGER,
+    requested_by INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'done', 'failed')),
+    result TEXT,
+    message TEXT,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS mpesa_checks_payment ON mpesa_checks(payment_id) WHERE payment_id IS NOT NULL');
+
+  // ---- Player profile: notes and tags ----
+  addColumn('users', 'tags', 'TEXT'); // JSON string[]
+  db.exec(`CREATE TABLE IF NOT EXISTS player_notes (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    admin_id INTEGER NOT NULL REFERENCES users(id),
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS player_notes_user ON player_notes(user_id, id)');
+
+  // ---- Support inbox ----
+  db.exec(`CREATE TABLE IF NOT EXISTS support_tickets (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    subject TEXT NOT NULL,
+    topic TEXT NOT NULL DEFAULT 'other',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'closed')),
+    assigned_to INTEGER,
+    player_unread INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS support_tickets_user ON support_tickets(user_id, id)');
+  db.exec('CREATE INDEX IF NOT EXISTS support_tickets_status ON support_tickets(status, updated_at)');
+  db.exec(`CREATE TABLE IF NOT EXISTS support_messages (
+    id INTEGER PRIMARY KEY,
+    ticket_id INTEGER NOT NULL REFERENCES support_tickets(id),
+    author_id INTEGER NOT NULL REFERENCES users(id),
+    staff INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS support_messages_ticket ON support_messages(ticket_id, id)');
+
+  // ---- Bonus campaigns: promo codes and free bets to groups of players ----
+  db.exec(`CREATE TABLE IF NOT EXISTS promo_codes (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    amount INTEGER NOT NULL,
+    min_odds REAL NOT NULL,
+    days_valid INTEGER NOT NULL,
+    max_uses INTEGER NOT NULL,
+    uses INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS promo_redemptions (
+    code_id INTEGER NOT NULL REFERENCES promo_codes(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (code_id, user_id)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS campaigns (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    segment TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    min_odds REAL NOT NULL,
+    days_valid INTEGER NOT NULL,
+    message TEXT,
+    recipients INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+
+  // ---- Risk: big-bet alerts the traders have seen ----
+  addColumn('bets', 'risk_seen_by', 'INTEGER');
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>
