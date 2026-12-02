@@ -1,9 +1,37 @@
 // EchoStake service worker: makes the app installable and keeps it usable on a
 // flaky connection. Live data (API, sockets) is never cached.
-const VERSION = 'es-v4';
+// v5: drops copies of ngrok's warning page that v4 could have saved as the app.
+const VERSION = 'es-v5';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];
+
+// While EchoStake runs behind a free ngrok tunnel, ngrok answers browsers with
+// its own "You are about to visit" page (200 OK!) unless this header is sent.
+// The installed app can't click through that page, so every request we make
+// carries the header, and that page is never saved as the app.
+const BYPASS = { 'ngrok-skip-browser-warning': '1' };
+const isTunnelPage = (res) => !!res && res.headers.has('ngrok-error-code');
+const cacheable = (res) => res && res.ok && !isTunnelPage(res);
+
+/** Fetch from the network with the tunnel header (same-origin only). */
+function net(req) {
+  const url = typeof req === 'string' ? req : req.url;
+  if (typeof req !== 'string' && req.mode !== 'navigate') {
+    // Same origin only, so a plain same-origin fetch can carry the header (a no-cors copy couldn't).
+    return fetch(url, { headers: withBypass(req.headers), credentials: 'same-origin' }).catch(() => fetch(req));
+  }
+  // A navigation can't be copied with new headers: fetch the same URL ourselves.
+  return fetch(url, { headers: BYPASS, credentials: 'same-origin', redirect: 'follow' }).then(
+    (res) => (res.redirected ? fetch(req) : res),
+    () => fetch(req),
+  );
+}
+function withBypass(h) {
+  const out = new Headers(h);
+  out.set('ngrok-skip-browser-warning', '1');
+  return out;
+}
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Offline · EchoStake</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f0c17;color:#fff;font-family:system-ui,sans-serif;text-align:center;padding:24px}
@@ -11,7 +39,11 @@ img{width:64px;height:64px}h1{font-size:22px;margin:18px 0 8px}p{opacity:.7;marg
 <body><div><img src="/favicon.svg" alt=""><h1>You're offline</h1><p>Check your connection. Your bets and balance are safe.</p><button onclick="location.reload()">Try again</button></div></body></html>`;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(SHELL)
+      .then((c) => Promise.all(PRECACHE.map((u) => net(u).then((res) => (cacheable(res) ? c.put(u, res) : undefined)).catch(() => undefined))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -33,14 +65,14 @@ self.addEventListener('fetch', (e) => {
   // link don't keep the player waiting: after 1.5 s open the saved copy (the
   // fresh page still lands in the cache for next time).
   if (req.mode === 'navigate') {
-    const net = fetch(req).then((res) => {
-      if (res.ok) {
+    const page = net(req).then((res) => {
+      if (cacheable(res)) {
         const copy = res.clone();
         caches.open(SHELL).then((c) => c.put('/', copy));
       }
       return res;
     });
-    e.waitUntil(net.catch(() => undefined));
+    e.waitUntil(page.catch(() => undefined));
     e.respondWith(
       new Promise((resolve) => {
         let done = false;
@@ -51,15 +83,20 @@ self.addEventListener('fetch', (e) => {
           }
         };
         const offline = () => new Response(OFFLINE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
-        const timer = setTimeout(async () => finish(await caches.match('/')), 1500);
-        net.then(
-          (res) => {
+        const saved = async () => {
+          const hit = await caches.match('/');
+          return isTunnelPage(hit) ? undefined : hit;
+        };
+        const timer = setTimeout(async () => finish(await saved()), 1500);
+        page.then(
+          async (res) => {
             clearTimeout(timer);
-            finish(res);
+            // Still got ngrok's page (no header support?): the saved app is better.
+            finish(isTunnelPage(res) ? (await saved()) || res : res);
           },
           async () => {
             clearTimeout(timer);
-            finish((await caches.match('/')) || offline());
+            finish((await saved()) || offline());
           },
         );
         // Nothing cached yet and the network is still slow: keep waiting for it.
@@ -72,8 +109,8 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/assets/')) {
     e.respondWith(
       caches.match(req).then(
-        (hit) => hit || fetch(req).then((res) => {
-          if (res.ok) caches.open(ASSETS).then((c) => c.put(req, res.clone()));
+        (hit) => hit || net(req).then((res) => {
+          if (cacheable(res)) caches.open(ASSETS).then((c) => c.put(req, res.clone()));
           return res;
         }),
       ),
@@ -84,13 +121,13 @@ self.addEventListener('fetch', (e) => {
   // Everything else (icons, manifest): serve cached, refresh in the background.
   e.respondWith(
     caches.match(req).then((hit) => {
-      const net = fetch(req)
+      const fresh = net(req)
         .then((res) => {
-          if (res.ok) caches.open(SHELL).then((c) => c.put(req, res.clone()));
+          if (cacheable(res)) caches.open(SHELL).then((c) => c.put(req, res.clone()));
           return res;
         })
         .catch(() => hit);
-      return hit || net;
+      return hit || fresh;
     }),
   );
 });

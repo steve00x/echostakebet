@@ -15,7 +15,7 @@ export const useLive = defineStore('live', () => {
   function connect(): Socket {
     if (socket) return socket;
     // The token (if any) joins this connection to the user's private notification room.
-    socket = io({ path: '/socket.io', transports: ['websocket', 'polling'], auth: (cb) => cb({ token: getAccessToken() }) });
+    socket = io({ path: '/socket.io', transports: ['websocket', 'polling'], extraHeaders: { 'ngrok-skip-browser-warning': '1' }, auth: (cb) => cb({ token: getAccessToken() }) });
     socket.on('connect', () => (connected.value = true));
     socket.on('disconnect', () => (connected.value = false));
     socket.on('odds', (list: OddsUpdate[]) => {

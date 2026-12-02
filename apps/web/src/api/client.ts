@@ -30,9 +30,12 @@ export const onSessionExpired = (fn: () => void) => {
 };
 
 const BASE = '/api/v1';
+// x-echostake: CSRF guard. ngrok-skip-browser-warning: while EchoStake runs behind a free
+// ngrok tunnel, without it ngrok answers with its own warning page instead of our data.
+const COMMON = { 'x-echostake': '1', 'ngrok-skip-browser-warning': '1' } as const;
 
 async function raw(method: string, path: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = { 'x-echostake': '1' };
+  const headers: Record<string, string> = { ...COMMON };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   return fetch(BASE + path, {
@@ -47,7 +50,7 @@ async function raw(method: string, path: string, body?: unknown): Promise<Respon
 export function refreshSession(): Promise<boolean> {
   refreshing ??= (async () => {
     try {
-      const r = await fetch(`${BASE}/auth/refresh`, { method: 'POST', headers: { 'x-echostake': '1' }, credentials: 'same-origin' });
+      const r = await fetch(`${BASE}/auth/refresh`, { method: 'POST', headers: { ...COMMON }, credentials: 'same-origin' });
       if (!r.ok || r.status === 204) return false;
       const data = await r.json();
       accessToken = data.accessToken;
