@@ -2,6 +2,7 @@
 // testing); Africa's Talking sends real SMS. Sending is fire-and-forget so a
 // slow gateway never blocks sign-up; failures are logged.
 import { config } from '../config.ts';
+import { fetchOrExplain } from './net.ts';
 
 export interface SmsSender {
   /** True when messages actually reach phones. */
@@ -32,7 +33,7 @@ export class AfricasTalkingSms implements SmsSender {
     this.url = private_.username === 'sandbox'
       ? 'https://api.sandbox.africastalking.com/version1/messaging'
       : 'https://api.africastalking.com/version1/messaging';
-    this.post = post ?? ((url, init) => fetch(url, init));
+    this.post = post ?? ((url, init) => fetchOrExplain(url, init));
   }
 
   private creds: { username: string; apiKey: string; senderId?: string };

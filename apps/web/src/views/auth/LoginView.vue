@@ -15,6 +15,8 @@ const router = useRouter();
 const phone = ref('');
 const password = ref('');
 const show = ref(false);
+// Keep me logged in: on by default; untick on a shared phone.
+const remember = ref(true);
 const busy = ref(false);
 const error = ref<string | null>(null);
 const needsVerify = ref(false);
@@ -29,7 +31,7 @@ async function submit() {
   busy.value = true;
   error.value = null;
   try {
-    const token = await auth.login(phone.value, password.value);
+    const token = await auth.login(phone.value, password.value, remember.value);
     if (token) {
       mfaToken.value = token;
       mfaCode.value = '';
@@ -111,7 +113,11 @@ async function verify(code: string) {
           <button type="button" class="toggle" @click="show = !show">{{ show ? $t('Hide') : $t('Show') }}</button>
         </div>
       </div>
-      <RouterLink to="/forgot-password" class="forgot">{{ $t('Forgot password?') }}</RouterLink>
+      <div class="row-opts">
+        <label class="check keep"><input v-model="remember" type="checkbox" /> {{ $t('Keep me logged in') }}</label>
+        <RouterLink to="/forgot-password" class="forgot">{{ $t('Forgot password?') }}</RouterLink>
+      </div>
+      <p v-if="!remember" class="small muted keep-note">{{ $t('You will be logged out when you close the browser. Good for shared phones.') }}</p>
       <button class="btn btn-primary btn-block" type="submit" :aria-busy="busy" :disabled="busy || !phone || !password">{{ busy ? $t('Logging in…') : $t('Log in') }}</button>
       <p class="alt">{{ $t('New to EchoStake?') }} <RouterLink :to="{ name: 'register', query: route.query }">{{ $t('Create an account') }}</RouterLink></p>
     </form>

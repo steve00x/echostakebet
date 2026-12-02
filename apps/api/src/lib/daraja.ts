@@ -1,6 +1,7 @@
 // Safaricom Daraja client: OAuth, STK Push (deposits), STK query (reconciliation)
 // and B2C v3 (withdrawals). Works against sandbox or production by config.
 import { config } from '../config.ts';
+import { fetchOrExplain } from './net.ts';
 
 export interface DarajaConfig {
   env: 'sandbox' | 'production';
@@ -52,15 +53,7 @@ export class DarajaClient {
     };
     this.http =
       http ??
-      (async (url, init) => {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 30_000);
-        try {
-          return await fetch(url, { ...init, signal: ctrl.signal });
-        } finally {
-          clearTimeout(t);
-        }
-      });
+      ((url, init) => fetchOrExplain(url, init, 30_000));
   }
 
   get base() {

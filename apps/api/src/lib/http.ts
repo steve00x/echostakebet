@@ -22,13 +22,14 @@ export function requireCsrfHeader(req: FastifyRequest): void {
   if (req.headers['x-echostake'] !== '1') throw forbidden('CSRF', 'Missing request header');
 }
 
-export function setRefreshCookie(reply: FastifyReply, token: string): void {
+/** remember = a lasting cookie; otherwise it is deleted when the browser closes. */
+export function setRefreshCookie(reply: FastifyReply, token: string, remember = true): void {
   reply.setCookie(REFRESH_COOKIE, token, {
     httpOnly: true,
     secure: config.isProd,
     sameSite: 'strict',
     path: REFRESH_PATH,
-    maxAge: Math.floor(config.refreshTokenTtlMs / 1000),
+    ...(remember ? { maxAge: Math.floor(config.refreshTokenTtlMs / 1000) } : {}),
   });
 }
 

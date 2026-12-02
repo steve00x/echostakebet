@@ -44,7 +44,9 @@ describe('auth', () => {
     const rotated = r.cookies.find((c) => c.name === 'es_rt')!.value;
     expect(rotated).not.toBe(cookie.value);
 
-    // Reusing the old token is detected and kills all sessions.
+    // Reusing the old token (after the one-minute grace for tabs refreshing together) is
+    // detected and kills all sessions.
+    t.db.prepare('UPDATE refresh_tokens SET replaced_at = replaced_at - 120000 WHERE replaced_at IS NOT NULL').run();
     const reuse = await t.app.inject({ method: 'POST', url: '/api/v1/auth/refresh', headers: { 'x-echostake': '1' }, cookies: { es_rt: cookie.value } });
     expect(reuse.statusCode).toBe(401);
     const after = await t.app.inject({ method: 'POST', url: '/api/v1/auth/refresh', headers: { 'x-echostake': '1' }, cookies: { es_rt: rotated } });

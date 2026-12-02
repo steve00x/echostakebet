@@ -15,7 +15,10 @@ export const config = {
   dbFile: env.DB_FILE ?? 'data/echostake.db',
   jwtSecret: env.JWT_SECRET ?? DEV_JWT,
   accessTokenTtlSec: 15 * 60,
-  refreshTokenTtlMs: 30 * 24 * 3600 * 1000,
+  /** "Keep me logged in": each visit pushes the expiry back, so it lasts until logout (or 6 months unused). */
+  refreshTokenTtlMs: 180 * 24 * 3600 * 1000,
+  /** Not remembered: the cookie ends with the browser session, and the login with 12 hours at most. */
+  shortSessionTtlMs: 12 * 3600 * 1000,
   corsOrigin: env.CORS_ORIGIN ?? 'http://localhost:5173',
 
   mpesaMode: (env.MPESA_MODE ?? 'simulated') as 'simulated' | 'daraja',

@@ -838,4 +838,7 @@ export const SW: Record<string, string> = {
   'Use the exact account number above so we can find your account. Wrong account? Contact support with the M-Pesa code.': 'Tumia namba ya akaunti iliyo juu kamili ili tupate akaunti yako. Umekosea akaunti? Wasiliana na huduma ukiwa na msimbo wa M-Pesa.',
   '{league} games': 'Mechi za {league}',
   'Games today': 'Mechi za leo',
+  // ---- Virtuals, casino, tournament, two-step login, statements ----
+  'Keep me logged in': 'Nibaki nimeingia',
+  'You will be logged out when you close the browser. Good for shared phones.': 'Utatolewa ukifunga kivinjari. Inafaa kwa simu za kushiriki.',
 };

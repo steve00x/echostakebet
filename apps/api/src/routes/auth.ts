@@ -52,10 +52,10 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   app.post('/auth/login', { config: authRateLimit }, async (req, reply) => {
-    const body = parse(z.object({ phone, password: z.string().min(1).max(128) }), req.body);
-    const s = await auth.login(db, sms, body.phone, body.password, req.ip);
+    const body = parse(z.object({ phone, password: z.string().min(1).max(128), remember: z.boolean().default(true) }), req.body);
+    const s = await auth.login(db, sms, body.phone, body.password, req.ip, Date.now(), body.remember);
     if ('mfaToken' in s) return { mfaRequired: true, mfaToken: s.mfaToken };
-    setRefreshCookie(reply, s.refreshToken);
+    setRefreshCookie(reply, s.refreshToken, s.remember);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });
 
@@ -63,7 +63,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/auth/mfa', { config: authRateLimit }, async (req, reply) => {
     const body = parse(z.object({ mfaToken: z.string().min(20).max(200), code }), req.body);
     const s = await auth.completeMfaLogin(db, body.mfaToken, body.code, req.ip);
-    setRefreshCookie(reply, s.refreshToken);
+    setRefreshCookie(reply, s.refreshToken, s.remember);
     return { accessToken: s.accessToken, user: profile(db, s.userId) };
   });
 
@@ -74,7 +74,7 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!token) return reply.code(204).send();
     try {
       const s = await auth.refresh(db, token);
-      setRefreshCookie(reply, s.refreshToken);
+      setRefreshCookie(reply, s.refreshToken, s.remember);
       return { accessToken: s.accessToken, user: profile(db, s.userId) };
     } catch (e) {
       clearRefreshCookie(reply);

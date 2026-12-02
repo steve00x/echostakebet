@@ -34,8 +34,8 @@ export const useAuth = defineStore('auth', () => {
   }
 
   /** Returns an mfaToken when the account uses two-step login; the code goes to completeMfa(). */
-  async function login(phone: string, password: string): Promise<string | null> {
-    const r = await post<SessionResponse | { mfaRequired: true; mfaToken: string }>('/auth/login', { phone, password });
+  async function login(phone: string, password: string, remember = true): Promise<string | null> {
+    const r = await post<SessionResponse | { mfaRequired: true; mfaToken: string }>('/auth/login', { phone, password, remember });
     if ('mfaToken' in r) return r.mfaToken;
     startSession(r);
     return null;

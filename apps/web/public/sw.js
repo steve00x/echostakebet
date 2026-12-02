@@ -1,9 +1,9 @@
 // EchoStake service worker: makes the app installable and keeps it usable on a
 // flaky connection. Live data (API, sockets) is never cached.
-const VERSION = 'es-v3';
+const VERSION = 'es-v4';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
-const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js'];
+const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Offline · EchoStake</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f0c17;color:#fff;font-family:system-ui,sans-serif;text-align:center;padding:24px}

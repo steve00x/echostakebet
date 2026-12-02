@@ -53,3 +53,29 @@
   letter-spacing: 0.3em;
   text-align: center;
 }
+.auth .row-opts {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: -6px 0 14px;
+}
+.auth .row-opts .forgot {
+  margin: 0;
+}
+.auth .keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.auth .keep input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--coral);
+}
+.auth .keep-note {
+  margin: -8px 0 12px;
+}

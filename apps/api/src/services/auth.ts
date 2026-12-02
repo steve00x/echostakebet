@@ -65,11 +65,15 @@ function maybePromote(db: DB, user: { id: number; phone: string; role: string },
   }
 }
 
-async function createSession(db: DB, userId: number, now: number) {
+async function createSession(db: DB, userId: number, now: number, remember = true) {
   const refresh = randomToken();
-  run(db, 'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)', userId, sha256(refresh), now + config.refreshTokenTtlMs, now);
-  return { userId, accessToken: await signAccessToken(userId), refreshToken: refresh };
+  const ttl = remember ? config.refreshTokenTtlMs : config.shortSessionTtlMs;
+  run(db, 'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at, remember) VALUES (?, ?, ?, ?, ?)', userId, sha256(refresh), now + ttl, now, remember ? 1 : 0);
+  return { userId, accessToken: await signAccessToken(userId), refreshToken: refresh, remember };
 }
+
+/** A just-rotated token may be sent again by a second tab refreshing at the same moment. */
+const ROTATION_GRACE_MS = 60_000;
 
 export async function verifyAccount(db: DB, phone: string, code: string, ip: string | null, now = Date.now()) {
   const user = one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
@@ -81,7 +85,7 @@ export async function verifyAccount(db: DB, phone: string, code: string, ip: str
   return createSession(db, user.id, now);
 }
 
-export async function login(db: DB, sms: SmsSender, phone: string, password: string, ip: string | null, now = Date.now()) {
+export async function login(db: DB, sms: SmsSender, phone: string, password: string, ip: string | null, now = Date.now(), remember = true) {
   const user = one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
   if (user?.locked_until && user.locked_until > now) {
     throw forbidden('ACCOUNT_LOCKED', 'Too many failed attempts. Try again in 15 minutes or reset your password.');
@@ -109,19 +113,19 @@ export async function login(db: DB, sms: SmsSender, phone: string, password: str
   // Two-step login: the password was right, now ask for the authenticator code.
   if (user.totp_enabled_at) {
     audit(db, user.id, 'login_password_ok', null, ip, now);
-    return { mfaToken: issueMfaChallenge(db, user.id, now) };
+    return { mfaToken: issueMfaChallenge(db, user.id, now, remember) };
   }
-  audit(db, user.id, 'login', null, ip, now);
-  return createSession(db, user.id, now);
+  audit(db, user.id, 'login', { remember }, ip, now);
+  return createSession(db, user.id, now, remember);
 }
 
 // ---- Two-step login (authenticator app) ----
 const MFA_TTL_MS = 5 * 60_000;
 const MFA_MAX_ATTEMPTS = 5;
 
-function issueMfaChallenge(db: DB, userId: number, now: number): string {
+function issueMfaChallenge(db: DB, userId: number, now: number, remember = true): string {
   const token = randomToken();
-  run(db, 'INSERT INTO mfa_challenges (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)', userId, sha256(token), now + MFA_TTL_MS, now);
+  run(db, 'INSERT INTO mfa_challenges (user_id, token_hash, expires_at, created_at, remember) VALUES (?, ?, ?, ?, ?)', userId, sha256(token), now + MFA_TTL_MS, now, remember ? 1 : 0);
   return token;
 }
 
@@ -148,8 +152,8 @@ export async function completeMfaLogin(db: DB, token: string, code: string, ip: 
     throw unauthorized('MFA_INVALID', left > 0 ? `Wrong code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong codes. Please log in again.');
   }
   run(db, 'UPDATE mfa_challenges SET used = 1 WHERE id = ?', c.id);
-  audit(db, user.id, 'login', { mfa: true }, ip, now);
-  return createSession(db, user.id, now);
+  audit(db, user.id, 'login', { mfa: true, remember: !!c.remember }, ip, now);
+  return createSession(db, user.id, now, !!c.remember);
 }
 
 export function totpStatus(db: DB, userId: number) {
@@ -192,12 +196,16 @@ export async function refresh(db: DB, token: string, now = Date.now()) {
   const row = one(db, 'SELECT rt.*, u.deleted_at, u.suspended_at FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id WHERE rt.token_hash = ?', sha256(token));
   if (!row || row.deleted_at || row.suspended_at) throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
   if (row.revoked) {
+    // Two tabs (or the app and a browser) refreshing together: not theft, keep the player logged in.
+    if (row.replaced_at && now - row.replaced_at < ROTATION_GRACE_MS) return createSession(db, row.user_id as number, now, !!row.remember);
+    // Reuse of an old token: possible theft, so end every session for this account.
     run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?', row.user_id);
     throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
   }
   if (row.expires_at < now) throw unauthorized('SESSION_EXPIRED', 'Session expired. Please log in.');
-  run(db, 'UPDATE refresh_tokens SET revoked = 1 WHERE id = ?', row.id);
-  return createSession(db, row.user_id as number, now);
+  run(db, 'UPDATE refresh_tokens SET revoked = 1, replaced_at = ? WHERE id = ?', now, row.id);
+  // Each visit pushes the expiry back: remembered players stay logged in until they log out.
+  return createSession(db, row.user_id as number, now, !!row.remember);
 }
 
 export function logout(db: DB, token: string | undefined): void {

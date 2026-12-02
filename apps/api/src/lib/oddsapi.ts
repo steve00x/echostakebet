@@ -1,6 +1,7 @@
 // Minimal client for The Odds API v4. Tracks the credit headers returned on
 // every response so the feed scheduler can stay within budget.
 import { config } from '../config.ts';
+import { fetchOrExplain } from './net.ts';
 
 export interface OddsApiEvent {
   id: string;
@@ -55,15 +56,7 @@ export class OddsApiClient {
     this.base = opts.baseUrl ?? config.oddsApi.baseUrl;
     this.fetcher =
       opts.fetcher ??
-      (async (url) => {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 20_000);
-        try {
-          return await fetch(url, { signal: ctrl.signal, headers: { accept: 'application/json' } });
-        } finally {
-          clearTimeout(t);
-        }
-      });
+      ((url) => fetchOrExplain(url, { headers: { accept: 'application/json' } }, 20_000));
   }
 
   get configured() {

@@ -110,6 +110,10 @@ function migrate(db: DB): void {
   addColumn('promotions', 'image', 'TEXT');
   db.prepare("UPDATE promotions SET image = '/crash-hero.jpg' WHERE slug = 'crash-rocket' AND image IS NULL").run();
 
+  // ---- Remember me ----
+  addColumn('refresh_tokens', 'remember', 'INTEGER NOT NULL DEFAULT 1');
+  addColumn('refresh_tokens', 'replaced_at', 'INTEGER'); // set when rotated (not on logout)
+
   // ---- Withdrawal review (held withdrawals wait for an admin) ----
   addColumn('payments', 'review_status', 'TEXT'); // null | 'held' | 'approved' | 'rejected'
   addColumn('payments', 'review_reasons', 'TEXT'); // JSON string[]
@@ -131,6 +135,7 @@ function migrate(db: DB): void {
     used INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   )`);
+  addColumn('mfa_challenges', 'remember', 'INTEGER NOT NULL DEFAULT 1');
 
   // ---- Virtual football ----
   db.exec(`CREATE TABLE IF NOT EXISTS virtual_rounds (
