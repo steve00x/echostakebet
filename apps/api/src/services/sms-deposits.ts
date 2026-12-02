@@ -17,6 +17,7 @@ import { handleSentSms, lineKey, saveFloat } from './payout-queue.ts';
 import { alertAdmins } from './admin-alerts.ts';
 import { settleClaims } from './deposit-claims.ts';
 import { audit } from './users.ts';
+import { notify } from './notifications.ts';
 import { getSettings } from './settings.ts';
 import { confirmC2B, creditUnmatchedTo } from './paybill.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
@@ -208,6 +209,41 @@ export function creditHeldByClaim(db: DB, code: string, now = Date.now()): boole
   if (!creditUnmatchedTo(db, kept.id, target.id, now)) return false;
   run(db, "UPDATE sms_inbox SET status = 'credited', user_id = ?, note = ? WHERE id = ?", target.id, 'Credited: the player entered this M-PESA code', sms.id);
   return true;
+}
+
+/** How long a hidden-number deposit waits for a claim before we ask the player. */
+export const CLAIM_REMINDER_AFTER_MS = 3 * 60_000;
+
+/**
+ * A deposit kept only because M-PESA hid digits of the number, and nobody has
+ * entered its code: if exactly one verified player's number fits, ask them
+ * (once) to enter the code. The code itself is never sent: only the payer has
+ * it, so a player whose number merely fits can't take someone else's money.
+ */
+export function remindUnclaimedDeposits(db: DB, now = Date.now()) {
+  const kept = all(
+    db,
+    `SELECT i.id, i.code, i.amount, i.payer_phone FROM sms_inbox i
+       JOIN paybill_unmatched pu ON pu.trans_id = i.code AND pu.resolved_at IS NULL
+      WHERE i.status = 'held' AND i.payer_phone LIKE '%*%' AND i.reminded_at IS NULL AND i.created_at < ? AND i.created_at > ?
+        AND NOT EXISTS (SELECT 1 FROM deposit_claims c WHERE c.code = i.code)`,
+    now - CLAIM_REMINDER_AFTER_MS, now - STALE_MS,
+  );
+  let sent = 0;
+  for (const k of kept) {
+    run(db, 'UPDATE sms_inbox SET reminded_at = ? WHERE id = ?', now, k.id);
+    const pattern = maskedPattern(k.payer_phone);
+    const fits = pattern ? all(db, 'SELECT id FROM users WHERE phone LIKE ? AND length(phone) = 12 AND verified = 1 AND deleted_at IS NULL AND suspended_at IS NULL LIMIT 2', pattern) : [];
+    if (fits.length !== 1) continue;
+    notify(db, fits[0].id, {
+      kind: 'wallet',
+      title: 'Did you send us money?',
+      body: `We received ${formatKES(k.amount)} by M-PESA from a number like yours. If it was you, enter the M-PESA code from your confirmation SMS on the Deposit page and it goes straight into your wallet.`,
+      link: '/account/deposit#paid',
+    }, now);
+    sent++;
+  }
+  return sent;
 }
 
 /** An admin pastes an M-PESA SMS by hand (e.g. the forwarder was off). */

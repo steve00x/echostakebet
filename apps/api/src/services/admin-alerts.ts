@@ -10,6 +10,7 @@ import { adminRoleOf } from './users.ts';
 import { can } from '../../../../packages/shared/roles.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
 import { reviewStaleClaims } from './deposit-claims.ts';
+import { remindUnclaimedDeposits } from './sms-deposits.ts';
 
 export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit';
 const THROTTLE: Record<AlertKind, number> = {
@@ -77,8 +78,18 @@ export function followAdminAlerts(db: DB, sms: { send(phone: string, message: st
     }
   }, 5 * 60_000);
   timer.unref?.();
+  // Hidden-number deposits nobody has claimed: ask the player within a few minutes.
+  const reminders = setInterval(() => {
+    try {
+      remindUnclaimedDeposits(db);
+    } catch (e) {
+      console.error('[alerts] deposit reminder failed', e);
+    }
+  }, 60_000);
+  reminders.unref?.();
   return () => {
     bus.off('admin:sms', onSms);
     clearInterval(timer);
+    clearInterval(reminders);
   };
 }

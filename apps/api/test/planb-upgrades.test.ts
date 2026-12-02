@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { one, run } from '../src/db.ts';
+import { all, one, run } from '../src/db.ts';
 import { config } from '../src/config.ts';
 import { balance } from '../src/services/wallet.ts';
 import { updateSettings } from '../src/services/settings.ts';
 import { reviewStaleClaims } from '../src/services/deposit-claims.ts';
 import { checkPayoutAlerts } from '../src/services/admin-alerts.ts';
 import { parseStatementCsv } from '../src/services/statement-import.ts';
+import { remindUnclaimedDeposits } from '../src/services/sms-deposits.ts';
 import { fund, makeApp, registerUser } from './helpers.ts';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -74,6 +75,26 @@ describe('"I\'ve paid" claims', () => {
     // Credited once only: claiming again changes nothing.
     await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCM0000001' });
     expect(balance(t.db, player.userId)).toBe(15_000);
+  });
+
+  it('asks the one player whose number fits to enter the code (once, without giving the code away)', async () => {
+    const { t, player, hook, req } = await setup();
+    const reminders = () => all(t.db, "SELECT body, link FROM notifications WHERE user_id = ? AND title = 'Did you send us money?'", player.userId);
+    await hook(RECEIVED('QCR0000001', '100.00', '254712***678 JOHN'));
+    expect(remindUnclaimedDeposits(t.db, Date.now() + 60_000)).toBe(0); // too soon: give them time to enter it
+    expect(remindUnclaimedDeposits(t.db, Date.now() + 4 * 60_000)).toBe(1);
+    expect(remindUnclaimedDeposits(t.db, Date.now() + 9 * 60_000)).toBe(0); // only once
+    const [r] = reminders();
+    expect(r).toMatchObject({ link: '/account/deposit#paid' });
+    expect(r.body).toMatch(/KES\s?100/);
+    expect(r.body).not.toMatch(/QCR0000001/);
+    // Already claimed, or two players fit: no reminder.
+    await hook(RECEIVED('QCR0000002', '100.00', '254712***678 JOHN'));
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCR0000002' });
+    await registerUser(t, '0712000678');
+    await hook(RECEIVED('QCR0000003', '100.00', '254712***678 JOHN'));
+    expect(remindUnclaimedDeposits(t.db, Date.now() + 4 * 60_000)).toBe(0);
+    expect(reminders()).toHaveLength(1);
   });
 
   it('a claim does not credit a hidden number that does not fit, two claimants, or a payment over the limit', async () => {

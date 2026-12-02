@@ -852,6 +852,15 @@ export const SW: Record<string, string> = {
   'A round pays out at most {amount} in total: if that is reached, every bet still flying cashes out at that moment.': 'Raundi moja inalipa jumla ya {amount} zaidi: kiwango hicho kikifikiwa, kila bet iliyobaki inatolewa wakati huo huo.',
   // ---- "I've paid" ----
   "I've paid": 'Nimelipa',
+  "I've paid: enter your M-PESA code": 'Nimelipa: weka msimbo wako wa M-PESA',
+  'After paying, enter the code from the M-PESA confirmation SMS (the first word, like QGH7AB12CD). It proves the money is yours, so it goes straight into your wallet.':
+    'Baada ya kulipa, weka msimbo ulio kwenye SMS ya uthibitisho ya M-PESA (neno la kwanza, kama QGH7AB12CD). Unathibitisha kuwa pesa ni zako, hivyo zinaingia moja kwa moja kwenye pochi yako.',
+  Paste: 'Bandika',
+  'Copy the M-PESA message first, then tap Paste.': 'Nakili ujumbe wa M-PESA kwanza, kisha bonyeza Bandika.',
+  'Long-press the box and choose Paste.': 'Bonyeza kisanduku kwa muda mrefu kisha uchague Bandika.',
+  'Enter the M-PESA code from your confirmation SMS in the box below.': 'Weka msimbo wa M-PESA kutoka kwenye SMS ya uthibitisho kwenye kisanduku kilicho hapa chini.',
+  'Your wallet is credited within a minute.': 'Pochi yako inaongezewa ndani ya dakika moja.',
+  'Go to the box': 'Nenda kwenye kisanduku',
   'Paid but your balance has not changed yet? Enter the M-PESA code from your confirmation SMS.': 'Umelipa lakini salio lako halijabadilika? Weka msimbo wa M-PESA kutoka kwenye SMS ya uthibitisho.',
   'e.g. QGH7AB12CD': 'mf. QGH7AB12CD',
   'M-PESA code': 'Msimbo wa M-PESA',

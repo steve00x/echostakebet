@@ -441,6 +441,8 @@ function migrate(db: DB): void {
   db.exec('CREATE INDEX IF NOT EXISTS deposit_claims_code ON deposit_claims(code)');
   // ---- Business lines: which phone/line an M-PESA SMS came from ----
   addColumn('sms_inbox', 'line', 'TEXT');
+  // When the player whose number fits a hidden-number deposit was asked for the M-PESA code.
+  addColumn('sms_inbox', 'reminded_at', 'INTEGER');
   addColumn('mpesa_sent', 'line', 'TEXT');
   addColumn('paybill_unmatched', 'claimed_by', 'INTEGER');
   // ---- Admin alerts (throttled per kind) ----

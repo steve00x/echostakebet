@@ -22,6 +22,12 @@ const steps = computed(() => {
   return [t('Open M-PESA and choose Send Money.'), t('Send to: {n}', { n: s.number })];
 });
 
+function toPaid() {
+  const el = document.getElementById('paid');
+  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el?.querySelector('input')?.focus({ preventScroll: true });
+}
+
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text.replace(/\s/g, ''));
@@ -52,7 +58,7 @@ async function copy(text: string) {
     <ol class="steps small">
       <li v-for="s in steps" :key="s">{{ s }}</li>
       <li>{{ $t('Enter the amount and your PIN.') }}</li>
-      <li>{{ $t('Your wallet is credited within a minute of our M-PESA confirmation.') }}</li>
+      <li><strong>{{ $t('Enter the M-PESA code from your confirmation SMS in the box below.') }}</strong> {{ $t('Your wallet is credited within a minute.') }} <a href="#paid" @click.prevent="toPaid">{{ $t('Go to the box') }}</a></li>
     </ol>
 
     <div v-if="paybill" class="alert alert-warn small" role="note">
