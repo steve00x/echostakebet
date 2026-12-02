@@ -406,6 +406,25 @@ function migrate(db: DB): void {
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS sms_inbox_code ON sms_inbox(code)');
 
+  // ---- Withdrawals paid by hand from the business phone (Daraja off) ----
+  addColumn('payments', 'manual_state', 'TEXT'); // null | 'queued' | 'sending'
+  addColumn('payments', 'manual_by', 'INTEGER');
+  addColumn('payments', 'manual_at', 'INTEGER');
+  // "Sent to" M-PESA SMS from the business phone: each one closes a withdrawal, or waits to be linked.
+  db.exec(`CREATE TABLE IF NOT EXISTS mpesa_sent (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    amount INTEGER NOT NULL,
+    phone TEXT,
+    name TEXT,
+    cost INTEGER,
+    payment_id INTEGER,
+    linked_by INTEGER,
+    note TEXT,
+    sms_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+
   // ---- Risk: big-bet alerts the traders have seen ----
   addColumn('bets', 'risk_seen_by', 'INTEGER');
 }

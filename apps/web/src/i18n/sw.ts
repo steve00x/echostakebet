@@ -839,6 +839,20 @@ export const SW: Record<string, string> = {
   '{league} games': 'Mechi za {league}',
   'Games today': 'Mechi za leo',
   // ---- Virtuals, casino, tournament, two-step login, statements ----
+  // ---- Withdrawals sent by our team ----
+  'Your withdrawals on the way': 'Pesa zako unazotoa zinakuja',
+  'We send withdrawals around the clock.': 'Tunatuma pesa saa zote.',
+  'We send withdrawals between {a}:00 and {b}:00, usually within 30 minutes.': 'Tunatuma pesa kati ya saa {a}:00 na {b}:00, kwa kawaida ndani ya dakika 30.',
+  'You get an SMS from EchoStake when yours is sent.': 'Utapata SMS kutoka EchoStake pesa yako ikitumwa.',
+  'Requested': 'Imeombwa',
+  'In the queue': 'Kwenye foleni',
+  'Being sent now': 'Inatumwa sasa',
+  'Sent': 'Imetumwa',
+  'Cancel withdrawal': 'Ghairi kutoa pesa',
+  'Cancel this withdrawal of {amount}? The money goes back to your wallet.': 'Ghairi kutoa {amount}? Pesa itarudi kwenye akaunti yako.',
+  'Withdrawal cancelled. The money is back in your wallet.': 'Imeghairiwa. Pesa imerudi kwenye akaunti yako.',
+  'Could not cancel': 'Imeshindwa kughairi',
+  'Your withdrawal of {amount} is in the queue. Our team sends it to {phone} by M-PESA, and you get an SMS from EchoStake when it is sent.': 'Ombi lako la kutoa {amount} liko kwenye foleni. Timu yetu italituma kwa {phone} kupitia M-PESA, na utapata SMS kutoka EchoStake likitumwa.',
   // ---- Send money (SMS-confirmed deposits) ----
   'Send money with M-PESA': 'Tuma pesa kwa M-PESA',
   'Till number': 'Namba ya Till',

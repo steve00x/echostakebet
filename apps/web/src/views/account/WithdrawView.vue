@@ -5,6 +5,9 @@ import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKESExact } from '@/utils/format';
+import PendingWithdrawals from '@/components/PendingWithdrawals.vue';
+
+const pending = ref<InstanceType<typeof PendingWithdrawals> | null>(null);
 
 const auth = useAuth();
 const ui = useUi();
@@ -21,8 +24,10 @@ async function withdraw() {
     const r = await post<{ payment: Payment; balance: number }>('/wallet/withdrawals', { amount: amount.value });
     payment.value = r.payment;
     auth.setBalance(r.balance);
+    void pending.value?.load();
     // A held withdrawal waits for our team; check less often.
-    poll = setInterval(check, r.payment.inReview ? 15_000 : 1500);
+    // Held, or paid by hand from the business phone: our team sends it, so check less often.
+    poll = setInterval(check, r.payment.inReview || ui.config.payments.daraja === false ? 15_000 : 1500);
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Withdrawal failed';
   } finally {
@@ -69,12 +74,17 @@ onBeforeUnmount(() => clearInterval(poll));
           <p>{{ $t('Your withdrawal of {amount} is being checked by our team. This usually takes less than a day. The money is held safely and you will get a notification when it is sent.', { amount: formatKESExact(payment.amount) }) }}</p>
           <button class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('Done') }}</button>
         </template>
+        <template v-else-if="payment.status === 'pending' && ui.config.payments.daraja === false">
+          <p>{{ $t('Your withdrawal of {amount} is in the queue. Our team sends it to {phone} by M-PESA, and you get an SMS from EchoStake when it is sent.', { amount: formatKESExact(payment.amount), phone: payment.phone }) }}</p>
+          <button class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('Done') }}</button>
+        </template>
         <p v-else-if="payment.status === 'pending'">Sending {{ formatKESExact(payment.amount) }} to {{ payment.phone }}…</p>
         <p v-else-if="payment.status === 'completed'">{{ formatKESExact(payment.amount) }} sent. M-Pesa ref {{ payment.receipt }}.</p>
         <p v-else>{{ payment.failureReason }}. The funds were returned to your balance.</p>
         <button v-if="payment.status !== 'pending'" class="btn btn-ghost btn-sm" @click="payment = null; amount = null">{{ $t('New withdrawal') }}</button>
       </div>
     </section>
+    <PendingWithdrawals ref="pending" />
   </div>
 </template>
 

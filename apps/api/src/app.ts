@@ -17,6 +17,7 @@ import { adminRoutes } from './routes/admin.ts';
 import { adminManageRoutes } from './routes/admin-manage.ts';
 import { adminTeamRoutes } from './routes/admin-team.ts';
 import { adminOpsRoutes } from './routes/admin-ops.ts';
+import { followMpesaWithEchoStakeSms } from './services/payout-queue.ts';
 import { requireUser } from './lib/http.ts';
 import { requirePermission } from './services/users.ts';
 import { permissionFor } from '../../../packages/shared/roles.ts';
@@ -120,5 +121,8 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
     app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } }));
   }
 
+  // The EchoStake SMS that follows each paid withdrawal.
+  const stopWithdrawalSms = followMpesaWithEchoStakeSms(ctx.db, ctx.sms);
+  app.addHook('onClose', async () => stopWithdrawalSms());
   return app;
 }

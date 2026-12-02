@@ -18,9 +18,8 @@ const auth = useAuth();
 const canSecond = (w: Held) => !!auth.user?.permissions?.includes('approve') && w.firstApproval?.adminId !== auth.user?.id;
 // Daraja off: the money is sent by hand from the business phone; the last approval records its M-PESA code.
 const byHand = computed(() => ui.config.payments.daraja === false);
-const isFinal = (w: Held) => !w.needsSecond || !!w.firstApproval;
-const receipts = ref<Record<number, string>>({});
-const approveLabel = (w: Held) => byHand.value && isFinal(w) ? 'Mark as sent' : (!w.needsSecond ? 'Approve & send' : w.firstApproval ? 'Second approval & send' : 'First approval');
+// Daraja off: approving moves it to "Payouts to send" instead of sending it.
+const approveLabel = (w: Held) => (w.needsSecond && !w.firstApproval ? 'First approval' : byHand.value ? 'Approve' : w.needsSecond ? 'Second approval & send' : 'Approve & send');
 const items = ref<Held[] | null>(null);
 const busy = ref<number | null>(null);
 const rejecting = ref<number | null>(null);
@@ -36,17 +35,12 @@ async function load() {
 }
 async function approve(w: Held) {
   const first = w.needsSecond && !w.firstApproval;
-  const code = (receipts.value[w.id] ?? '').trim().toUpperCase();
-  if (byHand.value && !first && !/^[A-Z0-9]{8,12}$/.test(code)) {
-    error.value = 'Send the money from the business phone first, then enter the M-PESA code from the confirmation SMS.';
-    return;
-  }
-  if (!confirm(byHand.value && !first ? `Record ${formatKES(w.amount)} to ${w.phone} as sent by hand with M-PESA code ${code}?` : first ? `Give the first approval for ${formatKES(w.amount)} to ${w.phone}? A CEO or Director must then give the second.` : `Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
+  if (!confirm(byHand.value && !first ? `Approve ${formatKES(w.amount)} to ${w.phone}? It moves to Payouts to send.` : first ? `Give the first approval for ${formatKES(w.amount)} to ${w.phone}? A CEO or Director must then give the second.` : `Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
   busy.value = w.id;
   error.value = null;
   try {
-    const r = await post<{ status: string }>(`/admin/withdrawals/${w.id}/approve`, byHand.value && !first ? { receipt: code } : {});
-    ui.toast(r.status === 'waiting_second' ? `First approval given. Withdrawal #${w.id} now needs a CEO or Director.` : `Withdrawal #${w.id} approved and sent`, 'success');
+    const r = await post<{ status: string }>(`/admin/withdrawals/${w.id}/approve`, {});
+    ui.toast(r.status === 'queued' ? `Approved: withdrawal #${w.id} is now in Payouts to send` : r.status === 'waiting_second' ? `First approval given. Withdrawal #${w.id} now needs a CEO or Director.` : `Withdrawal #${w.id} approved and sent`, 'success');
     await load();
     emit('changed');
   } catch (e) {
@@ -108,7 +102,6 @@ defineExpose({ load });
       </div>
       <div class="acts">
         <template v-if="rejecting !== w.id">
-          <input v-if="byHand && isFinal(w) && (!w.firstApproval || canSecond(w))" v-model="receipts[w.id]" class="input num code" maxlength="12" placeholder="M-PESA code" :aria-label="`M-PESA code for withdrawal ${w.id}`" @input="receipts[w.id] = (receipts[w.id] ?? '').toUpperCase()" />
           <button v-if="!w.firstApproval || canSecond(w)" class="btn btn-primary btn-sm" :disabled="busy === w.id" @click="approve(w)">{{ approveLabel(w) }}</button>
           <button class="btn btn-ghost btn-sm" :disabled="busy === w.id" @click="rejecting = w.id; reason = ''">Reject</button>
         </template>

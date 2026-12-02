@@ -6,6 +6,7 @@ import StuckWithdrawals from './StuckWithdrawals.vue';
 import PaybillUnmatched from './PaybillUnmatched.vue';
 import SmsDeposits from './SmsDeposits.vue';
 import SendMpesa from './SendMpesa.vue';
+import PayoutQueue from './PayoutQueue.vue';
 import { usePaged } from './usePaged';
 import { ApiError, post } from '@/api/client';
 import { dateTime, formatKESExact } from '@/utils/format';
@@ -41,6 +42,7 @@ It is taken back from ${p.phone}'s wallet. Both players are notified.`)) return;
 
 <template>
   <SendMpesa />
+  <PayoutQueue @changed="list.reload()" />
   <WithdrawalReview @changed="list.reload()" />
   <StuckWithdrawals @changed="list.reload()" />
   <PaybillUnmatched :key="umKey" />

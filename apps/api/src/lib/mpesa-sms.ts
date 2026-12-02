@@ -116,3 +116,57 @@ export function maskedPattern(phone: string): string | null {
   const m = /^(254[17]\d*)\*+(\d+)$/.exec(phone);
   return m && m[1]!.length + m[2]!.length >= 7 ? `${m[1]}%${m[2]}` : null;
 }
+
+// ---------- Money the business phone SENT (withdrawals paid by hand) ----------
+
+export interface ParsedSentSms {
+  code: string;
+  /** Cents. */
+  amount: number;
+  /** 2547XXXXXXXX of the person who received the money (masked numbers keep their stars). */
+  phone: string | null;
+  name: string | null;
+  /** M-PESA's charge for sending, cents (null if not in the message). */
+  cost: number | null;
+  timestamp: number | null;
+}
+
+const money = (s: string | undefined) => (s == null ? null : Math.round(Number(s.replace(/,/g, '')) * 100));
+
+/**
+ *   QXY12AB34C Confirmed. Ksh500.00 sent to JOHN DOE 0712345678 on 2/12/26 at 10:45 AM. New M-PESA balance is Ksh4,500.00. Transaction cost, Ksh7.00.
+ * Payments to a Paybill/Till ("paid to", "sent to X for account Y") are not withdrawals and return null.
+ */
+export function parseSentSms(raw: string): ParsedSentSms | null {
+  try {
+    const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    const m = new RegExp(String.raw`^([A-Z0-9]{8,12})\s+Confirmed\.?\s+${AMOUNT}\s+sent\s+to\s+(.+?)\s+on\s+(\d{1,2}/\d{1,2}/\d{2,4})\s+at\s+(\d{1,2}:\d{2}\s*[AP]M)`, 'i').exec(text);
+    if (!m || /\bfor\s+account\b/i.test(m[3]!)) return null;
+    const amount = money(m[2]);
+    if (!amount || amount <= 0) return null;
+    const phones: string[] = [];
+    const words: string[] = [];
+    for (const tok of m[3]!.split(' ')) {
+      const t = tok.replace(/[.,;]$/, '');
+      if (PHONE.test(t) || MASKED.test(t)) phones.push(normPhone(t));
+      else if (t) words.push(tok.replace(/[,;]$/, ''));
+    }
+    const cost = /Transaction cost,?\s*(?:Ksh|KES)\.?\s?([\d,]+(?:\.\d{1,2})?)/i.exec(text);
+    return {
+      code: m[1]!.toUpperCase(),
+      amount,
+      phone: phones[0] ?? null,
+      name: words.join(' ').trim() || null,
+      cost: cost ? money(cost[1]) : null,
+      timestamp: parseWhen(m[4]!, m[5]!),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** "New M-PESA balance is Ksh4,500.00" (in most M-PESA messages) -> cents, or null. */
+export function parseMpesaBalance(raw: string): number | null {
+  const m = /New\s+(?:M-PESA\s+)?(?:Account\s+)?balance\s+is\s+(?:Ksh|KES)\.?\s?([\d,]+(?:\.\d{1,2})?)/i.exec(String(raw ?? ''));
+  return m ? money(m[1]) : null;
+}

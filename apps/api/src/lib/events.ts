@@ -6,6 +6,8 @@ export interface BusEvents {
   matches: MatchUpdate[];
   'crash:state': CrashStateDTO;
   'crash:players': unknown[];
+  /** A withdrawal was paid; the EchoStake SMS follows it (db tells test apps apart). */
+  'withdrawal:paid': { db: object; paymentId: number };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };
 }
 

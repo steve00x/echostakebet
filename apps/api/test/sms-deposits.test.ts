@@ -3,7 +3,7 @@ import { one, run } from '../src/db.ts';
 import { config } from '../src/config.ts';
 import { balance } from '../src/services/wallet.ts';
 import { updateSettings } from '../src/services/settings.ts';
-import { maskedPattern, parseMpesaSms } from '../src/lib/mpesa-sms.ts';
+import { maskedPattern, parseMpesaBalance, parseMpesaSms, parseSentSms } from '../src/lib/mpesa-sms.ts';
 import { fund, makeApp, registerUser } from './helpers.ts';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -34,6 +34,17 @@ describe('M-PESA SMS parser', () => {
     expect(paybill.ok && paybill.data).toMatchObject({ payerPhone: '254798765432', payerName: 'JANE SMITH', account: '0712345678', accountExplicit: true });
     expect(maskedPattern('254712***678')).toBe('254712%678');
     expect(maskedPattern('254712345678')).toBeNull();
+  });
+
+  it('reads money the business sent, and the balance at the end of a message', () => {
+    expect(parseSentSms('QXY12AB34C Confirmed. Ksh1,500.00 sent to JOHN DOE 0712345678 on 2/12/26 at 10:45 AM. New M-PESA balance is Ksh4,500.00. Transaction cost, Ksh22.00.')).toEqual({
+      code: 'QXY12AB34C', amount: 150_000, phone: '254712345678', name: 'JOHN DOE', cost: 2200, timestamp: at(2026, 12, 2, 10, 45),
+    });
+    // Paying a Paybill is not a withdrawal.
+    expect(parseSentSms('QXY12AB34C Confirmed. Ksh500.00 sent to KPLC PREPAID for account 12345 on 2/12/26 at 10:45 AM.')).toBeNull();
+    expect(parseSentSms('QXY12AB34C Confirmed. Ksh100.00 received from 254712345678 JOHN on 2/12/26 at 10:45 AM.')).toBeNull();
+    expect(parseMpesaBalance('… New M-PESA balance is Ksh12,345.67. Transaction cost, Ksh0.00.')).toBe(1_234_567);
+    expect(parseMpesaBalance('No balance here')).toBeNull();
   });
 
   it('never throws, and tells payments apart from other messages', () => {
@@ -82,7 +93,7 @@ describe('SMS deposits (Plan B)', () => {
     const { t, hook } = await setup();
     expect((await hook({ from: 'SAFARICOM', text: SMS('QGH7AB12CD', '100.00', '254712345678 JOHN DOE') })).json().status).toBe('ignored');
     expect((await hook({ from: '0711111111', text: 'Hi, call me' })).json().status).toBe('ignored');
-    expect((await hook({ from: 'MPESA', text: 'QGH7AB12CD Confirmed. Ksh200.00 sent to JOHN DOE 0712345678 on 2/12/26 at 1:00 PM.' })).json().status).toBe('not_payment');
+    expect((await hook({ from: 'MPESA', text: 'QGH7AB12CD Confirmed. Ksh200.00 paid to KPLC PREPAID. on 2/12/26 at 1:00 PM. New M-PESA balance is Ksh4,800.00.' })).json().status).toBe('not_payment');
     expect(one(t.db, 'SELECT COUNT(*) AS n FROM sms_inbox')!.n).toBe(0);
     // Unreadable M-PESA text is kept for a person to check.
     expect((await hook({ from: 'MPESA', text: 'QGH7AB12CD Confirmed. Ksh received from someone on Tuesday' })).json().status).toBe('unreadable');
@@ -167,7 +178,7 @@ describe('SMS deposits (Plan B)', () => {
     expect(balance(t.db, player.userId)).toBe(4_000);
     const list = (await t.app.inject({ url: '/api/v1/admin/sms-deposits', headers: auth(admin.token) })).json();
     expect(list).toMatchObject({ enabled: false, configured: true, items: [{ source: 'admin', status: 'credited', player: '0712345678' }] });
-    expect((await t.app.inject({ method: 'POST', url: '/api/v1/admin/sms-deposits', headers: auth(admin.token), payload: { text: 'QGH7AB12CD Confirmed. Ksh200.00 sent to JOHN DOE 0712345678 on 2/12/26 at 1:00 PM.' } })).json().error.code).toBe('NOT_A_DEPOSIT');
+    expect((await t.app.inject({ method: 'POST', url: '/api/v1/admin/sms-deposits', headers: auth(admin.token), payload: { text: 'QGH7AB12CD Confirmed. Ksh200.00 paid to KPLC PREPAID. on 2/12/26 at 1:00 PM.' } })).json().error.code).toBe('NOT_A_DEPOSIT');
   });
 });
 
@@ -183,13 +194,52 @@ describe('Daraja switched off', () => {
     expect((await req(admin.token, 'POST', '/admin/payouts', { phone: '0722000111', amount: 100, reason: 'Refund', password: 'secret-pass-1', idempotencyKey: 'k-daraja-off-1' })).json().error.code).toBe('DARAJA_OFF');
 
     fund(t.db, player.userId, 1000);
+    const hook = (text: string) => t.app.inject({ method: 'POST', url: '/api/v1/payments/sms/test-sms-secret-0123456789', payload: { from: 'MPESA', text } });
+    const sentSms = (code: string, amount: string, to: string) => `${code} Confirmed. Ksh${amount} sent to JOHN DOE ${to} on ${mpesaWhen(Date.now())}. New M-PESA balance is Ksh4,500.00. Transaction cost, Ksh7.00.`;
+
+    // 1. The player asks: the money is held and the withdrawal joins the queue.
     const w = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 200 })).json().payment;
-    expect(w).toMatchObject({ inReview: true, status: 'pending' });
-    const held = (await req(admin.token, 'GET', '/admin/withdrawals/review')).json().withdrawals[0];
-    expect(held.reasons[0]).toMatch(/Automatic M-Pesa payouts are off/);
-    expect((await req(admin.token, 'POST', `/admin/withdrawals/${w.id}/approve`)).json().error.code).toBe('RECEIPT_NEEDED');
-    expect((await req(admin.token, 'POST', `/admin/withdrawals/${w.id}/approve`, { receipt: 'qwe1234rty' })).json().status).toBe('completed');
-    expect(one(t.db, 'SELECT status, receipt FROM payments WHERE id = ?', w.id)).toMatchObject({ status: 'completed', receipt: 'QWE1234RTY' });
+    expect(w).toMatchObject({ inReview: false, status: 'pending' });
     expect(balance(t.db, player.userId)).toBe(80_000);
+    expect((await req(player.token, 'GET', '/wallet/withdrawals/pending')).json()).toMatchObject({ items: [{ id: w.id, step: 'queued', canCancel: true }], hours: { start: 8, end: 22 } });
+
+    // 2. An admin starts sending it: locked to them, the player can no longer cancel.
+    expect((await req(admin.token, 'POST', `/admin/withdrawals/${w.id}/sending`)).json()).toMatchObject({ phone: '0712345678', amount: 20_000 });
+    expect((await req(player.token, 'POST', `/wallet/withdrawals/${w.id}/cancel`)).json().error.code).toBe('ALREADY_SENDING');
+
+    // 3. The M-PESA "sent to" SMS comes back: wrong amount doesn't match; the right one marks it paid.
+    expect((await hook(sentSms('QSN0000001', '150.00', '0712345678'))).json().status).toBe('unlinked');
+    expect((await hook(sentSms('QSN0000002', '200.00', '0712345678'))).json()).toMatchObject({ status: 'paid' });
+    expect(one(t.db, 'SELECT status, receipt FROM payments WHERE id = ?', w.id)).toMatchObject({ status: 'completed', receipt: 'QSN0000002' });
+    expect(balance(t.db, player.userId)).toBe(80_000); // a "sent to" SMS never moves wallet money
+
+    // 4. The EchoStake message follows the M-PESA one, and the button can send it again (not twice a minute).
+    expect(t.sent.at(-1)).toMatchObject({ phone: '254712345678', message: expect.stringContaining('EchoStake: Your withdrawal of KES 200 has been sent to 0712***678. M-PESA ref QSN0000002.') });
+    expect((await req(admin.token, 'POST', `/admin/withdrawals/${w.id}/message`)).json().error.code).toBe('JUST_SENT');
+    expect(one(t.db, "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND title = 'Withdrawal sent'", player.userId)!.n).toBe(1);
+
+    // 5. The float comes from the SMS; the unlinked payment is visible and can be dismissed.
+    const q = (await req(admin.token, 'GET', '/admin/withdrawals/queue')).json();
+    expect(q).toMatchObject({ items: [], float: { amount: 450_000 }, unlinked: [{ code: 'QSN0000001', amount: 15_000 }], sent: [{ id: w.id, receipt: 'QSN0000002' }] });
+    await req(admin.token, 'POST', `/admin/withdrawals/sent-sms/${q.unlinked[0].id}/dismiss`);
+    expect((await req(admin.token, 'GET', '/admin/withdrawals/queue')).json().unlinked).toEqual([]);
+
+    // 6. A queued withdrawal can be cancelled by the player; the admin can refund or enter the code by hand.
+    const c = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 100 })).json().payment;
+    expect((await req(player.token, 'POST', `/wallet/withdrawals/${c.id}/cancel`)).json()).toMatchObject({ amount: 10_000, balance: 80_000 });
+    const m = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 100 })).json().payment;
+    expect((await req(admin.token, 'POST', `/admin/withdrawals/${m.id}/sent`, { receipt: 'QSN0000002' })).json().error.code).toBe('RECEIPT_USED');
+    expect((await req(admin.token, 'POST', `/admin/withdrawals/${m.id}/sent`, { receipt: 'qsn0000003' })).json()).toEqual({ receipt: 'QSN0000003' });
+    const r = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 100 })).json().payment;
+    await req(admin.token, 'POST', `/admin/withdrawals/${r.id}/refund`, { reason: 'Number not registered for M-PESA' });
+    expect(one(t.db, 'SELECT status FROM payments WHERE id = ?', r.id)!.status).toBe('failed');
+    expect(balance(t.db, player.userId)).toBe(70_000);
+
+    // 7. Withdrawals flagged by the checks are approved first, then join the queue.
+    updateSettings(t.db, { withdrawReviewKes: 100 });
+    const big = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 300 })).json().payment;
+    expect(big.inReview).toBe(true);
+    expect((await req(admin.token, 'POST', `/admin/withdrawals/${big.id}/approve`)).json().status).toBe('queued');
+    expect((await req(admin.token, 'GET', '/admin/withdrawals/queue')).json().items).toMatchObject([{ id: big.id, state: 'queued' }]);
   });
 });

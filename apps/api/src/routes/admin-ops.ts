@@ -20,6 +20,8 @@ import { createPromoCode, listCampaigns, listPromoCodes, previewSegment, redeemP
 import { markBigBetSeen, riskSummary } from '../services/risk.ts';
 import { ingestPastedSms, ingestSms, recentSms } from '../services/sms-deposits.ts';
 import { moveDeposit } from '../services/paybill.ts';
+import { cancelWithdrawal, claimPayout, dismissSent, linkSent, markPayoutSent, myPendingWithdrawals, payoutQueue, recentlySent, refundPayout, releasePayout, sendWithdrawalMessage } from '../services/payout-queue.ts';
+import { balance } from '../services/wallet.ts';
 import { one } from '../db.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -104,6 +106,41 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { id } = parse(idParam, req.params);
     const b = parse(z.object({ phone: z.string().trim().min(9).max(15), reason: z.string().trim().min(3, 'Give a reason (3+ characters)').max(200) }), req.body);
     return moveDeposit(db, id, b.phone, b.reason, await me(req), req.ip);
+  });
+
+  // ---------- Withdrawals paid by hand from the business phone ----------
+  app.get('/admin/withdrawals/queue', async () => ({ ...payoutQueue(db), sent: recentlySent(db) }));
+  app.post('/admin/withdrawals/:id/sending', async (req) => claimPayout(db, parse(idParam, req.params).id, await me(req)));
+  app.post('/admin/withdrawals/:id/release', async (req) => {
+    releasePayout(db, parse(idParam, req.params).id, await me(req));
+    return { ok: true };
+  });
+  app.post('/admin/withdrawals/:id/sent', async (req) => {
+    const b = parse(z.object({ receipt: z.string().trim().min(8).max(12) }), req.body);
+    return markPayoutSent(db, parse(idParam, req.params).id, b.receipt, await me(req), req.ip);
+  });
+  app.post('/admin/withdrawals/:id/refund', async (req) => {
+    const b = parse(z.object({ reason: z.string().trim().min(3, 'Give a reason (3+ characters)').max(200) }), req.body);
+    refundPayout(db, parse(idParam, req.params).id, await me(req), b.reason, req.ip);
+    return { ok: true };
+  });
+  // "Send EchoStake message": texts the player that their withdrawal went out (after the M-PESA SMS).
+  app.post('/admin/withdrawals/:id/message', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) =>
+    sendWithdrawalMessage(db, ctx.sms, parse(idParam, req.params).id, await me(req), req.ip));
+  app.post('/admin/withdrawals/sent-sms/:id/link', async (req) => {
+    const b = parse(z.object({ paymentId: z.number().int().positive() }), req.body);
+    return linkSent(db, parse(idParam, req.params).id, b.paymentId, await me(req), req.ip);
+  });
+  app.post('/admin/withdrawals/sent-sms/:id/dismiss', async (req) => {
+    dismissSent(db, parse(idParam, req.params).id, await me(req), req.ip);
+    return { ok: true };
+  });
+  // Player side: what's waiting, and cancelling before anyone starts sending.
+  app.get('/wallet/withdrawals/pending', async (req) => myPendingWithdrawals(db, await me(req)));
+  app.post('/wallet/withdrawals/:id/cancel', async (req) => {
+    const userId = await me(req);
+    const r = cancelWithdrawal(db, userId, parse(idParam, req.params).id, req.ip);
+    return { ...r, balance: balance(db, userId) };
   });
 
   // ---------- Player profile ----------

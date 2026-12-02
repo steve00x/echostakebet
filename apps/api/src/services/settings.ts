@@ -93,6 +93,15 @@ export const settingsSchema = z.object({
   manualPayNumber: z.string().trim().max(20).regex(/^[0-9 ]*$/, 'Digits only'),
   /** The name M-PESA shows before the player confirms, so they can check it's us. */
   manualPayName: z.string().trim().max(60),
+  /** Hours (Nairobi) when withdrawals paid by hand are sent; shown to players. Same start and end = 24 hours. */
+  payoutHoursStart: z.number().int().min(0).max(23),
+  payoutHoursEnd: z.number().int().min(0).max(23),
+  /** A withdrawal waiting longer than this is flagged as late for the team. */
+  payoutLateMinutes: z.number().int().min(5).max(2880),
+  /** Players may cancel a withdrawal nobody has started sending yet. */
+  withdrawCancelEnabled: z.boolean(),
+  /** Text the player from EchoStake when their withdrawal is sent. */
+  smsWithdrawalAlerts: z.boolean(),
   /** Credit deposits read from the business phone's M-PESA SMS. */
   smsDepositsEnabled: z.boolean(),
   /** Sender names the SMS must come from, comma separated (e.g. "MPESA"). Others are dropped unread. */
@@ -156,6 +165,11 @@ const defaults = (): PlatformSettings => ({
   manualPayType: 'phone',
   manualPayNumber: '',
   manualPayName: '',
+  payoutHoursStart: 8,
+  payoutHoursEnd: 22,
+  payoutLateMinutes: 120,
+  withdrawCancelEnabled: true,
+  smsWithdrawalAlerts: true,
   smsDepositsEnabled: false,
   smsSenderIds: 'MPESA',
   smsDepositFeeKes: 0,

@@ -12,7 +12,8 @@
 // own payments, airtime...) are not stored either.
 import { all, one, run, type DB, type Row } from '../db.ts';
 import { forbidden } from '../lib/errors.ts';
-import { maskedPattern, parseMpesaSms, type ParsedMpesaSms } from '../lib/mpesa-sms.ts';
+import { maskedPattern, parseMpesaSms, parseSentSms, type ParsedMpesaSms } from '../lib/mpesa-sms.ts';
+import { handleSentSms, saveFloat } from './payout-queue.ts';
 import { audit } from './users.ts';
 import { getSettings } from './settings.ts';
 import { confirmC2B } from './paybill.ts';
@@ -23,7 +24,7 @@ import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/ph
 const STALE_MS = 3 * 86_400_000;
 const FUTURE_MS = 15 * 60_000;
 
-export type SmsStatus = 'credited' | 'unmatched' | 'held' | 'duplicate' | 'unreadable' | 'ignored' | 'not_payment' | 'off';
+export type SmsStatus = 'credited' | 'unmatched' | 'held' | 'duplicate' | 'unreadable' | 'ignored' | 'not_payment' | 'off' | 'paid' | 'unlinked';
 
 export interface SmsResult {
   status: SmsStatus;
@@ -47,6 +48,14 @@ export function ingestSms(
   // From the phone, only the configured sender is read. Pasted by an admin, the admin vouches for it.
   if (input.source === 'phone' && !senderAllowed(input.sender, s.smsSenderIds)) return { status: 'ignored', message: 'Not from an allowed sender: dropped' };
 
+  // Every M-PESA message from the phone ends with the business balance: keep the latest.
+  if (input.source === 'phone') saveFloat(db, input.body, now);
+  // Money the business SENT: closes the withdrawal it paid (never moves wallet money).
+  const sent = parseSentSms(input.body);
+  if (sent) {
+    const r = handleSentSms(db, sent, now);
+    return { status: r.status, message: r.message, code: sent.code, amount: sent.amount };
+  }
   const parsed = parseMpesaSms(input.body);
   const store = (status: Exclude<SmsStatus, 'ignored' | 'not_payment' | 'off'>, extra: { code?: string; amount?: number; payerPhone?: string | null; payerName?: string | null; userId?: number | null; note?: string; smsAt?: number | null; raw?: boolean }) =>
     run(

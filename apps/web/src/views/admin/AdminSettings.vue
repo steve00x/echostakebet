@@ -22,6 +22,7 @@ interface Settings {
   dualApprovalKes: number; bigBetKes: number; maxOutcomeLiabilityKes: number;
   smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
   darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
+  payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
 }
 
 const ui = useUi();
@@ -203,6 +204,20 @@ function reset() {
         <div class="field"><label for="s-mpname">Name M-PESA shows to the payer</label><input id="s-mpname" v-model="form.manualPayName" class="input" maxlength="60" placeholder="So players can check before paying" /></div>
       </div>
       <p class="muted small">This number appears on the Deposit page when SMS deposits are on. It must be the phone, Till or Paybill whose M-PESA SMS the business phone receives.</p>
+      <h3 class="sub-h">Withdrawals sent from the business phone</h3>
+      <div class="grid">
+        <div class="field"><label for="s-phs">Payout hours from (0–23)</label><input id="s-phs" v-model.number="form.payoutHoursStart" class="input" type="number" min="0" max="23" /></div>
+        <div class="field"><label for="s-phe">Payout hours until (0–23, same = 24 hours)</label><input id="s-phe" v-model.number="form.payoutHoursEnd" class="input" type="number" min="0" max="23" /></div>
+        <div class="field"><label for="s-plm">Flag as late after (minutes)</label><input id="s-plm" v-model.number="form.payoutLateMinutes" class="input" type="number" min="5" max="2880" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>Text the player from EchoStake when a withdrawal is sent</strong><span class="muted small">Follows M-PESA's own message automatically. You can also send it from Payouts to send.</span></span>
+        <span class="switch"><input v-model="form.smsWithdrawalAlerts" type="checkbox" aria-label="Text the player when a withdrawal is sent" /><span /></span>
+      </label>
+      <label class="tg">
+        <span><strong>Players can cancel a waiting withdrawal</strong><span class="muted small">Only before anyone starts sending it; the money goes straight back to their wallet.</span></span>
+        <span class="switch"><input v-model="form.withdrawCancelEnabled" type="checkbox" aria-label="Players can cancel a waiting withdrawal" /><span /></span>
+      </label>
       <label class="tg">
         <span><strong>Read deposits from SMS</strong><span class="muted small">Only messages from the senders below are read; everything else is dropped unread.</span></span>
         <span class="switch"><input v-model="form.smsDepositsEnabled" type="checkbox" aria-label="Read deposits from SMS" /><span /></span>
@@ -258,6 +273,10 @@ function reset() {
 </template>
 
 <style scoped>
+.sub-h {
+  margin: 14px 0 0;
+  font-size: var(--fs-md, 1rem);
+}
 .st {
   display: flex;
   flex-direction: column;

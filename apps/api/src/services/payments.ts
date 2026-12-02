@@ -9,7 +9,8 @@ import { assertNotExcluded, audit, getActiveUser, requirePermission } from './us
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
-import { localPhone } from '../../../../packages/shared/phone.ts';
+import { bus } from '../lib/events.ts';
+import { localPhone, maskPhone } from '../../../../packages/shared/phone.ts';
 import { DarajaClient, DarajaError } from '../lib/daraja.ts';
 import { getSettings } from './settings.ts';
 import { config } from '../config.ts';
@@ -402,21 +403,25 @@ export async function initiateWithdrawal(db: DB, provider: PaymentProvider, user
   const amount = toCents(amountKes);
   const originatorId = rid('OC');
   // Hold the funds first, then call the provider; reversal happens if B2C fails.
-  const { paymentId, reasons } = tx(db, () => {
+  const { paymentId, reasons, byHand } = tx(db, () => {
     if (balance(db, userId) < amount) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance');
     const reasons = withdrawalRisk(db, user, amount, now);
-    if (!darajaOn(db)) reasons.unshift('Automatic M-Pesa payouts are off: send it from the business phone, then enter the M-Pesa code');
+    const byHand = !darajaOn(db);
     const { id } = run(
       db,
-      "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at, review_status, review_reasons) VALUES (?, 'withdrawal', ?, ?, ?, ?, ?, ?)",
-      userId, amount, user.phone, originatorId, now, reasons.length ? 'held' : null, reasons.length ? JSON.stringify(reasons) : null,
+      "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at, review_status, review_reasons, manual_state) VALUES (?, 'withdrawal', ?, ?, ?, ?, ?, ?, ?)",
+      userId, amount, user.phone, originatorId, now, reasons.length ? 'held' : null, reasons.length ? JSON.stringify(reasons) : null, byHand && !reasons.length ? 'queued' : null,
     );
     post(db, userId, -amount, 'withdrawal', `payment:${id}`, 'M-Pesa withdrawal', now);
-    return { paymentId: id, reasons };
+    return { paymentId: id, reasons, byHand };
   });
   audit(db, userId, reasons.length ? 'withdrawal_held' : 'withdrawal_initiated', { paymentId, amount, reasons: reasons.length ? reasons : undefined }, ip, now);
   if (reasons.length) {
     notify(db, userId, { kind: 'wallet', title: 'Withdrawal being checked', body: `Your withdrawal of ${formatKES(amount)} is being checked by our team and will be sent soon.`, link: '/account/transactions' }, now);
+    return getPayment(db, userId, paymentId);
+  }
+  if (byHand) {
+    notify(db, userId, { kind: 'wallet', title: 'Withdrawal requested', body: `Your withdrawal of ${formatKES(amount)} is in the queue. We'll let you know as soon as it's sent.`, link: '/account/withdraw' }, now);
     return getPayment(db, userId, paymentId);
   }
   await sendWithdrawal(db, provider, paymentId, now);
@@ -482,11 +487,17 @@ export async function approveWithdrawal(db: DB, provider: PaymentProvider, payme
   if (!darajaOn(db)) {
     // Daraja off: the admin sends the money from the business phone, then records the M-Pesa code here.
     const receipt = (receiptInput ?? '').trim().toUpperCase();
-    if (!/^[A-Z0-9]{8,12}$/.test(receipt)) throw badRequest('RECEIPT_NEEDED', 'Automatic payouts are off. Send the money from the business phone, then enter the M-Pesa code from the confirmation SMS.');
+    if (!receipt) {
+      const held = takeHeld(db, paymentId, adminId, 'approved', now);
+      run(db, "UPDATE payments SET manual_state = 'queued' WHERE id = ?", paymentId);
+      audit(db, adminId, 'withdrawal_approved', { paymentId, userId: held.user_id, amount: held.amount, queued: true }, ip, now);
+      return 'queued';
+    }
+    if (!/^[A-Z0-9]{8,12}$/.test(receipt)) throw badRequest('INVALID_RECEIPT', 'Enter the M-Pesa code from the confirmation message (e.g. QX12AB34CD)');
     if (one(db, 'SELECT 1 AS x FROM payments WHERE receipt = ? AND id != ?', receipt, paymentId)) throw conflict('RECEIPT_USED', 'That M-Pesa code is already recorded on another payment');
     const held = takeHeld(db, paymentId, adminId, 'approved', now);
     run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ? AND status = 'pending'", receipt, now, paymentId);
-    notify(db, held.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(held.amount)} sent to M-Pesa (${receipt}).`, link: '/account/transactions' }, now);
+    notifyWithdrawalPaid(db, held.user_id, held.amount, held.phone, receipt, now);
     audit(db, adminId, 'withdrawal_paid_by_hand', { paymentId, userId: held.user_id, amount: held.amount, receipt }, ip, now);
     return 'completed';
   }
@@ -494,6 +505,20 @@ export async function approveWithdrawal(db: DB, provider: PaymentProvider, payme
   audit(db, adminId, 'withdrawal_approved', { paymentId, userId: p.user_id, amount: p.amount }, ip, now);
   await sendWithdrawal(db, provider, paymentId, now);
   return one(db, 'SELECT status FROM payments WHERE id = ?', paymentId)!.status as string;
+}
+
+/**
+ * Tells the player their withdrawal was sent: in the app, by push and (event
+ * 'withdrawal_paid') by SMS from EchoStake when that's switched on.
+ */
+export function notifyWithdrawalPaid(db: DB, userId: number, amount: number, phone: string, receipt: string, now = Date.now()) {
+  notify(db, userId, {
+    kind: 'wallet', title: 'Withdrawal sent',
+    body: `Your withdrawal of ${formatKES(amount)} has been sent to ${maskPhone(phone)}. M-PESA ref ${receipt}.`,
+    link: '/account/transactions', event: 'withdrawal_paid',
+  }, now);
+  const p = one(db, "SELECT id FROM payments WHERE receipt = ? AND direction = 'withdrawal' AND user_id = ?", receipt, userId);
+  if (p) bus.publish('withdrawal:paid', { db, paymentId: p.id as number });
 }
 
 /** Admin rejects a held withdrawal: the money goes back to the player's wallet. */
@@ -512,7 +537,7 @@ export function stuckWithdrawals(db: DB, now = Date.now()) {
     db,
     `SELECT p.* FROM payments p
       WHERE p.direction = 'withdrawal' AND p.status = 'pending' AND (p.review_status IS NULL OR p.review_status = 'approved')
-        AND COALESCE(p.reviewed_at, p.created_at) < ? ORDER BY p.id`,
+        AND p.manual_state IS NULL AND COALESCE(p.reviewed_at, p.created_at) < ? ORDER BY p.id`,
     now - STUCK_AFTER_MS,
   ).map((p) => ({ id: p.id as number, userId: p.user_id as number, phone: localPhone(p.phone), amount: p.amount as number, createdAt: p.created_at as number }));
 }
@@ -531,7 +556,7 @@ export function resolveStuckWithdrawal(db: DB, paymentId: number, adminId: numbe
     const receipt = (input.receipt ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9]{8,12}$/.test(receipt)) throw badRequest('INVALID_RECEIPT', 'Enter the M-Pesa code from the confirmation message (e.g. QX12AB34CD)');
     run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ? AND status = 'pending'", receipt, now, paymentId);
-    notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(p.amount)} sent to M-Pesa (${receipt}).`, link: '/account/transactions' }, now);
+    notifyWithdrawalPaid(db, p.user_id, p.amount, p.phone, receipt, now);
   }
   audit(db, adminId, input.action === 'refund' ? 'withdrawal_refunded_by_admin' : 'withdrawal_marked_paid', { paymentId, userId: p.user_id, amount: p.amount, receipt: input.receipt ?? null, reason: input.reason }, ip, now);
 }
@@ -555,7 +580,7 @@ export function handleB2CResult(db: DB, payload: B2CResult, now = Date.now()): {
   if (!p || p.status !== 'pending') return { ok: true };
   if (r.ResultCode === 0) {
     run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ?", r.TransactionID, now, p.id);
-    notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(p.amount)} sent to M-Pesa (${r.TransactionID}).`, link: '/account/transactions' }, now);
+    notifyWithdrawalPaid(db, p.user_id, p.amount, p.phone, r.TransactionID, now);
   } else {
     failWithdrawal(db, p.id, b2cFailureMessage(Number(r.ResultCode), r.ResultDesc), now);
   }
