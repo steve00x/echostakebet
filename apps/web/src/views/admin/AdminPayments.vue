@@ -4,10 +4,13 @@ import AdminPager from './AdminPager.vue';
 import WithdrawalReview from './WithdrawalReview.vue';
 import StuckWithdrawals from './StuckWithdrawals.vue';
 import PaybillUnmatched from './PaybillUnmatched.vue';
+import SmsDeposits from './SmsDeposits.vue';
 import SendMpesa from './SendMpesa.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKESExact } from '@/utils/format';
 import { useUi } from '@/stores/ui';
+// Remounts the "Payments to assign" list after an SMS is pasted.
+const umKey = ref(0);
 
 const ui = useUi();
 
@@ -20,7 +23,8 @@ const list = usePaged<Row>(() => `/admin/payments?status=${status.value}`, 'paym
   <SendMpesa />
   <WithdrawalReview @changed="list.reload()" />
   <StuckWithdrawals @changed="list.reload()" />
-  <PaybillUnmatched />
+  <PaybillUnmatched :key="umKey" />
+  <SmsDeposits @changed="umKey++; list.reload()" />
   <section class="card">
     <div class="toolbar">
       <div class="seg">

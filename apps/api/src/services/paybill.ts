@@ -11,6 +11,7 @@ import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { maskedPattern } from '../lib/mpesa-sms.ts';
 
 /** Daraja C2B confirmation / validation payload (the fields we use). */
 export interface C2BPayload {
@@ -25,23 +26,41 @@ export interface C2BPayload {
 }
 
 /** The player a payment belongs to: the account number first, then the paying number (if not masked). */
-function findUser(db: DB, p: C2BPayload) {
+function findUser(db: DB, p: C2BPayload, allowMasked = false) {
   for (const raw of [p.BillRefNumber, p.MSISDN]) {
     const phone = raw ? normalizeKenyanPhone(String(raw).trim()) : null;
     if (!phone) continue;
     const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
     if (u) return u;
   }
+  // SMS only (Plan B): Safaricom hides middle digits in some messages (254712***678); match only if exactly one player fits.
+  const pattern = allowMasked && p.MSISDN ? maskedPattern(String(p.MSISDN).trim()) : null;
+  if (pattern) {
+    const rows = all(db, 'SELECT id, phone FROM users WHERE phone LIKE ? AND length(phone) = 12 AND deleted_at IS NULL LIMIT 2', pattern);
+    if (rows.length === 1) return rows[0]!;
+  }
   return null;
 }
 
-function credit(db: DB, userId: number, phone: string, amount: number, transId: string, now: number) {
+/** How a payment reached us, for the wallet history. */
+export type DepositSource = 'paybill' | 'sms';
+export interface ConfirmOptions {
+  source?: DepositSource;
+  /** Cents kept as a fee; the player gets the rest. */
+  fee?: number;
+  /** When set, never credit automatically: keep for an admin with this note. */
+  hold?: string | null;
+}
+
+function credit(db: DB, userId: number, phone: string, gross: number, transId: string, now: number, source: DepositSource = 'paybill', fee = 0) {
+  const amount = Math.max(0, gross - Math.max(0, fee));
+  const label = source === 'sms' ? 'M-Pesa deposit' : 'M-Pesa Paybill deposit';
   const { id } = run(
     db,
     "INSERT INTO payments (user_id, direction, amount, phone, status, provider_ref, receipt, created_at, completed_at) VALUES (?, 'deposit', ?, ?, 'completed', ?, ?, ?, ?)",
     userId, amount, phone, `C2B:${transId}`, transId, now, now,
   );
-  post(db, userId, amount, 'deposit', `payment:${id}`, `M-Pesa Paybill deposit ${transId}`, now);
+  post(db, userId, amount, 'deposit', `payment:${id}`, `${label} ${transId}${amount < gross ? ` (fee ${formatKES(gross - amount)})` : ''}`, now);
   onDepositCompleted(db, userId, amount, now);
   notify(db, userId, { kind: 'wallet', title: 'Deposit received', body: `${formatKES(amount)} is now in your wallet (M-Pesa ${transId}).`, link: '/account/transactions' }, now);
   return id;
@@ -54,26 +73,26 @@ export function validateC2B(db: DB, p: C2BPayload) {
 }
 
 /** Confirmation: the money has arrived. Idempotent on the M-Pesa transaction id. */
-export function confirmC2B(db: DB, p: C2BPayload, now = Date.now()): { credited: boolean; unmatched: boolean } {
+export function confirmC2B(db: DB, p: C2BPayload, now = Date.now(), opts: ConfirmOptions = {}): { credited: boolean; unmatched: boolean; duplicate?: boolean; userId?: number } {
   const transId = String(p.TransID ?? '').trim();
   const amount = toCents(Number(p.TransAmount));
   if (!/^[A-Z0-9]{6,20}$/i.test(transId) || !(amount > 0)) throw badRequest('BAD_CALLBACK', 'Malformed C2B confirmation');
   return tx(db, () => {
     if (one(db, 'SELECT 1 FROM payments WHERE provider_ref = ?', `C2B:${transId}`) || one(db, 'SELECT 1 FROM paybill_unmatched WHERE trans_id = ?', transId)) {
-      return { credited: false, unmatched: false }; // already handled
+      return { credited: false, unmatched: false, duplicate: true }; // already handled
     }
-    const u = findUser(db, p);
+    const u = opts.hold ? null : findUser(db, p, opts.source === 'sms');
     if (!u) {
       run(
         db,
-        'INSERT INTO paybill_unmatched (trans_id, amount, bill_ref, msisdn, payer_name, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        transId, amount, p.BillRefNumber ?? null, p.MSISDN ?? null, p.FirstName ?? null, now,
+        'INSERT INTO paybill_unmatched (trans_id, amount, bill_ref, msisdn, payer_name, created_at, source, fee, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        transId, amount, p.BillRefNumber ?? null, p.MSISDN ?? null, p.FirstName ?? null, now, opts.source ?? 'paybill', opts.fee ?? 0, opts.hold ?? null,
       );
       audit(db, null, 'paybill_unmatched', { transId, amount, billRef: p.BillRefNumber ?? null }, null, now);
       return { credited: false, unmatched: true };
     }
-    credit(db, u.id, u.phone, amount, transId, now);
-    return { credited: true, unmatched: false };
+    credit(db, u.id, u.phone, amount, transId, now, opts.source, opts.fee);
+    return { credited: true, unmatched: false, userId: u.id as number };
   });
 }
 
@@ -81,6 +100,7 @@ export function unmatchedPayments(db: DB) {
   return all(db, 'SELECT * FROM paybill_unmatched WHERE resolved_at IS NULL ORDER BY id DESC LIMIT 100').map((r) => ({
     id: r.id as number, transId: r.trans_id as string, amount: r.amount as number, billRef: r.bill_ref as string | null,
     msisdn: r.msisdn as string | null, payerName: r.payer_name as string | null, createdAt: r.created_at as number,
+    source: (r.source ?? 'paybill') as DepositSource, note: r.note as string | null,
   }));
 }
 
@@ -94,7 +114,7 @@ export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId:
     if (r.resolved_at) throw conflict('ALREADY_ASSIGNED', 'This payment has already been credited');
     const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
     if (!u) throw notFound('No player with that phone number');
-    credit(db, u.id, u.phone, r.amount, r.trans_id, now);
+    credit(db, u.id, u.phone, r.amount, r.trans_id, now, r.source ?? 'paybill', r.fee ?? 0);
     run(db, 'UPDATE paybill_unmatched SET resolved_user_id = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', u.id, adminId, now, id);
     audit(db, adminId, 'paybill_assigned', { transId: r.trans_id, amount: r.amount, userId: u.id }, ip, now);
     return { userId: u.id as number, phone: localPhone(u.phone) };

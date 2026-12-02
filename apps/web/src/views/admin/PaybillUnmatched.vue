@@ -5,7 +5,7 @@ import { get, post, ApiError } from '@/api/client';
 import { dateTime, formatKES } from '@/utils/format';
 import { useUi } from '@/stores/ui';
 
-interface Row { id: number; transId: string; amount: number; billRef: string | null; msisdn: string | null; payerName: string | null; createdAt: number }
+interface Row { id: number; transId: string; amount: number; billRef: string | null; msisdn: string | null; payerName: string | null; createdAt: number; source: 'paybill' | 'sms'; note: string | null }
 const ui = useUi();
 const items = ref<Row[]>([]);
 const phone = ref<Record<number, string>>({});
@@ -36,13 +36,14 @@ onMounted(load);
 <template>
   <section v-if="items.length" class="card um">
     <div class="uh">
-      <h2>Unmatched Paybill payments <span class="count">{{ items.length }}</span></h2>
-      <span class="muted small">The account number didn't match a player. Check the M-Pesa message or ask the payer, then credit the right account.</span>
+      <h2>Payments to assign <span class="count">{{ items.length }}</span></h2>
+      <span class="muted small">Paybill or SMS payments we couldn't match to a player, or held for checking. Check the M-Pesa message or ask the payer, then credit the right account.</span>
     </div>
     <div v-for="r in items" :key="r.id" class="row">
       <div class="info">
         <strong class="num">{{ formatKES(r.amount) }}</strong>
-        <span class="small">M-Pesa <code>{{ r.transId }}</code> · {{ dateTime(r.createdAt) }}</span>
+        <span class="small">M-Pesa <code>{{ r.transId }}</code> · {{ r.source === 'sms' ? 'SMS' : 'Paybill' }} · {{ dateTime(r.createdAt) }}</span>
+        <span v-if="r.note" class="small note">{{ r.note }}</span>
         <span class="small muted">Account typed: <strong>{{ r.billRef || '—' }}</strong> · Payer {{ r.payerName || '—' }} {{ r.msisdn || '' }}</span>
       </div>
       <form class="act" @submit.prevent="assign(r)">
@@ -54,6 +55,10 @@ onMounted(load);
 </template>
 
 <style scoped>
+.note {
+  color: var(--warn);
+  font-weight: 700;
+}
 .um {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
 }

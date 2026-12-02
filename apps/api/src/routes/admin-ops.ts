@@ -18,6 +18,7 @@ import { addNote, allTags, linkedAccounts, listNotes, setTags, tagsOf, timeline 
 import { createTicket, getTicket, inbox, myTickets, playerReply, setTicketStatus, staffReply, SUPPORT_TOPICS, unreadReplies } from '../services/support.ts';
 import { createPromoCode, listCampaigns, listPromoCodes, previewSegment, redeemPromoCode, runCampaign, stopPromoCode, type Segment } from '../services/campaigns.ts';
 import { markBigBetSeen, riskSummary } from '../services/risk.ts';
+import { ingestPastedSms, ingestSms, recentSms } from '../services/sms-deposits.ts';
 import { one } from '../db.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -67,6 +68,35 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
       return { ResultCode: 0, ResultDesc: 'Accepted' };
     });
   }
+
+  // ---------- Plan B: deposits read from the business phone's M-PESA SMS ----------
+  // The phone's SMS forwarder posts here. JSON like {"from": "MPESA", "text": "..."} (common
+  // field names accepted), or the raw text with ?from=MPESA. Always answers 200 once the secret
+  // is right, so the forwarder doesn't retry messages we chose to drop.
+  app.post('/payments/sms/:secret', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req) => {
+    const { secret } = parse(z.object({ secret: z.string().max(200) }), req.params);
+    if (!config.smsWebhookSecret || config.smsWebhookSecret.length < 16 || !safeEqual(secret, config.smsWebhookSecret)) throw notFound();
+    const b = req.body;
+    const q = (req.query ?? {}) as Record<string, unknown>;
+    const pick = (o: unknown, keys: string[]) => {
+      if (!o || typeof o !== 'object') return null;
+      for (const k of keys) {
+        const v = (o as Record<string, unknown>)[k];
+        if (typeof v === 'string' && v.trim()) return v;
+      }
+      return null;
+    };
+    const body = typeof b === 'string' ? b : pick(b, ['text', 'message', 'body', 'msg', 'content', 'sms']);
+    const sender = pick(b, ['from', 'sender', 'number', 'address', 'phone']) ?? pick(q, ['from', 'sender']);
+    if (!body) return { ok: false, status: 'unreadable', message: 'No message text in the request' };
+    const r = ingestSms(db, { sender, body: body.slice(0, 2000), source: 'phone', ip: req.ip });
+    return { ok: true, ...r };
+  });
+  app.get('/admin/sms-deposits', async () => ({ ...recentSms(db), configured: config.smsWebhookSecret.length >= 16 }));
+  app.post('/admin/sms-deposits', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const b = parse(z.object({ text: z.string().trim().min(20, 'Paste the whole M-PESA message').max(2000) }), req.body);
+    return ingestPastedSms(db, await me(req), b.text, req.ip);
+  });
 
   // ---------- Player profile ----------
   app.get('/admin/users/:id/profile', async (req) => {

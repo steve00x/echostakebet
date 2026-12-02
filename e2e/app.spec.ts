@@ -220,6 +220,16 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await expect(page.locator('.sm tbody tr').first()).toContainText('Sent', { timeout: 15_000 });
   await shot(page, 'admin-send-mpesa');
 
+  // Plan B: paste an M-PESA SMS from an unknown payer; it waits to be assigned.
+  const code = `QE2E${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  await page.fill('#sms-text', `${code} Confirmed. Ksh120.00 received from 254799123456 TEST PAYER on 2/12/26 at 10:45 AM. New M-PESA balance is Ksh5,000.00.`);
+  await page.getByRole('button', { name: 'Read & credit' }).click();
+  await expect(page.getByText('No player matched: waiting under Payments to be assigned')).toBeVisible();
+  await expect(page.locator('.um', { hasText: code })).toContainText('SMS');
+  await expect(page.locator('.sms tbody tr').first()).toContainText('To assign');
+  await noHorizontalScroll(page);
+  await shot(page, 'admin-sms-deposits');
+
   // Back-office upgrades: team & roles, risk, support inbox, campaigns.
   const nav = page.getByRole('navigation', { name: 'Admin sections' });
   await expect(page.locator('.bar .status-pill')).toHaveText('CEO');

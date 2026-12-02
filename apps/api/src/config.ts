@@ -23,6 +23,8 @@ export const config = {
 
   mpesaMode: (env.MPESA_MODE ?? 'simulated') as 'simulated' | 'daraja',
   mpesaCallbackSecret: env.MPESA_CALLBACK_SECRET ?? DEV_CB,
+  /** Secret in the URL the business phone's SMS forwarder posts to (empty = SMS deposits can't be received). */
+  smsWebhookSecret: env.SMS_WEBHOOK_SECRET ?? '',
   /** Safaricom Daraja (used when MPESA_MODE=daraja). */
   daraja: {
     env: (env.MPESA_ENV ?? 'sandbox') as 'sandbox' | 'production',

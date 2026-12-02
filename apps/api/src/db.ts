@@ -385,6 +385,27 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL
   )`);
 
+  // ---- Deposits read from the business phone's M-PESA SMS ----
+  addColumn('paybill_unmatched', 'source', "TEXT NOT NULL DEFAULT 'paybill'");
+  addColumn('paybill_unmatched', 'fee', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('paybill_unmatched', 'note', 'TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS sms_inbox (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    sender TEXT,
+    code TEXT,
+    amount INTEGER,
+    payer_phone TEXT,
+    payer_name TEXT,
+    status TEXT NOT NULL CHECK (status IN ('credited', 'unmatched', 'held', 'duplicate', 'unreadable')),
+    user_id INTEGER,
+    raw TEXT,
+    note TEXT,
+    sms_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS sms_inbox_code ON sms_inbox(code)');
+
   // ---- Risk: big-bet alerts the traders have seen ----
   addColumn('bets', 'risk_seen_by', 'INTEGER');
 }

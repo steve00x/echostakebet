@@ -69,7 +69,7 @@ export function permissionFor(method: string, path: string): Permission {
   if (/^\/admin\/payouts\/\d+\/(approve|reject)/.test(p)) return 'approve';
   if (/^\/admin\/withdrawals\/\d+\/second/.test(p)) return 'approve';
   if (p.startsWith('/admin/payouts')) return 'payouts';
-  if (/^\/admin\/(payments|withdrawals|paybill)/.test(p)) return 'payments';
+  if (/^\/admin\/(payments|withdrawals|paybill|sms-deposits)/.test(p)) return 'payments';
   if (/^\/admin\/(broadcasts|campaigns|promo-codes)/.test(p)) return 'marketing';
   if (p.startsWith('/admin/support')) return 'support';
   if (p.startsWith('/admin/audit')) return 'audit';

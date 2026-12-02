@@ -86,6 +86,14 @@ export const settingsSchema = z.object({
   bigBetKes: z.number().int().min(10).max(10_000_000),
   /** Most KES we may have to pay out on any single outcome; bets beyond it are refused (0 = off). */
   maxOutcomeLiabilityKes: z.number().int().min(0).max(100_000_000),
+  /** Credit deposits read from the business phone's M-PESA SMS. */
+  smsDepositsEnabled: z.boolean(),
+  /** Sender names the SMS must come from, comma separated (e.g. "MPESA"). Others are dropped unread. */
+  smsSenderIds: z.string().trim().min(2).max(120),
+  /** Kept from each SMS deposit before crediting (KES). */
+  smsDepositFeeKes: z.number().int().min(0).max(1000),
+  /** SMS deposits above this wait for an admin instead of crediting straight away (KES). */
+  smsAutoCreditMaxKes: z.number().int().min(10).max(1_000_000),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -137,6 +145,10 @@ const defaults = (): PlatformSettings => ({
   dualApprovalKes: 20_000,
   bigBetKes: 10_000,
   maxOutcomeLiabilityKes: 2_000_000,
+  smsDepositsEnabled: false,
+  smsSenderIds: 'MPESA',
+  smsDepositFeeKes: 0,
+  smsAutoCreditMaxKes: 5_000,
 });
 
 const cache = new WeakMap<DB, PlatformSettings>();

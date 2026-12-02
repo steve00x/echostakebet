@@ -20,6 +20,7 @@ interface Settings {
   crashTournamentEnabled: boolean; crashTournamentMinStakeKes: number; crashTournamentPrizesKes: number[];
   virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number; ludoEnabled: boolean; ludoMultiplier: number; adminPayoutDailyKes: number;
   dualApprovalKes: number; bigBetKes: number; maxOutcomeLiabilityKes: number;
+  smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
 }
 
 const ui = useUi();
@@ -179,6 +180,20 @@ function reset() {
         <span><strong>Review unplayed deposits</strong><span class="muted small">Hold when a player has staked less than they deposited (money in and straight out).</span></span>
         <span class="switch"><input v-model="form.withdrawReviewPlaythrough" type="checkbox" aria-label="Review unplayed deposits" /><span /></span>
       </label>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="phone" :size="18" /> SMS deposits (Plan B)</h2>
+      <p class="muted small">A backup to Daraja: the business phone forwards M-PESA "money received" SMS and the payer's wallet is credited. STK and Paybill keep working as they are.</p>
+      <label class="tg">
+        <span><strong>Read deposits from SMS</strong><span class="muted small">Only messages from the senders below are read; everything else is dropped unread.</span></span>
+        <span class="switch"><input v-model="form.smsDepositsEnabled" type="checkbox" aria-label="Read deposits from SMS" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-smss">Allowed senders (comma separated)</label><input id="s-smss" v-model="form.smsSenderIds" class="input" maxlength="120" /></div>
+        <div class="field"><label for="s-smsf">Fee kept per SMS deposit (KES)</label><input id="s-smsf" v-model.number="form.smsDepositFeeKes" class="input" type="number" min="0" max="1000" /></div>
+        <div class="field"><label for="s-smsm">Credit straight away up to (KES)</label><input id="s-smsm" v-model.number="form.smsAutoCreditMaxKes" class="input" type="number" min="10" step="10" /></div>
+      </div>
     </section>
 
     <section class="card card-pad">
