@@ -18,7 +18,7 @@ import { alertAdmins } from './admin-alerts.ts';
 import { settleClaims } from './deposit-claims.ts';
 import { audit } from './users.ts';
 import { getSettings } from './settings.ts';
-import { confirmC2B } from './paybill.ts';
+import { confirmC2B, creditUnmatchedTo } from './paybill.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
 import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 
@@ -142,7 +142,10 @@ function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number, opts: {
   }
   // Paybill: the account number the payer typed (their EchoStake number) decides who is credited.
   const byAccount = d.accountExplicit && d.account ? userByPhone(db, normalizeKenyanPhone(d.account)) : null;
-  if (d.payerPhone?.includes('*') && !byAccount) {
+  // Hidden number + an "I've paid" code from exactly one player whose number fits:
+  // the player proved the payment is theirs, so they are the payer.
+  const byClaim = d.payerPhone?.includes('*') && !byAccount ? claimantFitting(db, d.code, d.payerPhone) : null;
+  if (d.payerPhone?.includes('*') && !byAccount && !byClaim) {
     const pattern = maskedPattern(d.payerPhone);
     const fits = pattern ? all(db, 'SELECT phone FROM users WHERE phone LIKE ? AND length(phone) = 12 AND deleted_at IS NULL LIMIT 4', pattern).map((r) => localPhone(r.phone)) : [];
     const hint = fits.length === 0 ? 'no player fits' : fits.length <= 3 ? `players that fit: ${fits.join(', ')}` : 'several players fit';
@@ -154,7 +157,7 @@ function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number, opts: {
   if (byPhone && byAccount && byPhone.id !== byAccount.id) {
     return { target: null, hold: `Paid from ${localPhone(byPhone.phone)} for account ${localPhone(byAccount.phone)}: two different players. Confirm which one` };
   }
-  const target = byAccount ?? byPhone;
+  const target = byAccount ?? byClaim ?? byPhone;
   if (!target) return { target: null, hold: null }; // unknown payer: waits to be assigned
   if (!target.verified) return { target: null, hold: `${localPhone(target.phone)} has not verified their account` };
   if (target.suspended_at) return { target: null, hold: `${localPhone(target.phone)} is suspended` };
@@ -172,6 +175,39 @@ function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number, opts: {
     if (lastHour >= s.smsMaxPerHour) return { target: null, hold: `${localPhone(target.phone)} has had ${lastHour} SMS deposits in the last hour: check they are real` };
   }
   return { target, hold: null };
+}
+
+/**
+ * The one player who claimed this M-PESA code, if their number fits the digits
+ * M-PESA showed. Two different players claiming the same code: nobody (an admin decides).
+ */
+function claimantFitting(db: DB, code: string, masked: string): Row | null {
+  const pattern = maskedPattern(masked);
+  if (!pattern) return null;
+  const who = all(db, "SELECT DISTINCT user_id FROM deposit_claims WHERE code = ? AND status IN ('waiting', 'review')", code);
+  if (who.length !== 1) return null;
+  return one(db, 'SELECT * FROM users WHERE id = ? AND phone LIKE ? AND length(phone) = 12 AND deleted_at IS NULL', who[0].user_id, pattern) ?? null;
+}
+
+/**
+ * A player typed the code of a payment we kept only because M-PESA hid part of
+ * the number. Re-check it with their claim; if everything else holds (limits,
+ * account active, recent), credit them now. Otherwise it stays for an admin.
+ */
+export function creditHeldByClaim(db: DB, code: string, now = Date.now()): boolean {
+  const kept = one(db, "SELECT * FROM paybill_unmatched WHERE trans_id = ? AND resolved_at IS NULL AND source = 'sms'", code);
+  const sms = one(db, "SELECT * FROM sms_inbox WHERE code = ? AND status IN ('held', 'unmatched') ORDER BY id DESC LIMIT 1", code);
+  if (!kept || !sms || !String(sms.payer_phone ?? '').includes('*')) return false;
+  const d: ParsedMpesaSms = {
+    code, amount: kept.amount, payerPhone: sms.payer_phone, payerName: sms.payer_name ?? null,
+    account: kept.bill_ref ?? null, accountExplicit: !!kept.bill_ref, timestamp: sms.sms_at ?? null,
+  } as ParsedMpesaSms;
+  const s = getSettings(db);
+  const { target, hold } = decide(db, d, s.smsAutoCreditMaxKes * 100, now, { skipStale: sms.source === 'statement' });
+  if (!target || hold) return false;
+  if (!creditUnmatchedTo(db, kept.id, target.id, now)) return false;
+  run(db, "UPDATE sms_inbox SET status = 'credited', user_id = ?, note = ? WHERE id = ?", target.id, 'Credited: the player entered this M-PESA code', sms.id);
+  return true;
 }
 
 /** An admin pastes an M-PESA SMS by hand (e.g. the forwarder was off). */

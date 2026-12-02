@@ -120,6 +120,23 @@ export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId:
   });
 }
 
+/**
+ * The system credits a kept payment once it is sure who paid (a player's
+ * "I've paid" code matched it). No admin: resolved_by stays empty.
+ * Returns false if it was already credited meanwhile.
+ */
+export function creditUnmatchedTo(db: DB, id: number, userId: number, now = Date.now()) {
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM paybill_unmatched WHERE id = ? AND resolved_at IS NULL', id);
+    const u = one(db, 'SELECT id, phone FROM users WHERE id = ?', userId);
+    if (!r || !u) return false;
+    credit(db, u.id, u.phone, r.amount, r.trans_id, now, r.source ?? 'paybill', r.fee ?? 0);
+    run(db, 'UPDATE paybill_unmatched SET resolved_user_id = ?, resolved_at = ? WHERE id = ?', u.id, now, id);
+    audit(db, null, 'paybill_auto_assigned', { transId: r.trans_id, amount: r.amount, userId: u.id, by: 'claim' }, null, now);
+    return true;
+  });
+}
+
 // ---- Registering the Paybill URLs with Safaricom ----
 export interface PaybillRegistration { key: string; at: number; ok: boolean; message: string; shortcode: string }
 

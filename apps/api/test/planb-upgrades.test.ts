@@ -58,6 +58,42 @@ describe('"I\'ve paid" claims', () => {
     expect((await req(player.token, 'GET', '/wallet/deposits/claims')).json().claims[0].status).toBe('credited');
   });
 
+  it('a hidden number is credited once the player whose number fits enters the code (either order)', async () => {
+    const { t, player, hook, req } = await setup();
+    // SMS first: kept, then the claim credits it at once.
+    await hook(RECEIVED('QCM0000001', '100.00', '254712***678 JOHN'));
+    expect(balance(t.db, player.userId)).toBe(0);
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCM0000001' })).json().claim).toMatchObject({ status: 'credited', amount: 10_000 });
+    expect(balance(t.db, player.userId)).toBe(10_000);
+    expect(one(t.db, "SELECT status, user_id FROM sms_inbox WHERE code = 'QCM0000001'")).toMatchObject({ status: 'credited', user_id: player.userId });
+    expect(one(t.db, "SELECT resolved_user_id, resolved_by FROM paybill_unmatched WHERE trans_id = 'QCM0000001'")).toMatchObject({ resolved_user_id: player.userId, resolved_by: null });
+    // Claim first: the SMS is credited as it arrives.
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCM0000002' });
+    expect((await hook(RECEIVED('QCM0000002', '50.00', '254712***678 JOHN'))).json().status).toBe('credited');
+    expect(balance(t.db, player.userId)).toBe(15_000);
+    // Credited once only: claiming again changes nothing.
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCM0000001' });
+    expect(balance(t.db, player.userId)).toBe(15_000);
+  });
+
+  it('a claim does not credit a hidden number that does not fit, two claimants, or a payment over the limit', async () => {
+    const { t, player, hook, req } = await setup();
+    const other = await registerUser(t, '0712000678');
+    // Number doesn't fit the claimant.
+    await hook(RECEIVED('QCN0000001', '100.00', '254799***111 STRANGER'));
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCN0000001' })).json().claim.status).toBe('review');
+    // Both numbers fit and both players claim: an admin decides.
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCN0000002' });
+    await req(other.token, 'POST', '/wallet/deposits/claim', { code: 'QCN0000002' });
+    expect((await hook(RECEIVED('QCN0000002', '100.00', '254712***678 JOHN'))).json().status).toBe('held');
+    // Over the auto-credit limit: still waits for an admin.
+    updateSettings(t.db, { smsAutoCreditMaxKes: 50 });
+    await hook(RECEIVED('QCN0000003', '100.00', '254712***678 JOHN'));
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCN0000003' })).json().claim.status).toBe('review');
+    expect(balance(t.db, player.userId)).toBe(0);
+    expect(balance(t.db, other.userId)).toBe(0);
+  });
+
   it('admins reject a claim that never arrived, and the player is told why', async () => {
     const { t, admin, player, req } = await setup();
     await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000011' });

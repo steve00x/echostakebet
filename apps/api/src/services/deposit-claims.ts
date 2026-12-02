@@ -3,8 +3,12 @@
 //  - Not received yet: the claim waits and settles when the SMS (or statement) arrives.
 //  - Received but waiting for an admin (no match / held): the admin sees who claimed it.
 //  - Credited to someone else, or no SMS after a while: an admin checks.
-// A claim never credits money by itself; only the M-PESA record does.
-import { all, one, run, type DB } from '../db.ts';
+// A claim never credits money by itself; only the M-PESA record does. The claim
+// can say WHO the record belongs to: when M-PESA hid digits of the payer's number
+// and exactly one player, whose number fits, typed the code, they are credited
+// at once (still within the auto-credit and per-player limits).
+import { all, one, run, tx, type DB } from '../db.ts';
+import { creditHeldByClaim } from './sms-deposits.ts';
 import { badRequest, notFound, tooMany } from '../lib/errors.ts';
 import { notify } from './notifications.ts';
 import { audit, getActiveUser } from './users.ts';
@@ -45,7 +49,10 @@ export function claimDeposit(db: DB, userId: number, raw: string, ip: string | n
     throw tooMany('You already have 5 payments being checked. We will get back to you soon.');
   }
   run(db, "INSERT OR IGNORE INTO deposit_claims (user_id, code, status, created_at) VALUES (?, ?, 'waiting', ?)", userId, code, now);
+  // Kept only because M-PESA hid digits of the number, and this player's number fits: credit now.
+  const auto = tx(db, () => creditHeldByClaim(db, code, now));
   settleClaims(db, code, now);
+  if (auto) audit(db, userId, 'deposit_claim_auto_credited', { code }, ip, now);
   const c = one(db, 'SELECT * FROM deposit_claims WHERE user_id = ? AND code = ?', userId, code)!;
   audit(db, userId, 'deposit_claimed', { code, status: c.status }, ip, now);
   return claimDTO(db, c);
