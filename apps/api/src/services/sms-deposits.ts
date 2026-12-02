@@ -114,14 +114,17 @@ function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number): { targ
   if (d.timestamp != null && (now - d.timestamp > STALE_MS || d.timestamp - now > FUTURE_MS)) {
     return { target: null, hold: 'The message date is not recent: check it is a new payment before crediting' };
   }
-  if (d.payerPhone?.includes('*')) {
+  // Paybill: the account number the payer typed (their EchoStake number) decides who is credited.
+  const byAccount = d.accountExplicit && d.account ? userByPhone(db, normalizeKenyanPhone(d.account)) : null;
+  if (d.payerPhone?.includes('*') && !byAccount) {
     const pattern = maskedPattern(d.payerPhone);
     const fits = pattern ? all(db, 'SELECT phone FROM users WHERE phone LIKE ? AND length(phone) = 12 AND deleted_at IS NULL LIMIT 4', pattern).map((r) => localPhone(r.phone)) : [];
     const hint = fits.length === 0 ? 'no player fits' : fits.length <= 3 ? `players that fit: ${fits.join(', ')}` : 'several players fit';
-    return { target: null, hold: `M-PESA hid part of the number (${localPhone(d.payerPhone)}); ${hint}. Confirm who paid before crediting` };
+    const typed = d.accountExplicit && d.account ? ` The account number typed (${d.account}) is not a player's number.` : '';
+    return { target: null, hold: `M-PESA hid part of the number (${localPhone(d.payerPhone)}); ${hint}.${typed} Confirm who paid before crediting` };
   }
-  const byPhone = userByPhone(db, d.payerPhone);
-  const byAccount = d.accountExplicit && d.account ? userByPhone(db, normalizeKenyanPhone(d.account)) : null;
+  // A hidden payer number can't be compared, so the account number alone decides.
+  const byPhone = d.payerPhone?.includes('*') ? null : userByPhone(db, d.payerPhone);
   if (byPhone && byAccount && byPhone.id !== byAccount.id) {
     return { target: null, hold: `Paid from ${localPhone(byPhone.phone)} for account ${localPhone(byAccount.phone)}: two different players. Confirm which one` };
   }

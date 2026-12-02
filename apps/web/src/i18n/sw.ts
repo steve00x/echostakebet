@@ -853,6 +853,11 @@ export const SW: Record<string, string> = {
   'Withdrawal cancelled. The money is back in your wallet.': 'Imeghairiwa. Pesa imerudi kwenye akaunti yako.',
   'Could not cancel': 'Imeshindwa kughairi',
   'Your withdrawal of {amount} is in the queue. Our team sends it to {phone} by M-PESA, and you get an SMS from EchoStake when it is sent.': 'Ombi lako la kutoa {amount} liko kwenye foleni. Timu yetu italituma kwa {phone} kupitia M-PESA, na utapata SMS kutoka EchoStake likitumwa.',
+  'Business number': 'Namba ya biashara',
+  'Account number': 'Namba ya akaunti',
+  '(your EchoStake number)': '(namba yako ya EchoStake)',
+  'Type your EchoStake number exactly as the account number: {n}': 'Andika namba yako ya EchoStake kama namba ya akaunti, bila kukosea: {n}',
+  'That is how we find your wallet, even if you pay from another phone. A wrong account number cannot be matched automatically: write to Support with the M-PESA code and we will sort it out.': 'Hivyo ndivyo tunavyopata akaunti yako, hata ukilipa kutoka simu nyingine. Namba ya akaunti isiyo sahihi haiwezi kulinganishwa moja kwa moja: tuandikie kupitia Msaada ukiwa na msimbo wa M-PESA na tutashughulikia.',
   // ---- Send money (SMS-confirmed deposits) ----
   'Send money with M-PESA': 'Tuma pesa kwa M-PESA',
   'Till number': 'Namba ya Till',

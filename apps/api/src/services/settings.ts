@@ -162,7 +162,7 @@ const defaults = (): PlatformSettings => ({
   bigBetKes: 10_000,
   maxOutcomeLiabilityKes: 2_000_000,
   darajaEnabled: true,
-  manualPayType: 'phone',
+  manualPayType: 'paybill',
   manualPayNumber: '',
   manualPayName: '',
   payoutHoursStart: 8,

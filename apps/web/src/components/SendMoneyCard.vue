@@ -12,6 +12,7 @@ const auth = useAuth();
 const ui = useUi();
 const to = computed(() => ui.config.payments.sendTo ?? null);
 const mine = computed(() => auth.user?.phone ?? '');
+const paybill = computed(() => to.value?.type === 'paybill');
 
 const steps = computed(() => {
   const s = to.value;
@@ -36,9 +37,15 @@ async function copy(text: string) {
     <h2><AppIcon name="phone" :size="18" /> {{ $t('Send money with M-PESA') }}</h2>
 
     <div class="who">
-      <span class="muted small">{{ to.type === 'till' ? $t('Till number') : to.type === 'paybill' ? $t('Paybill number') : $t('Send to') }}</span>
+      <span class="muted small">{{ to.type === 'till' ? $t('Till number') : to.type === 'paybill' ? $t('Business number') : $t('Send to') }}</span>
       <strong class="num big">{{ to.number }}</strong>
       <button class="btn btn-ghost btn-sm" type="button" @click="copy(to.number)"><AppIcon name="copy" :size="14" /> {{ $t('Copy') }}</button>
+    </div>
+    <!-- Paybill: the account number is the player's EchoStake number; that's how we find their wallet. -->
+    <div v-if="to.type === 'paybill'" class="who acct">
+      <span class="muted small">{{ $t('Account number') }} <strong>{{ $t('(your EchoStake number)') }}</strong></span>
+      <strong class="num big">{{ mine }}</strong>
+      <button class="btn btn-ghost btn-sm" type="button" @click="copy(mine)"><AppIcon name="copy" :size="14" /> {{ $t('Copy') }}</button>
     </div>
     <p v-if="to.name" class="small check"><AppIcon name="check-circle" :size="14" /> {{ $t('Before you enter your PIN, M-PESA should show the name') }} <strong>{{ to.name }}</strong>. {{ $t('If it shows another name, stop.') }}</p>
 
@@ -48,7 +55,11 @@ async function copy(text: string) {
       <li>{{ $t('Your wallet is credited within a minute of our M-PESA confirmation.') }}</li>
     </ol>
 
-    <div class="alert alert-warn small" role="note">
+    <div v-if="paybill" class="alert alert-warn small" role="note">
+      <strong>{{ $t('Type your EchoStake number exactly as the account number: {n}', { n: mine }) }}</strong><br />
+      {{ $t('That is how we find your wallet, even if you pay from another phone. A wrong account number cannot be matched automatically: write to Support with the M-PESA code and we will sort it out.') }}
+    </div>
+    <div v-else class="alert alert-warn small" role="note">
       <strong>{{ $t('Send from your registered number: {n}', { n: mine }) }}</strong><br />
       {{ $t('We credit the account that matches the number the money comes from. Money sent from another number cannot be matched automatically: write to Support with the M-PESA code and we will sort it out.') }}
     </div>
@@ -76,6 +87,9 @@ async function copy(text: string) {
   border-radius: 12px;
   background: var(--surface-2, var(--surface));
   border: 1px solid var(--border);
+}
+.acct {
+  border-color: var(--coral);
 }
 .big {
   font-size: var(--fs-xl);

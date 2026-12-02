@@ -127,6 +127,23 @@ describe('SMS deposits (Plan B)', () => {
     expect(balance(t.db, player.userId)).toBe(30_000);
   });
 
+  it('Paybill: the EchoStake number typed as the account decides, even when M-PESA hides the payer', async () => {
+    const { t, player, hook } = await setup();
+    const now = mpesaWhen(Date.now());
+    // Payer hidden, account = the player's number: credited to that player.
+    const a = await hook({ from: 'MPESA', text: `QPB0000001 Confirmed. Ksh250.00 received from JANE DOE 254799***321 for account 0712345678 on ${now}. New Utility balance is Ksh10,250.00.` });
+    expect(a.json()).toMatchObject({ status: 'credited' });
+    expect(balance(t.db, player.userId)).toBe(25_000);
+    // "Account Number" written after the date is read too (typed without the leading 0).
+    const c = await hook({ from: 'MPESA', text: `QPB0000003 Confirmed. Ksh100.00 received from JANE DOE 254799***321 on ${now}. Account Number 712345678 New Utility balance is Ksh10,450.00.` });
+    expect(c.json()).toMatchObject({ status: 'credited' });
+    expect(balance(t.db, player.userId)).toBe(35_000);
+    // Hidden payer and an account number that isn't a player: held, with the typed number shown.
+    const d = await hook({ from: 'MPESA', text: `QPB0000004 Confirmed. Ksh100.00 received from JANE DOE 254799***321 for account 0700999888 on ${now}.` });
+    expect(d.json()).toMatchObject({ status: 'held', message: expect.stringContaining('0700999888') });
+    expect(parseMpesaBalance('… New Utility balance is Ksh10,450.00.')).toBe(1_045_000);
+  });
+
   it('holds payments that could land on the wrong account', async () => {
     const { t, player, hook } = await setup();
     const other = await registerUser(t, '0798765432');
@@ -189,7 +206,7 @@ describe('Daraja switched off', () => {
     updateSettings(t.db, { darajaEnabled: false, manualPayNumber: '0711 222 333', manualPayName: 'ECHOSTAKE LTD' });
     const req = (token: string, method: 'GET' | 'POST', url: string, payload?: object) => t.app.inject({ method, url: `/api/v1${url}`, headers: auth(token), payload });
     const cfg = (await t.app.inject({ url: '/api/v1/config' })).json().payments;
-    expect(cfg).toMatchObject({ daraja: false, paybill: null, sendTo: { type: 'phone', number: '0711 222 333', name: 'ECHOSTAKE LTD' } });
+    expect(cfg).toMatchObject({ daraja: false, paybill: null, sendTo: { type: 'paybill', number: '0711 222 333', name: 'ECHOSTAKE LTD' } });
     expect((await req(player.token, 'POST', '/wallet/deposits', { amount: 100, phone: '0712345678' })).json().error.code).toBe('DARAJA_OFF');
     expect((await req(admin.token, 'POST', '/admin/payouts', { phone: '0722000111', amount: 100, reason: 'Refund', password: 'secret-pass-1', idempotencyKey: 'k-daraja-off-1' })).json().error.code).toBe('DARAJA_OFF');
 

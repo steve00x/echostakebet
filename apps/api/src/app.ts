@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { registerCompression } from './lib/compress.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { config } from './config.ts';
@@ -34,6 +35,9 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
     // Behind a host/reverse proxy, use X-Forwarded-For so rate limits and audit logs see real client IPs.
     trustProxy: config.trustProxy,
   });
+
+  // Smaller downloads for phones on slow links.
+  registerCompression(app);
 
   await app.register(helmet, {
     contentSecurityPolicy: {

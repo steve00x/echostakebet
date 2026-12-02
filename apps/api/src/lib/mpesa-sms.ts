@@ -81,6 +81,13 @@ export function parseMpesaSms(raw: string): SmsParse {
       account = acc[1]!;
       accountExplicit = true;
       who = who.slice(0, acc.index);
+    } else {
+      // Some Paybill messages put "Account Number X" elsewhere (e.g. after the date).
+      const anywhere = /\b(?:for\s+account|account\s+(?:number|no\.?))\s*:?\s*([A-Za-z0-9-]{3,20})/i.exec(text);
+      if (anywhere) {
+        account = anywhere[1]!;
+        accountExplicit = true;
+      }
     }
     const phones: string[] = [];
     const words: string[] = [];
@@ -167,6 +174,7 @@ export function parseSentSms(raw: string): ParsedSentSms | null {
 
 /** "New M-PESA balance is Ksh4,500.00" (in most M-PESA messages) -> cents, or null. */
 export function parseMpesaBalance(raw: string): number | null {
-  const m = /New\s+(?:M-PESA\s+)?(?:Account\s+)?balance\s+is\s+(?:Ksh|KES)\.?\s?([\d,]+(?:\.\d{1,2})?)/i.exec(String(raw ?? ''));
+  // "New M-PESA balance", "New Account balance", "New Utility balance", "New Working Account balance"...
+  const m = /New\s+(?:[A-Za-z-]+\s+){0,2}balance\s+is\s+(?:Ksh|KES)\.?\s?([\d,]+(?:\.\d{1,2})?)/i.exec(String(raw ?? ''));
   return m ? money(m[1]) : null;
 }

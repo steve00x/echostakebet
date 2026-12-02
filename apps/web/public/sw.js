@@ -29,15 +29,41 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io')) return; // always live
 
-  // Pages: network first so a new release shows straight away; cached shell when offline.
+  // Pages: network first so a new release shows straight away, but on a slow
+  // link don't keep the player waiting: after 1.5 s open the saved copy (the
+  // fresh page still lands in the cache for next time).
   if (req.mode === 'navigate') {
+    const net = fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(SHELL).then((c) => c.put('/', copy));
+      }
+      return res;
+    });
+    e.waitUntil(net.catch(() => undefined));
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(SHELL).then((c) => c.put('/', res.clone()));
-          return res;
-        })
-        .catch(async () => (await caches.match('/')) || new Response(OFFLINE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+      new Promise((resolve) => {
+        let done = false;
+        const finish = (r) => {
+          if (!done && r) {
+            done = true;
+            resolve(r);
+          }
+        };
+        const offline = () => new Response(OFFLINE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+        const timer = setTimeout(async () => finish(await caches.match('/')), 1500);
+        net.then(
+          (res) => {
+            clearTimeout(timer);
+            finish(res);
+          },
+          async () => {
+            clearTimeout(timer);
+            finish((await caches.match('/')) || offline());
+          },
+        );
+        // Nothing cached yet and the network is still slow: keep waiting for it.
+      }),
     );
     return;
   }
