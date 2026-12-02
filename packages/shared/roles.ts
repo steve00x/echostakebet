@@ -13,7 +13,7 @@ export const ROLE_NAMES: Record<AdminRole, string> = {
 
 export const ROLE_INFO: Record<AdminRole, string> = {
   ceo: 'Everything, including appointing Directors. Approves big payouts.',
-  director: 'Everything except appointing or removing the CEO and Directors. Approves big payouts.',
+  director: 'Everything, including adding, changing and removing admins (Directors too), but never the CEO. Approves big payouts.',
   finance: 'Payments, withdrawals, sending M-Pesa, finance and reconciliation.',
   support: 'Players (look up, notes, tags) and the support inbox.',
   trader: 'Sports, fixtures, data feed, bets and risk.',
@@ -48,10 +48,10 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
 
 export const can = (role: AdminRole | null | undefined, p: Permission) => !!role && ROLE_PERMISSIONS[role].includes(p);
 
-/** Which roles a role may give or take away. Only the CEO appoints Directors (or another CEO). */
+/** Which roles a role may give or take away. Directors manage every admin below the CEO; only the CEO touches the CEO role. */
 export function canManageRole(actor: AdminRole, target: AdminRole): boolean {
   if (actor === 'ceo') return true;
-  if (actor === 'director') return target !== 'ceo' && target !== 'director';
+  if (actor === 'director') return target !== 'ceo';
   return false;
 }
 

@@ -104,7 +104,7 @@ onMounted(load);
 
     <section class="card card-pad">
       <h2><AppIcon name="users" :size="18" /> Admin team</h2>
-      <p class="muted small">Each role sees only its part of the back office. Only the CEO appoints Directors. There is always at least one CEO.</p>
+      <p class="muted small">Each role sees only its part of the back office. Directors can add, change and remove any admin except the CEO. Only the CEO can appoint another CEO, and there is always at least one.</p>
       <ul class="roles">
         <li v-for="r in ADMIN_ROLES" :key="r"><strong>{{ ROLE_NAMES[r] }}</strong> <span class="muted">{{ ROLE_INFO[r] }}</span></li>
       </ul>

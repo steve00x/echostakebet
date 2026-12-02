@@ -48,16 +48,26 @@ describe('admin roles', () => {
     expect(me.permissions).toContain('support');
   });
 
-  it('only the CEO appoints Directors; Directors manage the other roles; there is always a CEO', async () => {
+  it('Directors manage every admin except the CEO; only the CEO makes a CEO; there is always a CEO', async () => {
     const { t, ceo, mk } = await team();
     const dir = await mk('0711000010', 'director');
     const target = await registerUser(t, '0711000011');
+    const other = await registerUser(t, '0711000012');
     const post = (token: string, payload: object) => t.app.inject({ method: 'POST', url: '/api/v1/admin/team', headers: auth(token), payload });
-    expect((await post(dir.token, { phone: '0711000011', role: 'director' })).statusCode).toBe(403);
+    const patch = (token: string, id: number, role: string) => t.app.inject({ method: 'PATCH', url: `/api/v1/admin/team/${id}`, headers: auth(token), payload: { role } });
+    // A Director can't appoint a CEO, but can add a Finance admin and another Director.
+    expect((await post(dir.token, { phone: '0711000011', role: 'ceo' })).json().error.message).toMatch(/Only the CEO can appoint, change or remove a CEO/);
     expect((await post(dir.token, { phone: '0711000011', role: 'finance' })).statusCode).toBe(200);
     expect(one(t.db, 'SELECT admin_role FROM users WHERE id = ?', target.userId)!.admin_role).toBe('finance');
+    expect((await post(dir.token, { phone: '0711000012', role: 'director' })).statusCode).toBe(200);
+    // ...change their roles (but never up to CEO), and remove them.
+    expect((await patch(dir.token, target.userId, 'trader')).statusCode).toBe(200);
+    expect((await patch(dir.token, target.userId, 'ceo')).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'DELETE', url: `/api/v1/admin/team/${other.userId}`, headers: auth(dir.token) })).statusCode).toBe(200);
     // Director can't touch the CEO; CEO can't demote themselves; last CEO stays.
-    expect((await t.app.inject({ method: 'PATCH', url: `/api/v1/admin/team/${ceo.userId}`, headers: auth(dir.token), payload: { role: 'support' } })).statusCode).toBe(403);
+    expect((await patch(dir.token, ceo.userId, 'support')).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'DELETE', url: `/api/v1/admin/team/${ceo.userId}`, headers: auth(dir.token) })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: `/api/v1/admin/team/${ceo.userId}/logout-everywhere`, headers: auth(dir.token) })).statusCode).toBe(403);
     expect((await t.app.inject({ method: 'PATCH', url: `/api/v1/admin/team/${ceo.userId}`, headers: auth(ceo.token), payload: { role: 'support' } })).statusCode).toBe(409);
     // CEO promotes the Director to CEO, then the old CEO can be changed.
     expect((await t.app.inject({ method: 'PATCH', url: `/api/v1/admin/team/${dir.userId}`, headers: auth(ceo.token), payload: { role: 'ceo' } })).statusCode).toBe(200);

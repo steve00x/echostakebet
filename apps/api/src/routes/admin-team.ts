@@ -1,5 +1,5 @@
 // Admin team: roles (CEO, Director, Finance, Support, Trader), login history
-// and "log out everywhere". Only the CEO appoints Directors; there is always
+// and "log out everywhere". Directors manage every admin except the CEO; there is always
 // at least one CEO.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -25,7 +25,7 @@ export function adminTeamRoutes(app: FastifyInstance, ctx: AppContext): void {
   };
   const ceoCount = () => Number(one(db, "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND deleted_at IS NULL AND COALESCE(admin_role, 'ceo') = 'ceo'")!.n);
   const mustManage = (me: AdminRole, target: AdminRole) => {
-    if (!canManageRole(me, target)) throw forbidden('NO_PERMISSION', target === 'director' || target === 'ceo' ? 'Only the CEO can appoint or remove Directors and the CEO.' : `A ${ROLE_NAMES[me]} can't change this admin.`);
+    if (!canManageRole(me, target)) throw forbidden('NO_PERMISSION', target === 'ceo' ? 'Only the CEO can appoint, change or remove a CEO.' : `A ${ROLE_NAMES[me]} can't change this admin.`);
   };
 
   app.get('/admin/team', async (req) => {
