@@ -47,4 +47,9 @@ export interface CrashStateDTO {
   crashPoint: number | null;
   serverSeed: string | null;
   serverNow: number;
+  /** House edge this round is played with (e.g. 0.06). */
+  houseEdge: number;
+  /** Most one bet can win, and most a whole round can pay (cents; null = no limit). */
+  maxWin: number | null;
+  maxRoundPayout: number | null;
 }

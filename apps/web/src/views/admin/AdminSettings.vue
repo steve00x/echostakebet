@@ -24,6 +24,7 @@ interface Settings {
   darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
   payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
   smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number;
+  crashHouseEdge: number; crashMaxWinKes: number; crashMaxRoundPayoutKes: number;
 }
 
 const ui = useUi();
@@ -246,6 +247,16 @@ function reset() {
         <div class="field"><label for="s-smss">Allowed senders (comma separated)</label><input id="s-smss" v-model="form.smsSenderIds" class="input" maxlength="120" /></div>
         <div class="field"><label for="s-smsf">Fee kept per SMS deposit (KES)</label><input id="s-smsf" v-model.number="form.smsDepositFeeKes" class="input" type="number" min="0" max="1000" /></div>
         <div class="field"><label for="s-smsm">Credit straight away up to (KES)</label><input id="s-smsm" v-model.number="form.smsAutoCreditMaxKes" class="input" type="number" min="10" step="10" /></div>
+      </div>
+    </section>
+
+    <section class="card card-pad">
+      <h2><AppIcon name="rocket" :size="18" /> Crash: house edge and payout limits</h2>
+      <p class="muted small">The edge applies to new rounds; each round keeps the edge it was played with, so the fairness check still works. The limits are shown to players in the game rules.</p>
+      <div class="grid">
+        <div class="field"><label for="s-che">House edge (0.06 = 6%)</label><input id="s-che" v-model.number="form.crashHouseEdge" class="input" type="number" min="0.01" max="0.15" step="0.01" /></div>
+        <div class="field"><label for="s-cmw">Most one bet can win (KES, 0 = no limit)</label><input id="s-cmw" v-model.number="form.crashMaxWinKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-cmr">Most one round can pay in total (KES, 0 = no limit)</label><input id="s-cmr" v-model.number="form.crashMaxRoundPayoutKes" class="input" type="number" min="0" step="10000" /></div>
       </div>
     </section>
 

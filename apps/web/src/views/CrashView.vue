@@ -290,6 +290,10 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
         <li>{{ $t('Place one or two bets before take-off. You can cancel a bet until the round starts.') }}</li>
         <li>The multiplier climbs from 1.00x. Cash out any time to win stake × multiplier (taxes apply), or set an auto cash-out.</li>
         <li>{{ $t('If the round crashes before you cash out, that bet is lost. Auto mode repeats your bet for the number of rounds you choose and stops on any error.') }}</li>
+        <li v-if="state?.maxWin || state?.maxRoundPayout">
+          <template v-if="state?.maxWin">{{ $t('The most one bet can win is {amount}: it cashes out by itself when it gets there.', { amount: formatKES(state.maxWin) }) }}</template>
+          <template v-if="state?.maxRoundPayout"> {{ $t('A round pays out at most {amount} in total: if that is reached, every bet still flying cashes out at that moment.', { amount: formatKES(state.maxRoundPayout) }) }}</template>
+        </li>
         <li>{{ $t('Every crash point is fixed before betting opens and can be checked with') }} <button class="linkish" @click="openFair(history[0]?.roundId ?? null)">{{ $t('the fairness check') }}</button>.</li>
       </ol>
     </section>

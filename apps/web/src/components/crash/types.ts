@@ -18,6 +18,10 @@ export interface MyHistoryItem { roundId: number; slot: Slot; stake: number; aut
 export interface RoundInfo {
   roundId: number; seedHash: string; serverSeed: string | null; crashPoint: number | null;
   startedAt: number | null; crashedAt: number | null; bets: number; staked: number; paid: number;
+  /** House edge the round was played with (e.g. 0.06). */
+  houseEdge: number;
+  /** Multiplier where the round payout limit cashed everyone out, if it did. */
+  cappedAt: number | null;
 }
 
 /** Colour band for a crash multiplier: low (< 2x), mid (2–10x), high (10x+). */

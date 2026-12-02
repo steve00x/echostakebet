@@ -17,8 +17,41 @@ export const CRASH_LIMITS = { minStakeKes: 10, maxStakeKes: 20_000, minAuto: 1.0
 export type CrashSlot = 0 | 1;
 const DAY = 86_400_000;
 
-export function crashPointFromSeed(seed: string): number {
-  return crashPointFromHmacHex(createHmac('sha256', seed).update(CRASH_HMAC_MESSAGE).digest('hex'));
+export function crashPointFromSeed(seed: string, edge?: number): number {
+  return crashPointFromHmacHex(createHmac('sha256', seed).update(CRASH_HMAC_MESSAGE).digest('hex'), edge);
+}
+
+/** Rounds from before edges were stored were played at 3%. */
+const edgeOf = (r: Row) => (typeof r.edge === 'number' ? (r.edge as number) : 0.03);
+
+/**
+ * Payout limits, disclosed in the game rules:
+ *  - maxWin: one bet cashes out by itself when its payout reaches this;
+ *  - maxRound: when the whole round's payouts would pass this, every bet still
+ *    flying cashes out at the multiplier where the total reaches it.
+ * The crash point itself is never changed: it was fixed (and its hash shown) before betting.
+ */
+function limits(db: DB) {
+  const s = getSettings(db);
+  return { maxWin: s.crashMaxWinKes > 0 ? s.crashMaxWinKes * 100 : null, maxRound: s.crashMaxRoundPayoutKes > 0 ? s.crashMaxRoundPayoutKes * 100 : null, tax: taxOf(s) };
+}
+
+const payoutAt = (stake: number, m: number, tax: ReturnType<typeof taxOf>, maxWin: number | null) => {
+  const p = computePayout(stake, m, tax).payout;
+  return maxWin != null ? Math.min(p, maxWin) : p;
+};
+
+/** Lowest multiplier (to 0.01) at which this stake's payout reaches maxWin. */
+function capMultiplier(stake: number, maxWin: number, tax: ReturnType<typeof taxOf>): number {
+  let lo = 100;
+  let hi = CRASH_MAX * 100;
+  if (computePayout(stake, hi / 100, tax).payout < maxWin) return Infinity;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (computePayout(stake, mid / 100, tax).payout >= maxWin) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo / 100;
 }
 
 export const seedHash = (seed: string) => createHash('sha256').update(seed).digest('hex');
@@ -29,6 +62,8 @@ export class CrashGame {
   pauseMs: number;
   round: Row | null = null;
   phase: 'betting' | 'running' | 'crashed' = 'betting';
+  /** Per bet: the multiplier at which the max-win limit cashes it out (this round only). */
+  private capCache = new Map<number, number>();
   timer: NodeJS.Timeout | null = null;
   nextRoundAt = 0;
 
@@ -68,12 +103,15 @@ export class CrashGame {
   }
 
   newRound(now: number): void {
+    // 32 bytes from the operating system's secure random generator: nobody (us included) can predict it.
     const seed = randomBytes(32).toString('hex');
+    const edge = getSettings(this.db).crashHouseEdge;
     const { id } = run(
       this.db,
-      'INSERT INTO crash_rounds (server_seed, seed_hash, crash_point, betting_ends_at) VALUES (?, ?, ?, ?)',
-      seed, seedHash(seed), crashPointFromSeed(seed), now + this.bettingMs,
+      'INSERT INTO crash_rounds (server_seed, seed_hash, crash_point, betting_ends_at, edge) VALUES (?, ?, ?, ?, ?)',
+      seed, seedHash(seed), crashPointFromSeed(seed, edge), now + this.bettingMs, edge,
     );
+    this.capCache.clear();
     this.round = one(this.db, 'SELECT * FROM crash_rounds WHERE id = ?', id)!;
     this.phase = 'betting';
     this.publish(now);
@@ -91,13 +129,45 @@ export class CrashGame {
     }
     if (this.phase === 'running') {
       const m = multiplierAt(now - r.started_at);
-      const autos = all(
-        this.db,
-        "SELECT * FROM crash_bets WHERE round_id = ? AND status = 'active' AND auto_cashout IS NOT NULL AND auto_cashout <= ? AND auto_cashout < ?",
-        r.id, m, r.crash_point,
-      );
-      for (const b of autos) this.settleCashout(b, b.auto_cashout, now);
-      if (autos.length) this.publishPlayers();
+      const { maxWin, maxRound, tax } = limits(this.db);
+      let settled = 0;
+      // Auto cash-outs, and the max-win limit acting as one: whichever comes first, and only below the crash point.
+      for (const b of all(this.db, "SELECT * FROM crash_bets WHERE round_id = ? AND status = 'active'", r.id)) {
+        let at = b.auto_cashout ?? Infinity;
+        if (maxWin != null) {
+          let cap = this.capCache.get(b.id);
+          if (cap == null) this.capCache.set(b.id, (cap = capMultiplier(b.stake, maxWin, tax)));
+          at = Math.min(at, cap);
+        }
+        if (at <= m && at < r.crash_point) {
+          this.settleCashout(b, at, now);
+          settled++;
+        }
+      }
+      // Round payout limit: if paying everyone still flying would pass it, cash them all out where the total reaches it.
+      if (maxRound != null) {
+        const top = Math.min(m, Math.round(r.crash_point * 100 - 1) / 100);
+        const flying = all(this.db, "SELECT * FROM crash_bets WHERE round_id = ? AND status = 'active'", r.id);
+        if (flying.length && top >= 1) {
+          const paid = Number(one(this.db, "SELECT COALESCE(SUM(payout), 0) AS s FROM crash_bets WHERE round_id = ? AND status = 'cashed_out'", r.id)!.s);
+          const total = (x: number) => paid + flying.reduce((t, b) => t + payoutAt(b.stake, x, tax, maxWin), 0);
+          if (total(top) >= maxRound) {
+            // Highest multiplier (to 0.01) where the total stays within the limit.
+            let lo = 100;
+            let hi = Math.round(top * 100);
+            while (lo < hi) {
+              const mid = Math.ceil((lo + hi) / 2);
+              if (total(mid / 100) <= maxRound) lo = mid;
+              else hi = mid - 1;
+            }
+            const at = lo / 100;
+            for (const b of flying) this.settleCashout(b, at, now);
+            run(this.db, 'UPDATE crash_rounds SET capped_at = ? WHERE id = ?', at, r.id);
+            settled += flying.length;
+          }
+        }
+      }
+      if (settled) this.publishPlayers();
       if (m >= r.crash_point) this.crash(now);
       return;
     }
@@ -129,6 +199,9 @@ export class CrashGame {
       crashPoint: revealed ? r.crash_point : null,
       serverSeed: revealed ? r.server_seed : null,
       serverNow: now,
+      houseEdge: edgeOf(r),
+      maxWin: limits(this.db).maxWin,
+      maxRoundPayout: limits(this.db).maxRound,
     };
   }
 
@@ -183,14 +256,15 @@ export class CrashGame {
     const done = r.crashed_at != null;
     const bets = one(this.db, 'SELECT COUNT(*) AS n, COALESCE(SUM(stake), 0) AS staked, COALESCE(SUM(payout), 0) AS paid FROM crash_bets WHERE round_id = ?', id)!;
     return {
-      roundId: r.id, seedHash: r.seed_hash, serverSeed: done ? r.server_seed : null, crashPoint: done ? r.crash_point : null,
+      roundId: r.id, seedHash: r.seed_hash, serverSeed: done ? r.server_seed : null, crashPoint: done ? r.crash_point : null, houseEdge: edgeOf(r),
+      cappedAt: (r.capped_at ?? null) as number | null,
       startedAt: r.started_at, crashedAt: r.crashed_at, bets: bets.n, staked: bets.staked, paid: bets.paid,
     };
   }
 
   history(limit = 20) {
-    return all(this.db, 'SELECT id, crash_point, server_seed, seed_hash FROM crash_rounds WHERE crashed_at IS NOT NULL AND started_at IS NOT NULL ORDER BY id DESC LIMIT ?', limit).map((r) => ({
-      roundId: r.id, crashPoint: r.crash_point, serverSeed: r.server_seed, seedHash: r.seed_hash,
+    return all(this.db, 'SELECT id, crash_point, server_seed, seed_hash, edge FROM crash_rounds WHERE crashed_at IS NOT NULL AND started_at IS NOT NULL ORDER BY id DESC LIMIT ?', limit).map((r) => ({
+      roundId: r.id, crashPoint: r.crash_point, serverSeed: r.server_seed, seedHash: r.seed_hash, houseEdge: edgeOf(r),
     }));
   }
 
@@ -264,8 +338,14 @@ export class CrashGame {
   }
 
   private settleCashout(b: Row, m: number, now: number): void {
-    const p = computePayout(b.stake, m, taxOf(getSettings(this.db)));
+    const { maxWin, maxRound, tax } = limits(this.db);
     tx(this.db, () => {
+      let payout = payoutAt(b.stake, m, tax, maxWin);
+      if (maxRound != null) {
+        const paid = Number(one(this.db, "SELECT COALESCE(SUM(payout), 0) AS s FROM crash_bets WHERE round_id = ? AND status = 'cashed_out'", b.round_id)!.s);
+        payout = Math.max(0, Math.min(payout, maxRound - paid));
+      }
+      const p = { payout };
       const r = this.db.prepare("UPDATE crash_bets SET status = 'cashed_out', cashout_at = ?, payout = ? WHERE id = ? AND status = 'active'").run(m, p.payout, b.id);
       if (Number(r.changes) === 1) post(this.db, b.user_id, p.payout, 'crash_payout', `crash:${b.round_id}`, `Crash round #${b.round_id}${b.slot ? ' bet 2' : ''} cashed out at ${m.toFixed(2)}x`, now);
     });

@@ -114,6 +114,12 @@ export const settingsSchema = z.object({
   adminAlertsSms: z.boolean(),
   /** Warn admins when the business balance drops below this (KES, 0 = off). */
   lowFloatKes: z.number().int().min(0).max(10_000_000),
+  /** Crash house edge for new rounds (0.06 = 6%). */
+  crashHouseEdge: z.number().min(0.01).max(0.15),
+  /** Most one Crash bet can win; it cashes out by itself at this amount (KES, 0 = no limit). */
+  crashMaxWinKes: z.number().int().min(0).max(10_000_000),
+  /** Most one Crash round can pay out in total; all bets cash out when reached (KES, 0 = no limit). */
+  crashMaxRoundPayoutKes: z.number().int().min(0).max(100_000_000),
   /** Credit deposits read from the business phone's M-PESA SMS. */
   smsDepositsEnabled: z.boolean(),
   /** Sender names the SMS must come from, comma separated (e.g. "MPESA"). Others are dropped unread. */
@@ -188,6 +194,9 @@ const defaults = (): PlatformSettings => ({
   lineDailyLimitKes: 0,
   adminAlertsSms: false,
   lowFloatKes: 2_000,
+  crashHouseEdge: 0.06,
+  crashMaxWinKes: 50_000,
+  crashMaxRoundPayoutKes: 200_000,
   smsDepositsEnabled: false,
   smsSenderIds: 'MPESA',
   smsDepositFeeKes: 0,

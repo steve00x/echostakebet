@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import AppIcon from '@/components/AppIcon.vue';
 import { ApiError, get } from '@/api/client';
@@ -26,7 +26,7 @@ async function verify() {
     error.value = 'Your browser cannot run the check here (it needs a secure https connection).';
     return;
   }
-  result.value = await verifySeed(s);
+  result.value = await verifySeed(s, round.value?.houseEdge);
 }
 
 watch(
@@ -54,6 +54,8 @@ watch(
   { immediate: true },
 );
 
+const edgePct = computed(() => Math.round((round.value?.houseEdge ?? 0.03) * 1000) / 10);
+const keep = computed(() => Math.round((100 - edgePct.value) * 100) / 100);
 const short = (h: string) => `${h.slice(0, 16)}…${h.slice(-8)}`;
 </script>
 
@@ -118,7 +120,8 @@ const short = (h: string) => `${h.slice(0, 16)}…${h.slice(-8)}`;
         <summary>The formula</summary>
         <p>
           Take the first 13 hex digits of the HMAC as a number and divide by 2<sup>52</sup> to get <code>r</code> in [0, 1). The crash point is
-          <code>floor(97 / (1 − r)) / 100</code>, at least 1.00x and at most 1000x. The 3% is the house edge.
+          <code>floor({{ keep }} / (1 − r)) / 100</code>, at least 1.00x and at most 1000x. The {{ edgePct }}% is this round's house edge.
+          <template v-if="round?.cappedAt"> This round reached its payout limit, so every bet still flying cashed out at {{ round.cappedAt.toFixed(2) }}x.</template>
         </p>
       </details>
     </div>
