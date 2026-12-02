@@ -222,7 +222,9 @@ test('admin console: overview, users, matches', async ({ page }) => {
 
   // Plan B: paste an M-PESA SMS from an unknown payer; it waits to be assigned.
   const code = `QE2E${Date.now().toString(36).toUpperCase().slice(-6)}`;
-  await page.fill('#sms-text', `${code} Confirmed. Ksh120.00 received from 254799123456 TEST PAYER on 2/12/26 at 10:45 AM. New M-PESA balance is Ksh5,000.00.`);
+  const eat = new Date(Date.now() + 3 * 3600_000); // M-PESA dates are Nairobi time
+  const when = `${eat.getUTCDate()}/${eat.getUTCMonth() + 1}/${String(eat.getUTCFullYear()).slice(2)} at ${eat.getUTCHours() % 12 || 12}:${String(eat.getUTCMinutes()).padStart(2, '0')} ${eat.getUTCHours() < 12 ? 'AM' : 'PM'}`;
+  await page.fill('#sms-text', `${code} Confirmed. Ksh120.00 received from 254799123456 TEST PAYER on ${when}. New M-PESA balance is Ksh5,000.00.`);
   await page.getByRole('button', { name: 'Read & credit' }).click();
   await expect(page.getByText('No player matched: waiting under Payments to be assigned')).toBeVisible();
   await expect(page.locator('.um', { hasText: code })).toContainText('SMS');

@@ -86,6 +86,13 @@ export const settingsSchema = z.object({
   bigBetKes: z.number().int().min(10).max(10_000_000),
   /** Most KES we may have to pay out on any single outcome; bets beyond it are refused (0 = off). */
   maxOutcomeLiabilityKes: z.number().int().min(0).max(100_000_000),
+  /** Use Daraja (STK prompts, automatic payouts, balance/status checks). Off = nothing is sent to Safaricom. */
+  darajaEnabled: z.boolean(),
+  /** Where players send money when paying by SMS-confirmed transfer. */
+  manualPayType: z.enum(['phone', 'till', 'paybill']),
+  manualPayNumber: z.string().trim().max(20).regex(/^[0-9 ]*$/, 'Digits only'),
+  /** The name M-PESA shows before the player confirms, so they can check it's us. */
+  manualPayName: z.string().trim().max(60),
   /** Credit deposits read from the business phone's M-PESA SMS. */
   smsDepositsEnabled: z.boolean(),
   /** Sender names the SMS must come from, comma separated (e.g. "MPESA"). Others are dropped unread. */
@@ -145,6 +152,10 @@ const defaults = (): PlatformSettings => ({
   dualApprovalKes: 20_000,
   bigBetKes: 10_000,
   maxOutcomeLiabilityKes: 2_000_000,
+  darajaEnabled: true,
+  manualPayType: 'phone',
+  manualPayNumber: '',
+  manualPayName: '',
   smsDepositsEnabled: false,
   smsSenderIds: 'MPESA',
   smsDepositFeeKes: 0,

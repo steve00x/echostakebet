@@ -251,6 +251,8 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
         id: p.id, userId: p.user_id, phone: localPhone(p.user_phone), direction: p.direction, amount: p.amount, status: p.status,
         receipt: p.receipt, failureReason: p.failure_reason, createdAt: p.created_at,
         review: p.review_status ?? null,
+        // Paybill / SMS deposits can be moved if they landed on the wrong player.
+        movable: p.direction === 'deposit' && p.status === 'completed' && String(p.provider_ref).startsWith('C2B:'),
       })),
     };
   });
@@ -314,7 +316,8 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/admin/withdrawals/:id/approve', async (req) => {
     const adminId = await admin(req);
     const { id } = parse(idParam, req.params);
-    const status = await approveWithdrawal(db, ctx.payments, id, adminId, req.ip);
+    const b = parse(z.object({ receipt: z.string().trim().max(20).optional() }), req.body ?? {});
+    const status = await approveWithdrawal(db, ctx.payments, id, adminId, req.ip, Date.now(), b.receipt);
     return { ok: true, status };
   });
 

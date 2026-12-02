@@ -34,7 +34,13 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
     return {
       tax: taxOf(s),
       stake: { min: s.minStakeKes, max: s.maxStakeKes, maxSelections: MAX_SELECTIONS, maxPayout: maxPayoutCents(s) },
-      payments: { ...LIMITS, simulated: ctx.payments.simulated, paybill: config.daraja.c2bShortcode || null },
+      payments: {
+        ...LIMITS, simulated: ctx.payments.simulated,
+        // With Daraja off there's no STK prompt and no Daraja Paybill: players send money to our number instead.
+        daraja: s.darajaEnabled,
+        paybill: s.darajaEnabled ? config.daraja.c2bShortcode || null : null,
+        sendTo: s.smsDepositsEnabled && s.manualPayNumber.trim() ? { type: s.manualPayType, number: s.manualPayNumber, name: s.manualPayName || null } : null,
+      },
       crash: CRASH_LIMITS,
       features: {
         betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,

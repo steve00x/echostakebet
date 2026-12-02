@@ -18,7 +18,7 @@ const dateTime = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'shor
 const dateOnly = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi' });
 
 const GROUP: Record<string, 'deposits' | 'withdrawals' | 'stakes' | 'returns' | 'other'> = {
-  deposit: 'deposits', withdrawal: 'withdrawals', withdrawal_reversal: 'withdrawals',
+  deposit: 'deposits', deposit_reversal: 'deposits', withdrawal: 'withdrawals', withdrawal_reversal: 'withdrawals',
   bet_stake: 'stakes', crash_stake: 'stakes', virtual_stake: 'stakes', casino_stake: 'stakes',
   bet_payout: 'returns', cashout: 'returns', crash_payout: 'returns', virtual_payout: 'returns', casino_payout: 'returns', bet_refund: 'returns',
 };

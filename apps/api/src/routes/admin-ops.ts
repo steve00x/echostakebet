@@ -19,6 +19,7 @@ import { createTicket, getTicket, inbox, myTickets, playerReply, setTicketStatus
 import { createPromoCode, listCampaigns, listPromoCodes, previewSegment, redeemPromoCode, runCampaign, stopPromoCode, type Segment } from '../services/campaigns.ts';
 import { markBigBetSeen, riskSummary } from '../services/risk.ts';
 import { ingestPastedSms, ingestSms, recentSms } from '../services/sms-deposits.ts';
+import { moveDeposit } from '../services/paybill.ts';
 import { one } from '../db.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -96,6 +97,13 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/admin/sms-deposits', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     const b = parse(z.object({ text: z.string().trim().min(20, 'Paste the whole M-PESA message').max(2000) }), req.body);
     return ingestPastedSms(db, await me(req), b.text, req.ip);
+  });
+
+  // A Paybill / SMS deposit credited to the wrong player: move it (only while unused).
+  app.post('/admin/payments/:id/move', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ phone: z.string().trim().min(9).max(15), reason: z.string().trim().min(3, 'Give a reason (3+ characters)').max(200) }), req.body);
+    return moveDeposit(db, id, b.phone, b.reason, await me(req), req.ip);
   });
 
   // ---------- Player profile ----------

@@ -4,6 +4,7 @@ export type LedgerKind =
   | 'deposit'
   | 'withdrawal'
   | 'withdrawal_reversal'
+  | 'deposit_reversal'
   | 'bet_stake'
   | 'bet_payout'
   | 'bet_refund'

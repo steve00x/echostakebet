@@ -14,6 +14,8 @@ export interface ParsedMpesaSms {
   payerName: string | null;
   /** Account number typed by the payer (Paybill), or a second number in the message. */
   account: string | null;
+  /** True when the message says "for account X" (Paybill); false when it's just a second number in the text. */
+  accountExplicit: boolean;
   /** Epoch ms (Nairobi time in the message), or null if the date couldn't be read. */
   timestamp: number | null;
 }
@@ -73,9 +75,11 @@ export function parseMpesaSms(raw: string): SmsParse {
     // The payer part: phone numbers, the name, and maybe "for account X" / "Account Number X".
     let who = m[3]!.replace(/[.,]$/, '');
     let account: string | null = null;
+    let accountExplicit = false;
     const acc = /\s+(?:for\s+account|account\s+(?:number|no\.?)|acc(?:ount)?\.?)\s*:?\s*([A-Za-z0-9-]+)\s*$/i.exec(who);
     if (acc) {
       account = acc[1]!;
+      accountExplicit = true;
       who = who.slice(0, acc.index);
     }
     const phones: string[] = [];
@@ -97,6 +101,7 @@ export function parseMpesaSms(raw: string): SmsParse {
         payerPhone,
         payerName: name || null,
         account,
+        accountExplicit,
         timestamp: parseWhen(m[4]!, m[5]!),
       },
     };

@@ -6,6 +6,7 @@ import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
 import { DarajaMpesa, handleB2CResult, reconcilePending, SimulatedMpesa, type PaymentProvider } from './services/payments.ts';
+import { getSettings } from './services/settings.ts';
 import { checkStuckWithdrawals, requestBalance } from './services/mpesa-checks.ts';
 import { CrashGame } from './services/crash.ts';
 import { VirtualLeague } from './services/virtuals.ts';
@@ -113,7 +114,7 @@ const payTournament = () => {
 };
 // Ask Safaricom about stuck withdrawals every 5 minutes, and for the business balance every 6 hours.
 const checkStuck = () => checkStuckWithdrawals(db, payments).then((n) => n && console.log(`[mpesa] asked Safaricom about ${n} stuck withdrawal(s)`)).catch((e) => console.error('[mpesa] status check failed', e));
-const checkBalance = () => requestBalance(db, payments, null).catch((e) => console.error('[mpesa] balance check failed:', e instanceof Error ? e.message : e));
+const checkBalance = () => (getSettings(db).darajaEnabled ? requestBalance(db, payments, null) : Promise.resolve()).catch((e) => console.error('[mpesa] balance check failed:', e instanceof Error ? e.message : e));
 const backupTimers = [setTimeout(runBackup, 60_000), setInterval(runBackup, 3600_000), setTimeout(payTournament, 30_000), setInterval(payTournament, 60_000)];
 if (payments.transactionStatus) backupTimers.push(setTimeout(checkStuck, 90_000), setInterval(checkStuck, 5 * 60_000));
 if (payments.accountBalance) backupTimers.push(setTimeout(checkBalance, 120_000), setInterval(checkBalance, 6 * 3600_000));

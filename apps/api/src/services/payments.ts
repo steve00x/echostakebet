@@ -164,9 +164,16 @@ const dayStart = (now: number) => {
   return Math.floor((now + offset) / 86_400_000) * 86_400_000 - offset;
 };
 
+/** Daraja can be switched off in Settings: then nothing is sent to Safaricom. */
+export const darajaOn = (db: DB) => getSettings(db).darajaEnabled;
+export function assertDarajaOn(db: DB, what = 'M-Pesa prompts') {
+  if (!darajaOn(db)) throw conflict('DARAJA_OFF', `${what} are switched off right now.`);
+}
+
 export async function initiateDeposit(db: DB, provider: PaymentProvider, userId: number, amountKes: number, phone: string, ip: string | null, now = Date.now()) {
   const user = getActiveUser(db, userId);
   assertNotExcluded(user, now);
+  if (!darajaOn(db)) throw conflict('DARAJA_OFF', 'The M-Pesa prompt is switched off. Send the money from your registered number using the details on this page.');
   if (!Number.isInteger(amountKes) || amountKes < LIMITS.depositMinKes || amountKes > LIMITS.depositMaxKes) {
     throw badRequest('INVALID_AMOUNT', `Deposit between KES ${LIMITS.depositMinKes} and KES ${LIMITS.depositMaxKes.toLocaleString()}`);
   }
@@ -398,6 +405,7 @@ export async function initiateWithdrawal(db: DB, provider: PaymentProvider, user
   const { paymentId, reasons } = tx(db, () => {
     if (balance(db, userId) < amount) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance');
     const reasons = withdrawalRisk(db, user, amount, now);
+    if (!darajaOn(db)) reasons.unshift('Automatic M-Pesa payouts are off: send it from the business phone, then enter the M-Pesa code');
     const { id } = run(
       db,
       "INSERT INTO payments (user_id, direction, amount, phone, provider_ref, created_at, review_status, review_reasons) VALUES (?, 'withdrawal', ?, ?, ?, ?, ?, ?)",
@@ -457,7 +465,7 @@ function takeHeld(db: DB, paymentId: number, adminId: number, decision: 'approve
 }
 
 /** Admin approves a held withdrawal: it is sent to M-Pesa now. */
-export async function approveWithdrawal(db: DB, provider: PaymentProvider, paymentId: number, adminId: number, ip: string | null, now = Date.now()) {
+export async function approveWithdrawal(db: DB, provider: PaymentProvider, paymentId: number, adminId: number, ip: string | null, now = Date.now(), receiptInput?: string) {
   // Big withdrawals need two different admins; the second must be a CEO or Director.
   const held = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'withdrawal' AND review_status = 'held' AND status = 'pending'", paymentId);
   if (!held) throw notFound('This withdrawal is not waiting for review');
@@ -470,6 +478,17 @@ export async function approveWithdrawal(db: DB, provider: PaymentProvider, payme
     }
     if (held.first_approved_by === adminId) throw conflict('SAME_ADMIN', 'A different CEO or Director must give the second approval.');
     requirePermission(db, adminId, 'approve');
+  }
+  if (!darajaOn(db)) {
+    // Daraja off: the admin sends the money from the business phone, then records the M-Pesa code here.
+    const receipt = (receiptInput ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{8,12}$/.test(receipt)) throw badRequest('RECEIPT_NEEDED', 'Automatic payouts are off. Send the money from the business phone, then enter the M-Pesa code from the confirmation SMS.');
+    if (one(db, 'SELECT 1 AS x FROM payments WHERE receipt = ? AND id != ?', receipt, paymentId)) throw conflict('RECEIPT_USED', 'That M-Pesa code is already recorded on another payment');
+    const held = takeHeld(db, paymentId, adminId, 'approved', now);
+    run(db, "UPDATE payments SET status = 'completed', receipt = ?, completed_at = ? WHERE id = ? AND status = 'pending'", receipt, now, paymentId);
+    notify(db, held.user_id, { kind: 'wallet', title: 'Withdrawal sent', body: `${formatKES(held.amount)} sent to M-Pesa (${receipt}).`, link: '/account/transactions' }, now);
+    audit(db, adminId, 'withdrawal_paid_by_hand', { paymentId, userId: held.user_id, amount: held.amount, receipt }, ip, now);
+    return 'completed';
   }
   const p = takeHeld(db, paymentId, adminId, 'approved', now);
   audit(db, adminId, 'withdrawal_approved', { paymentId, userId: p.user_id, amount: p.amount }, ip, now);

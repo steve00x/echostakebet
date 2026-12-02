@@ -21,6 +21,7 @@ interface Settings {
   virtualsEnabled: boolean; virtualsMargin: number; casinoEnabled: boolean; casinoEdge: number; ludoEnabled: boolean; ludoMultiplier: number; adminPayoutDailyKes: number;
   dualApprovalKes: number; bigBetKes: number; maxOutcomeLiabilityKes: number;
   smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
+  darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
 }
 
 const ui = useUi();
@@ -183,8 +184,25 @@ function reset() {
     </section>
 
     <section class="card card-pad">
-      <h2><AppIcon name="phone" :size="18" /> SMS deposits (Plan B)</h2>
-      <p class="muted small">A backup to Daraja: the business phone forwards M-PESA "money received" SMS and the payer's wallet is credited. STK and Paybill keep working as they are.</p>
+      <h2><AppIcon name="phone" :size="18" /> M-PESA: Daraja and SMS deposits</h2>
+      <label class="tg">
+        <span><strong>Use Daraja</strong><span class="muted small">STK prompts, automatic payouts and Safaricom checks. Off = nothing is sent to Safaricom: players send money to the number below, and withdrawals wait for you to send them from the business phone and enter the M-PESA code.</span></span>
+        <span class="switch"><input v-model="form.darajaEnabled" type="checkbox" aria-label="Use Daraja" /><span /></span>
+      </label>
+      <div v-if="form.darajaEnabled === false && !form.smsDepositsEnabled" class="alert alert-warn small">Daraja is off and SMS deposits are off: players have no way to deposit. Turn on "Read deposits from SMS" below.</div>
+      <div class="grid">
+        <div class="field">
+          <label for="s-mpt">Players send money to</label>
+          <select id="s-mpt" v-model="form.manualPayType" class="input">
+            <option value="phone">A phone number (Send Money)</option>
+            <option value="till">A Till (Buy Goods)</option>
+            <option value="paybill">A Paybill</option>
+          </select>
+        </div>
+        <div class="field"><label for="s-mpn">Number</label><input id="s-mpn" v-model="form.manualPayNumber" class="input num" maxlength="20" inputmode="numeric" placeholder="e.g. 0711 222 333" /></div>
+        <div class="field"><label for="s-mpname">Name M-PESA shows to the payer</label><input id="s-mpname" v-model="form.manualPayName" class="input" maxlength="60" placeholder="So players can check before paying" /></div>
+      </div>
+      <p class="muted small">This number appears on the Deposit page when SMS deposits are on. It must be the phone, Till or Paybill whose M-PESA SMS the business phone receives.</p>
       <label class="tg">
         <span><strong>Read deposits from SMS</strong><span class="muted small">Only messages from the senders below are read; everything else is dropped unread.</span></span>
         <span class="switch"><input v-model="form.smsDepositsEnabled" type="checkbox" aria-label="Read deposits from SMS" /><span /></span>

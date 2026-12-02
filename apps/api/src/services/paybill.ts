@@ -11,7 +11,6 @@ import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
-import { maskedPattern } from '../lib/mpesa-sms.ts';
 
 /** Daraja C2B confirmation / validation payload (the fields we use). */
 export interface C2BPayload {
@@ -26,18 +25,12 @@ export interface C2BPayload {
 }
 
 /** The player a payment belongs to: the account number first, then the paying number (if not masked). */
-function findUser(db: DB, p: C2BPayload, allowMasked = false) {
+function findUser(db: DB, p: C2BPayload) {
   for (const raw of [p.BillRefNumber, p.MSISDN]) {
     const phone = raw ? normalizeKenyanPhone(String(raw).trim()) : null;
     if (!phone) continue;
     const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
     if (u) return u;
-  }
-  // SMS only (Plan B): Safaricom hides middle digits in some messages (254712***678); match only if exactly one player fits.
-  const pattern = allowMasked && p.MSISDN ? maskedPattern(String(p.MSISDN).trim()) : null;
-  if (pattern) {
-    const rows = all(db, 'SELECT id, phone FROM users WHERE phone LIKE ? AND length(phone) = 12 AND deleted_at IS NULL LIMIT 2', pattern);
-    if (rows.length === 1) return rows[0]!;
   }
   return null;
 }
@@ -50,6 +43,8 @@ export interface ConfirmOptions {
   fee?: number;
   /** When set, never credit automatically: keep for an admin with this note. */
   hold?: string | null;
+  /** SMS deposits decide the player themselves (stricter rules); this is who to credit. */
+  userId?: number | null;
 }
 
 function credit(db: DB, userId: number, phone: string, gross: number, transId: string, now: number, source: DepositSource = 'paybill', fee = 0) {
@@ -81,7 +76,7 @@ export function confirmC2B(db: DB, p: C2BPayload, now = Date.now(), opts: Confir
     if (one(db, 'SELECT 1 FROM payments WHERE provider_ref = ?', `C2B:${transId}`) || one(db, 'SELECT 1 FROM paybill_unmatched WHERE trans_id = ?', transId)) {
       return { credited: false, unmatched: false, duplicate: true }; // already handled
     }
-    const u = opts.hold ? null : findUser(db, p, opts.source === 'sms');
+    const u = opts.hold ? null : opts.source === 'sms' ? (opts.userId ? one(db, 'SELECT id, phone FROM users WHERE id = ?', opts.userId) : null) : findUser(db, p);
     if (!u) {
       run(
         db,
@@ -112,8 +107,9 @@ export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId:
     const r = one(db, 'SELECT * FROM paybill_unmatched WHERE id = ?', id);
     if (!r) throw notFound('Payment not found');
     if (r.resolved_at) throw conflict('ALREADY_ASSIGNED', 'This payment has already been credited');
-    const u = one(db, 'SELECT id, phone FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+    const u = one(db, 'SELECT id, phone, verified FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
     if (!u) throw notFound('No player with that phone number');
+    if (!u.verified) throw conflict('NOT_VERIFIED', 'That player has not verified their phone number yet');
     credit(db, u.id, u.phone, r.amount, r.trans_id, now, r.source ?? 'paybill', r.fee ?? 0);
     run(db, 'UPDATE paybill_unmatched SET resolved_user_id = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', u.id, adminId, now, id);
     audit(db, adminId, 'paybill_assigned', { transId: r.trans_id, amount: r.amount, userId: u.id }, ip, now);
@@ -176,4 +172,37 @@ export function paybillTestProblem(db: DB): string | null {
   const reg = paybillRegistration(db);
   if (!reg?.ok || reg.shortcode !== shortcode) return `The Paybill address isn't registered with Safaricom yet${reg && !reg.ok ? ` (last try: ${reg.message})` : ''}. Press "Register Paybill URLs" first.`;
   return null;
+}
+
+/**
+ * A Paybill / SMS deposit landed on the wrong player: take it back from them and
+ * credit the right one. Only while the money is still unused in their wallet.
+ */
+export function moveDeposit(db: DB, paymentId: number, phoneInput: string, reason: string, adminId: number, ip: string | null, now = Date.now()) {
+  const phone = normalizeKenyanPhone(phoneInput);
+  if (!phone) throw badRequest('INVALID_PHONE', 'Enter a valid Kenyan mobile number');
+  return tx(db, () => {
+    const p = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'deposit' AND status = 'completed' AND provider_ref LIKE 'C2B:%'", paymentId);
+    if (!p) throw notFound('Only completed Paybill or SMS deposits can be moved');
+    const to = one(db, 'SELECT id, phone, verified FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
+    if (!to) throw notFound('No player with that phone number');
+    if (!to.verified) throw conflict('NOT_VERIFIED', 'That player has not verified their phone number yet');
+    if (to.id === p.user_id) throw conflict('SAME_PLAYER', 'The deposit is already on that player');
+    const left = Number(one(db, 'SELECT COALESCE(SUM(amount), 0) AS s FROM ledger WHERE user_id = ?', p.user_id)!.s);
+    if (left < p.amount) {
+      throw conflict('ALREADY_USED', `The player has already used some of this money (balance ${formatKES(left)}). Credit the right player with a balance adjustment and follow up with the other one.`);
+    }
+    post(db, p.user_id, -p.amount, 'deposit_reversal', `payment:${p.id}`, `Deposit ${p.receipt} moved to the right account`, now);
+    run(db, "UPDATE payments SET status = 'failed', failure_reason = ?, provider_ref = provider_ref || ':moved:' || id WHERE id = ?", `Moved to another player: ${reason}`, p.id);
+    const { id } = run(
+      db,
+      "INSERT INTO payments (user_id, direction, amount, phone, status, provider_ref, receipt, created_at, completed_at) VALUES (?, 'deposit', ?, ?, 'completed', ?, ?, ?, ?)",
+      to.id, p.amount, to.phone, p.provider_ref, p.receipt, now, now,
+    );
+    post(db, to.id, p.amount, 'deposit', `payment:${id}`, `M-Pesa deposit ${p.receipt}`, now);
+    notify(db, p.user_id, { kind: 'wallet', title: 'Deposit corrected', body: `${formatKES(p.amount)} (M-Pesa ${p.receipt}) was credited to you by mistake and has been moved to the right account.`, link: '/account/transactions' }, now);
+    notify(db, to.id, { kind: 'wallet', title: 'Deposit received', body: `${formatKES(p.amount)} is now in your wallet (M-Pesa ${p.receipt}).`, link: '/account/transactions' }, now);
+    audit(db, adminId, 'deposit_moved', { paymentId: p.id, newPaymentId: id, receipt: p.receipt, amount: p.amount, from: p.user_id, to: to.id, reason }, ip, now);
+    return { paymentId: id, phone: localPhone(to.phone) };
+  });
 }

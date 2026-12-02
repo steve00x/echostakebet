@@ -7,7 +7,7 @@
 import { all, one, run, type DB, type Param } from '../db.ts';
 import { badRequest, conflict } from '../lib/errors.ts';
 import { audit } from './users.ts';
-import { resolveStuckWithdrawal, STUCK_AFTER_MS, stuckWithdrawals, type PaymentProvider } from './payments.ts';
+import { assertDarajaOn, darajaOn, resolveStuckWithdrawal, STUCK_AFTER_MS, stuckWithdrawals, type PaymentProvider } from './payments.ts';
 import { payoutsToday } from './payouts.ts';
 import { toCents } from '../../../../packages/shared/money.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
@@ -44,6 +44,7 @@ export function parseBalances(text: string): { name: string; amount: number }[] 
 // ---------- Balance ----------
 
 export async function requestBalance(db: DB, provider: PaymentProvider, adminId: number | null, now = Date.now()) {
+  assertDarajaOn(db, 'Daraja checks');
   if (!provider.accountBalance) throw badRequest('NOT_AVAILABLE', 'M-Pesa is simulated: there is no real business account to check.');
   const recent = one(db, "SELECT id FROM mpesa_checks WHERE kind = 'balance' AND status = 'pending' AND created_at > ?", now - 60_000);
   if (recent) throw conflict('ALREADY_ASKED', 'Already asked Safaricom a moment ago. The answer usually arrives within a minute.');
@@ -78,6 +79,7 @@ export function latestBalance(db: DB) {
 // ---------- Status of stuck withdrawals ----------
 
 export async function requestStatus(db: DB, provider: PaymentProvider, paymentId: number, adminId: number | null, now = Date.now()) {
+  assertDarajaOn(db, 'Daraja checks');
   if (!provider.transactionStatus) throw badRequest('NOT_AVAILABLE', 'M-Pesa is simulated: there is nothing to ask Safaricom.');
   const p = one(db, "SELECT * FROM payments WHERE id = ? AND direction = 'withdrawal' AND status = 'pending'", paymentId);
   if (!p) throw badRequest('NOT_PENDING', 'This withdrawal is no longer pending');
@@ -94,7 +96,7 @@ export async function requestStatus(db: DB, provider: PaymentProvider, paymentId
 
 /** Runs every few minutes: asks about withdrawals that have been stuck a while. */
 export async function checkStuckWithdrawals(db: DB, provider: PaymentProvider, now = Date.now()) {
-  if (!provider.transactionStatus) return 0;
+  if (!provider.transactionStatus || !darajaOn(db)) return 0;
   let asked = 0;
   for (const w of stuckWithdrawals(db, now)) {
     const prev = one(db, "SELECT COUNT(*) AS n, MAX(created_at) AS last FROM mpesa_checks WHERE kind = 'status' AND payment_id = ?", w.id)!;

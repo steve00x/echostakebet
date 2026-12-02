@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
+import SendMoneyCard from '@/components/SendMoneyCard.vue';
 import { get, post } from '@/api/client';
 import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
@@ -74,6 +75,14 @@ onBeforeUnmount(() => clearInterval(poll));
   <div class="page narrow">
     <div class="page-title"><h1>{{ $t('Deposit') }}</h1><RouterLink to="/account/withdraw" class="small" style="color: var(--coral)">{{ $t('Withdraw →') }}</RouterLink></div>
 
+    <!-- Daraja switched off: no STK prompt; players send money and the M-PESA SMS credits them. -->
+    <template v-if="ui.config.payments.daraja === false">
+      <SendMoneyCard v-if="ui.config.payments.sendTo" />
+      <div v-else class="card card-pad">
+        <p class="muted">{{ $t('Deposits are paused for a moment. Please try again later or contact Support.') }}</p>
+      </div>
+    </template>
+    <template v-else>
     <section v-if="!payment" class="card card-pad">
       <div class="method"><span class="mpesa">M</span> <div><strong>{{ $t('M-Pesa') }}</strong><div class="muted small">{{ $t('Instant STK push to your phone') }}</div></div></div>
       <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
@@ -134,6 +143,9 @@ onBeforeUnmount(() => clearInterval(poll));
         <button class="btn btn-primary" @click="reset">{{ $t('Try again') }}</button>
       </template>
     </section>
+
+    <SendMoneyCard v-if="ui.config.payments.sendTo" />
+    </template>
 
     <!-- Paying from the M-Pesa menu: credited automatically when Safaricom confirms. -->
     <section v-if="ui.config.payments.paybill" class="card card-pad paybill">
