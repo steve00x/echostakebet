@@ -425,6 +425,27 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL
   )`);
 
+  // ---- "I've paid": a player gives the M-PESA code of a deposit ----
+  db.exec(`CREATE TABLE IF NOT EXISTS deposit_claims (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    code TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('waiting', 'credited', 'review', 'rejected')),
+    payment_id INTEGER,
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by INTEGER,
+    UNIQUE (user_id, code)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS deposit_claims_code ON deposit_claims(code)');
+  // ---- Business lines: which phone/line an M-PESA SMS came from ----
+  addColumn('sms_inbox', 'line', 'TEXT');
+  addColumn('mpesa_sent', 'line', 'TEXT');
+  addColumn('paybill_unmatched', 'claimed_by', 'INTEGER');
+  // ---- Admin alerts (throttled per kind) ----
+  db.exec('CREATE TABLE IF NOT EXISTS admin_alerts (kind TEXT PRIMARY KEY, last_at INTEGER NOT NULL)');
+
   // ---- Risk: big-bet alerts the traders have seen ----
   addColumn('bets', 'risk_seen_by', 'INTEGER');
 }

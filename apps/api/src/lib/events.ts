@@ -8,6 +8,8 @@ export interface BusEvents {
   'crash:players': unknown[];
   /** A withdrawal was paid; the EchoStake SMS follows it (db tells test apps apart). */
   'withdrawal:paid': { db: object; paymentId: number };
+  /** Admin alert texts (sent only when admin SMS alerts are on). */
+  'admin:sms': { db: object; phones: string[]; text: string };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };
 }
 

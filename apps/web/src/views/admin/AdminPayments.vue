@@ -5,6 +5,8 @@ import WithdrawalReview from './WithdrawalReview.vue';
 import StuckWithdrawals from './StuckWithdrawals.vue';
 import PaybillUnmatched from './PaybillUnmatched.vue';
 import SmsDeposits from './SmsDeposits.vue';
+import ClaimsReview from './ClaimsReview.vue';
+import StatementImport from './StatementImport.vue';
 import SendMpesa from './SendMpesa.vue';
 import PayoutQueue from './PayoutQueue.vue';
 import { usePaged } from './usePaged';
@@ -46,7 +48,9 @@ It is taken back from ${p.phone}'s wallet. Both players are notified.`)) return;
   <WithdrawalReview @changed="list.reload()" />
   <StuckWithdrawals @changed="list.reload()" />
   <PaybillUnmatched :key="umKey" />
+  <ClaimsReview :key="`c${umKey}`" />
   <SmsDeposits @changed="umKey++; list.reload()" />
+  <StatementImport @changed="umKey++; list.reload()" />
   <section class="card">
     <div class="toolbar">
       <div class="seg">

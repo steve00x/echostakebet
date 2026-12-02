@@ -5,7 +5,7 @@ import { get, post, ApiError } from '@/api/client';
 import { dateTime, formatKES } from '@/utils/format';
 import { useUi } from '@/stores/ui';
 
-interface Row { id: number; transId: string; amount: number; billRef: string | null; msisdn: string | null; payerName: string | null; createdAt: number; source: 'paybill' | 'sms'; note: string | null }
+interface Row { id: number; transId: string; amount: number; billRef: string | null; msisdn: string | null; payerName: string | null; createdAt: number; source: 'paybill' | 'sms'; note: string | null; claimedBy: string | null }
 const ui = useUi();
 const items = ref<Row[]>([]);
 const phone = ref<Record<number, string>>({});
@@ -14,6 +14,8 @@ const busy = ref<number | null>(null);
 async function load() {
   try {
     items.value = (await get<{ payments: Row[] }>('/admin/paybill/unmatched')).payments;
+    // A player said "I've paid" with this code: suggest their number.
+    for (const r of items.value) if (r.claimedBy && !phone.value[r.id]) phone.value[r.id] = r.claimedBy;
   } catch {
     /* hidden when it fails */
   }
@@ -44,6 +46,7 @@ onMounted(load);
         <strong class="num">{{ formatKES(r.amount) }}</strong>
         <span class="small">M-Pesa <code>{{ r.transId }}</code> · {{ r.source === 'sms' ? 'SMS' : 'Paybill' }} · {{ dateTime(r.createdAt) }}</span>
         <span v-if="r.note" class="small note">{{ r.note }}</span>
+        <span v-if="r.claimedBy" class="small claim">Claimed by {{ r.claimedBy }} ("I've paid"): check the name and amount before crediting</span>
         <span class="small muted">Account typed: <strong>{{ r.billRef || '—' }}</strong> · Payer {{ r.payerName || '—' }} {{ r.msisdn || '' }}</span>
       </div>
       <form class="act" @submit.prevent="assign(r)">
@@ -55,6 +58,10 @@ onMounted(load);
 </template>
 
 <style scoped>
+.claim {
+  color: var(--violet);
+  font-weight: 700;
+}
 .note {
   color: var(--warn);
   font-weight: 700;

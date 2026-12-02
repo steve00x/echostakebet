@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import SendMoneyCard from '@/components/SendMoneyCard.vue';
+import PaidClaim from '@/components/PaidClaim.vue';
 import { get, post } from '@/api/client';
 import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
@@ -146,6 +147,8 @@ onBeforeUnmount(() => clearInterval(poll));
 
     <SendMoneyCard v-if="ui.config.payments.sendTo" />
     </template>
+
+    <PaidClaim v-if="ui.config.payments.sendTo || ui.config.payments.paybill" />
 
     <!-- Paying from the M-Pesa menu: credited automatically when Safaricom confirms. -->
     <section v-if="ui.config.payments.paybill" class="card card-pad paybill">

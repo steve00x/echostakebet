@@ -9,6 +9,7 @@ import { post } from './wallet.ts';
 import { audit } from './users.ts';
 import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
+import { settleClaims } from './deposit-claims.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 
@@ -92,7 +93,8 @@ export function confirmC2B(db: DB, p: C2BPayload, now = Date.now(), opts: Confir
 }
 
 export function unmatchedPayments(db: DB) {
-  return all(db, 'SELECT * FROM paybill_unmatched WHERE resolved_at IS NULL ORDER BY id DESC LIMIT 100').map((r) => ({
+  return all(db, 'SELECT pu.*, cu.phone AS claimed_phone FROM paybill_unmatched pu LEFT JOIN users cu ON cu.id = pu.claimed_by WHERE pu.resolved_at IS NULL ORDER BY pu.id DESC LIMIT 100').map((r) => ({
+    claimedBy: r.claimed_phone ? localPhone(r.claimed_phone) : null,
     id: r.id as number, transId: r.trans_id as string, amount: r.amount as number, billRef: r.bill_ref as string | null,
     msisdn: r.msisdn as string | null, payerName: r.payer_name as string | null, createdAt: r.created_at as number,
     source: (r.source ?? 'paybill') as DepositSource, note: r.note as string | null,
@@ -112,6 +114,7 @@ export function assignUnmatched(db: DB, id: number, phoneInput: string, adminId:
     if (!u.verified) throw conflict('NOT_VERIFIED', 'That player has not verified their phone number yet');
     credit(db, u.id, u.phone, r.amount, r.trans_id, now, r.source ?? 'paybill', r.fee ?? 0);
     run(db, 'UPDATE paybill_unmatched SET resolved_user_id = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', u.id, adminId, now, id);
+    settleClaims(db, r.trans_id, now);
     audit(db, adminId, 'paybill_assigned', { transId: r.trans_id, amount: r.amount, userId: u.id }, ip, now);
     return { userId: u.id as number, phone: localPhone(u.phone) };
   });

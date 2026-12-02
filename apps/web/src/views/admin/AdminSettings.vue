@@ -23,6 +23,7 @@ interface Settings {
   smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
   darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
   payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
+  smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number;
 }
 
 const ui = useUi();
@@ -204,6 +205,25 @@ function reset() {
         <div class="field"><label for="s-mpname">Name M-PESA shows to the payer</label><input id="s-mpname" v-model="form.manualPayName" class="input" maxlength="60" placeholder="So players can check before paying" /></div>
       </div>
       <p class="muted small">This number appears on the Deposit page when SMS deposits are on. It must be the phone, Till or Paybill whose M-PESA SMS the business phone receives.</p>
+      <h3 class="sub-h">Limits per player (SMS deposits)</h3>
+      <div class="grid">
+        <div class="field"><label for="s-sdp">Most per player per day before holding (KES, 0 = off)</label><input id="s-sdp" v-model.number="form.smsDailyPerPlayerKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-smh">Most deposits per player per hour (0 = off)</label><input id="s-smh" v-model.number="form.smsMaxPerHour" class="input" type="number" min="0" max="100" /></div>
+      </div>
+      <h3 class="sub-h">Business lines</h3>
+      <div class="grid">
+        <div class="field wide"><label for="s-lines">Lines, "key:Label" comma separated</label><input id="s-lines" v-model="form.mpesaLines" class="input" maxlength="300" placeholder="A:Line 1 0711…, B:Line 2 0722…" /></div>
+        <div class="field"><label for="s-lim">M-PESA daily send limit per line (KES, 0 = off)</label><input id="s-lim" v-model.number="form.lineDailyLimitKes" class="input" type="number" min="0" step="10000" /></div>
+      </div>
+      <p class="muted small">Each phone's forwarder adds its key to the address, e.g. <code>…/payments/sms/&lt;secret&gt;?line=A</code>. Balances and daily sends are tracked per line, and payouts suggest the line with enough money.</p>
+      <h3 class="sub-h">Alerts to the payments team</h3>
+      <div class="grid">
+        <div class="field"><label for="s-lowf">Warn when a line's balance is below (KES, 0 = off)</label><input id="s-lowf" v-model.number="form.lowFloatKes" class="input" type="number" min="0" step="1000" /></div>
+      </div>
+      <label class="tg">
+        <span><strong>Also text admins</strong><span class="muted small">Payments to assign, claims to check, late payouts, low balance. Always shown in the app and as a push notification.</span></span>
+        <span class="switch"><input v-model="form.adminAlertsSms" type="checkbox" aria-label="Also text admins" /><span /></span>
+      </label>
       <h3 class="sub-h">Withdrawals sent from the business phone</h3>
       <div class="grid">
         <div class="field"><label for="s-phs">Payout hours from (0–23)</label><input id="s-phs" v-model.number="form.payoutHoursStart" class="input" type="number" min="0" max="23" /></div>

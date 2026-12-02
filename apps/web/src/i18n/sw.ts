@@ -839,6 +839,16 @@ export const SW: Record<string, string> = {
   '{league} games': 'Mechi za {league}',
   'Games today': 'Mechi za leo',
   // ---- Virtuals, casino, tournament, two-step login, statements ----
+  // ---- "I've paid" ----
+  "I've paid": 'Nimelipa',
+  'Paid but your balance has not changed yet? Enter the M-PESA code from your confirmation SMS.': 'Umelipa lakini salio lako halijabadilika? Weka msimbo wa M-PESA kutoka kwenye SMS ya uthibitisho.',
+  'e.g. QGH7AB12CD': 'mf. QGH7AB12CD',
+  'M-PESA code': 'Msimbo wa M-PESA',
+  'Check': 'Angalia',
+  'Could not check the code': 'Imeshindwa kuangalia msimbo',
+  'On its way': 'Inakuja',
+  'Credited': 'Imeingia',
+  'Not found': 'Haijapatikana',
   // ---- Withdrawals sent by our team ----
   'Your withdrawals on the way': 'Pesa zako unazotoa zinakuja',
   'We send withdrawals around the clock.': 'Tunatuma pesa saa zote.',

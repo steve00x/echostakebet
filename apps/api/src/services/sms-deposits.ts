@@ -13,7 +13,9 @@
 import { all, one, run, type DB, type Row } from '../db.ts';
 import { forbidden } from '../lib/errors.ts';
 import { maskedPattern, parseMpesaSms, parseSentSms, type ParsedMpesaSms } from '../lib/mpesa-sms.ts';
-import { handleSentSms, saveFloat } from './payout-queue.ts';
+import { handleSentSms, lineKey, saveFloat } from './payout-queue.ts';
+import { alertAdmins } from './admin-alerts.ts';
+import { settleClaims } from './deposit-claims.ts';
 import { audit } from './users.ts';
 import { getSettings } from './settings.ts';
 import { confirmC2B } from './paybill.ts';
@@ -40,45 +42,64 @@ export const senderAllowed = (sender: string | null | undefined, allowed: string
 
 export function ingestSms(
   db: DB,
-  input: { sender: string | null; body: string; source: 'phone' | 'admin'; adminId?: number | null; ip?: string | null },
+  input: { sender: string | null; body: string; source: 'phone' | 'admin'; adminId?: number | null; ip?: string | null; line?: string | null },
   now = Date.now(),
 ): SmsResult {
   const s = getSettings(db);
   if (input.source === 'phone' && !s.smsDepositsEnabled) return { status: 'off', message: 'SMS deposits are turned off in Settings' };
   // From the phone, only the configured sender is read. Pasted by an admin, the admin vouches for it.
   if (input.source === 'phone' && !senderAllowed(input.sender, s.smsSenderIds)) return { status: 'ignored', message: 'Not from an allowed sender: dropped' };
+  const line = lineKey(input.line);
 
-  // Every M-PESA message from the phone ends with the business balance: keep the latest.
-  if (input.source === 'phone') saveFloat(db, input.body, now);
+  // Every M-PESA message from the phone ends with that line's business balance: keep the latest.
+  if (input.source === 'phone') saveFloat(db, input.body, now, line);
   // Money the business SENT: closes the withdrawal it paid (never moves wallet money).
   const sent = parseSentSms(input.body);
   if (sent) {
-    const r = handleSentSms(db, sent, now);
+    const r = handleSentSms(db, sent, now, line);
     return { status: r.status, message: r.message, code: sent.code, amount: sent.amount };
   }
   const parsed = parseMpesaSms(input.body);
-  const store = (status: Exclude<SmsStatus, 'ignored' | 'not_payment' | 'off'>, extra: { code?: string; amount?: number; payerPhone?: string | null; payerName?: string | null; userId?: number | null; note?: string; smsAt?: number | null; raw?: boolean }) =>
-    run(
-      db,
-      'INSERT INTO sms_inbox (source, sender, code, amount, payer_phone, payer_name, status, user_id, raw, note, sms_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      input.source, input.sender ?? null, extra.code ?? null, extra.amount ?? null, extra.payerPhone ?? null, extra.payerName ?? null, status,
-      extra.userId ?? null, extra.raw ? input.body.slice(0, 1000) : null, extra.note ?? null, extra.smsAt ?? null, now,
-    );
-
   if (!parsed.ok) {
     if (parsed.kind === 'not_payment') return { status: 'not_payment', message: parsed.reason };
     // From M-PESA but unreadable: keep the text so a person can check it.
-    store('unreadable', { raw: true, note: parsed.reason });
+    storeSms(db, { source: input.source, sender: input.sender, line, raw: input.body }, 'unreadable', { note: parsed.reason }, now);
     return { status: 'unreadable', message: `${parsed.reason}. Kept for review.` };
   }
+  return processDeposit(db, parsed.data, { source: input.source, sender: input.sender, line, adminId: input.adminId ?? null, ip: input.ip ?? null }, now);
+}
 
-  const d = parsed.data;
+type DepositSourceInfo = { source: 'phone' | 'admin' | 'statement'; sender: string | null; line: string; adminId: number | null; ip: string | null; raw?: string };
+
+function storeSms(
+  db: DB,
+  src: Pick<DepositSourceInfo, 'source' | 'sender' | 'line' | 'raw'>,
+  status: Exclude<SmsStatus, 'ignored' | 'not_payment' | 'off' | 'paid' | 'unlinked'>,
+  extra: { code?: string; amount?: number; payerPhone?: string | null; payerName?: string | null; userId?: number | null; note?: string; smsAt?: number | null },
+  now: number,
+) {
+  run(
+    db,
+    'INSERT INTO sms_inbox (source, sender, code, amount, payer_phone, payer_name, status, user_id, raw, note, sms_at, created_at, line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    src.source, src.sender ?? null, extra.code ?? null, extra.amount ?? null, extra.payerPhone ?? null, extra.payerName ?? null, status,
+    extra.userId ?? null, status === 'unreadable' && src.raw ? src.raw.slice(0, 1000) : null, extra.note ?? null, extra.smsAt ?? null, now, src.line,
+  );
+}
+
+/**
+ * One "money received" payment, from an SMS or a statement row: duplicate check,
+ * who it belongs to (or why a person must decide), credit or keep for an admin,
+ * and update any "I've paid" claim for the same M-PESA code.
+ */
+export function processDeposit(db: DB, d: ParsedMpesaSms, src: DepositSourceInfo, now = Date.now()): SmsResult {
+  const s = getSettings(db);
   const base = { code: d.code, amount: d.amount, payerPhone: d.payerPhone, payerName: d.payerName, smsAt: d.timestamp };
   if (one(db, "SELECT 1 AS x FROM sms_inbox WHERE code = ? AND status != 'unreadable'", d.code)) {
     return { status: 'duplicate', message: `${d.code} was already received`, code: d.code, amount: d.amount };
   }
   const fee = Math.min(d.amount, s.smsDepositFeeKes * 100);
-  const { target, hold } = decide(db, d, s.smsAutoCreditMaxKes * 100, now);
+  // A statement is read later on purpose, so its dates are never "recent".
+  const { target, hold } = decide(db, d, s.smsAutoCreditMaxKes * 100, now, { skipStale: src.source === 'statement' });
   const r = confirmC2B(
     db,
     { TransID: d.code, TransAmount: d.amount / 100, BillRefNumber: d.account ?? undefined, MSISDN: d.payerPhone ?? undefined, FirstName: d.payerName ?? undefined },
@@ -86,18 +107,23 @@ export function ingestSms(
     { source: 'sms', fee, hold, userId: target?.id ?? null },
   );
   if (r.duplicate) {
-    store('duplicate', { ...base, note: 'Already received (Paybill or SMS)' });
+    storeSms(db, src, 'duplicate', { ...base, note: 'Already received (Paybill or SMS)' }, now);
+    settleClaims(db, d.code, now);
     return { status: 'duplicate', message: `${d.code} was already received`, code: d.code, amount: d.amount };
   }
   if (r.credited) {
-    store('credited', { ...base, userId: r.userId ?? null, note: fee ? `Fee ${formatKES(fee)}` : undefined });
-    audit(db, input.adminId ?? null, 'sms_deposit_credited', { code: d.code, amount: d.amount, fee, userId: r.userId, source: input.source }, input.ip ?? null, now);
+    storeSms(db, src, 'credited', { ...base, userId: r.userId ?? null, note: fee ? `Fee ${formatKES(fee)}` : undefined }, now);
+    audit(db, src.adminId, 'sms_deposit_credited', { code: d.code, amount: d.amount, fee, userId: r.userId, source: src.source }, src.ip, now);
+    settleClaims(db, d.code, now);
     return { status: 'credited', message: `${formatKES(d.amount - fee)} credited`, code: d.code, amount: d.amount };
   }
-  store(hold ? 'held' : 'unmatched', { ...base, note: hold ?? 'No player with this number' });
+  storeSms(db, src, hold ? 'held' : 'unmatched', { ...base, note: hold ?? 'No player with this number' }, now);
+  settleClaims(db, d.code, now);
+  alertAdmins(db, 'to_assign', hold ? 'A deposit is held for checking' : 'A deposit needs a player', `${formatKES(d.amount)} (M-PESA ${d.code}): ${hold ?? 'no player matched'}.`, '/admin/payments', now);
   return { status: hold ? 'held' : 'unmatched', message: hold ?? 'No player matched: waiting under Payments to be assigned', code: d.code, amount: d.amount };
 }
 
+const dayStartEAT = (now: number) => Math.floor((now + 3 * 3600_000) / 86_400_000) * 86_400_000 - 3 * 3600_000;
 const userByPhone = (db: DB, phone: string | null) => (phone ? (one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone) ?? null) : null);
 
 /**
@@ -109,9 +135,9 @@ const userByPhone = (db: DB, phone: string | null) => (phone ? (one(db, 'SELECT 
  *  - the message is recent (old messages could be replayed);
  *  - the amount is under the auto-credit limit, and the account is active.
  */
-function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number): { target: Row | null; hold: string | null } {
+function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number, opts: { skipStale?: boolean } = {}): { target: Row | null; hold: string | null } {
   if (d.amount > autoMax) return { target: null, hold: `Over the SMS auto-credit limit of ${formatKES(autoMax)}: check your M-PESA statement first` };
-  if (d.timestamp != null && (now - d.timestamp > STALE_MS || d.timestamp - now > FUTURE_MS)) {
+  if (!opts.skipStale && d.timestamp != null && (now - d.timestamp > STALE_MS || d.timestamp - now > FUTURE_MS)) {
     return { target: null, hold: 'The message date is not recent: check it is a new payment before crediting' };
   }
   // Paybill: the account number the payer typed (their EchoStake number) decides who is credited.
@@ -133,6 +159,18 @@ function decide(db: DB, d: ParsedMpesaSms, autoMax: number, now: number): { targ
   if (!target.verified) return { target: null, hold: `${localPhone(target.phone)} has not verified their account` };
   if (target.suspended_at) return { target: null, hold: `${localPhone(target.phone)} is suspended` };
   if (target.excluded_until && target.excluded_until > now) return { target: null, hold: `${localPhone(target.phone)} is on a break (self-excluded): consider refunding` };
+  // Limits per player: a forged SMS (or a flood of them) can't move much money unnoticed.
+  const s = getSettings(db);
+  if (s.smsDailyPerPlayerKes > 0) {
+    const today = Number(one(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM sms_inbox WHERE user_id = ? AND status = 'credited' AND created_at >= ?", target.id, dayStartEAT(now))!.s);
+    if (today + d.amount > s.smsDailyPerPlayerKes * 100) {
+      return { target: null, hold: `${localPhone(target.phone)} would pass the daily SMS deposit limit of ${formatKES(s.smsDailyPerPlayerKes * 100)} (${formatKES(today)} already today): check the M-PESA statement` };
+    }
+  }
+  if (s.smsMaxPerHour > 0) {
+    const lastHour = Number(one(db, "SELECT COUNT(*) AS n FROM sms_inbox WHERE user_id = ? AND status = 'credited' AND created_at >= ?", target.id, now - 3600_000)!.n);
+    if (lastHour >= s.smsMaxPerHour) return { target: null, hold: `${localPhone(target.phone)} has had ${lastHour} SMS deposits in the last hour: check they are real` };
+  }
   return { target, hold: null };
 }
 

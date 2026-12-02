@@ -9,10 +9,13 @@ import { dateTime, formatKES, timeAgo } from '@/utils/format';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 
-interface Item { id: number; userId: number; phone: string; amount: number; createdAt: number; state: 'queued' | 'sending'; by: string | null; byId: number | null; since: number | null; late: boolean }
+interface Line { key: string; label: string; balance: number | null; at: number | null; sentToday: number; dailyLimit: number | null; leftToday: number | null }
+interface Next { id: number; userId: number; phone: string; amount: number; createdAt: number; line: string | null; waitingAfter: number }
+interface Report { date: string; sent: { count: number; amount: number }; fees: number; wait: { averageMinutes: number; medianMinutes: number; longestMinutes: number; late: number } | null; cancelled: number; refunded: number; byAdmin: { name: string; count: number; amount: number }[]; byLine: { name: string; count: number; amount: number }[] }
+interface Item { line: string | null; id: number; userId: number; phone: string; amount: number; createdAt: number; state: 'queued' | 'sending'; by: string | null; byId: number | null; since: number | null; late: boolean }
 interface Unlinked { id: number; code: string; amount: number; phone: string | null; name: string | null; note: string | null; createdAt: number }
 interface Sent { id: number; userId: number; phone: string; amount: number; receipt: string | null; sentAt: number; messagedAt: number | null }
-interface Queue { items: Item[]; waiting: number; float: { amount: number; at: number } | null; short: boolean | null; hours: { start: number; end: number }; unlinked: Unlinked[]; sent: Sent[] }
+interface Queue { lines: Line[]; items: Item[]; waiting: number; float: { amount: number; at: number } | null; short: boolean | null; hours: { start: number; end: number }; unlinked: Unlinked[]; sent: Sent[] }
 
 const emit = defineEmits<{ changed: [] }>();
 const auth = useAuth();
@@ -27,9 +30,65 @@ const byHand = computed(() => ui.config.payments.daraja === false);
 const show = computed(() => !!q.value && (byHand.value || q.value.items.length > 0 || q.value.unlinked.length > 0));
 const hours = computed(() => (q.value ? (q.value.hours.start === q.value.hours.end ? '24 hours' : `${q.value.hours.start}:00–${q.value.hours.end}:00`) : ''));
 
+const lineLabel = (key: string | null) => (key ? (q.value?.lines.find((l) => l.key === key)?.label ?? key) : null);
+
+// ---- "Send next": one at a time, oldest first; moves on when its SMS arrives ----
+const next = ref<Next | null>(null);
+const focus = ref(false);
+const nextCode = ref('');
+async function takeNext(announce = false) {
+  try {
+    const r = await post<{ next: Next | null }>('/admin/withdrawals/next');
+    next.value = r.next;
+    nextCode.value = '';
+    if (!r.next) {
+      focus.value = false;
+      ui.toast(announce ? 'All sent. Nothing else waiting.' : 'Nothing waiting to be sent');
+    } else if (announce) ui.toast('Sent. Here is the next one.', 'success');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : 'Could not get the next one', 'error');
+  }
+}
+async function startNext() {
+  focus.value = true;
+  await takeNext();
+}
+async function stopNext(putBack: boolean) {
+  if (putBack && next.value) await post(`/admin/withdrawals/${next.value.id}/release`).catch(() => undefined);
+  focus.value = false;
+  next.value = null;
+  await load();
+}
+async function markNext() {
+  if (!next.value) return;
+  try {
+    await post(`/admin/withdrawals/${next.value.id}/sent`, { receipt: nextCode.value.trim() });
+    await load();
+    await takeNext(true);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : 'Could not mark it sent', 'error');
+  }
+}
+
+// ---- Daily report ----
+const reportDate = ref(new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10));
+const report = ref<Report | null>(null);
+async function loadReport() {
+  try {
+    report.value = await get<Report>(`/admin/withdrawals/report?date=${reportDate.value}`);
+  } catch {
+    report.value = null;
+  }
+}
+function onReportToggle(e: Event) {
+  if ((e.target as HTMLDetailsElement).open) void loadReport();
+}
+
 async function load() {
   try {
     q.value = await get<Queue>('/admin/withdrawals/queue');
+    // In "Send next", the current one disappears from the queue when its SMS marks it sent: move on.
+    if (focus.value && next.value && !q.value.items.some((i) => i.id === next.value!.id)) await takeNext(true);
   } catch {
     /* hidden when it fails */
   }
@@ -79,12 +138,38 @@ defineExpose({ load });
   <section v-if="show && q" class="card card-pad pq">
     <div class="head">
       <h2><AppIcon name="wallet" :size="18" /> Payouts to send <span v-if="q.items.length" class="count">{{ q.items.length }}</span></h2>
-      <span class="muted small">Payout hours {{ hours }}</span>
+      <span class="hd-r">
+        <span class="muted small">Payout hours {{ hours }}</span>
+        <button v-if="!focus && q.items.some((i) => i.state === 'queued' || i.byId === auth.user?.id)" class="btn btn-primary btn-sm" @click="startNext"><AppIcon name="arrow-up" :size="14" /> Send next</button>
+      </span>
+    </div>
+
+    <!-- "Send next": the one to pay now, big and simple. -->
+    <div v-if="focus && next" class="focus" role="region" aria-label="Send next">
+      <span class="muted small">Send now{{ next.line ? ` from ${lineLabel(next.line)}` : '' }} · {{ next.waitingAfter }} more waiting</span>
+      <strong class="num huge">{{ formatKES(next.amount) }}</strong>
+      <span class="to-big">
+        to <strong class="num">{{ next.phone }}</strong>
+        <button class="btn btn-ghost btn-sm" @click="copy(next.phone)"><AppIcon name="copy" :size="14" /> Copy number</button>
+      </span>
+      <span class="small muted">Send it from M-PESA on the business phone. When M-PESA's SMS arrives this moves to the next one by itself.</span>
+      <div class="acts">
+        <input v-model="nextCode" class="input num code" maxlength="12" placeholder="M-PESA code" aria-label="M-PESA code" @input="nextCode = nextCode.toUpperCase()" />
+        <button class="btn btn-sm" :disabled="nextCode.trim().length < 8" @click="markNext">Mark sent</button>
+        <button class="btn btn-ghost btn-sm" @click="stopNext(true)">Put back &amp; stop</button>
+        <button class="btn btn-ghost btn-sm" @click="stopNext(false)">Stop</button>
+      </div>
     </div>
 
     <div class="float" :class="{ bad: q.short }">
       <div><span class="muted small">Business M-PESA balance</span><strong class="num">{{ q.float ? formatKES(q.float.amount) : '—' }}</strong><span v-if="q.float" class="muted small">from the last SMS, {{ timeAgo(q.float.at) }}</span></div>
       <div><span class="muted small">Waiting to be sent</span><strong class="num">{{ formatKES(q.waiting) }}</strong></div>
+      <div v-if="q.lines.length > 1 || q.lines.some((l) => l.dailyLimit)" class="lines">
+        <span v-for="l in q.lines" :key="l.key" class="line small">
+          <strong>{{ l.label }}</strong> {{ l.balance != null ? formatKES(l.balance) : '—' }}
+          <template v-if="l.leftToday != null"> · {{ formatKES(l.leftToday) }} left today</template>
+        </span>
+      </div>
       <p v-if="q.short" class="small"><AppIcon name="info" :size="14" /> Not enough to pay everyone waiting: top up the business line.</p>
     </div>
 
@@ -105,6 +190,7 @@ defineExpose({ load });
         </span>
         <span class="small muted">#{{ i.id }} · asked {{ timeAgo(i.createdAt) }}<template v-if="i.state === 'sending'"> · {{ i.byId === auth.user?.id ? 'you are sending' : `${i.by} is sending` }}</template></span>
         <span v-if="i.late" class="status-pill failed">Late</span>
+        <span v-if="i.line" class="small muted">send from {{ lineLabel(i.line) }}</span>
       </div>
       <div class="acts">
         <template v-if="i.state === 'queued'">
@@ -138,6 +224,23 @@ defineExpose({ load });
         </div>
       </div>
     </div>
+
+    <details class="sub" @toggle="onReportToggle">
+      <summary><strong>Daily payout report</strong></summary>
+      <div class="rep">
+        <input v-model="reportDate" class="input day" type="date" aria-label="Day" @change="loadReport" />
+        <template v-if="report">
+          <dl class="tots">
+            <div><dt>Sent</dt><dd class="num">{{ formatKES(report.sent.amount) }}</dd><span class="small muted">{{ report.sent.count }} withdrawals</span></div>
+            <div><dt>M-PESA fees</dt><dd class="num">{{ formatKES(report.fees) }}</dd></div>
+            <div><dt>Average wait</dt><dd class="num">{{ report.wait ? `${report.wait.averageMinutes} min` : '—' }}</dd><span v-if="report.wait" class="small muted">longest {{ report.wait.longestMinutes }} min · {{ report.wait.late }} late</span></div>
+            <div><dt>Cancelled / refunded</dt><dd class="num">{{ report.cancelled }} / {{ report.refunded }}</dd></div>
+          </dl>
+          <p v-if="report.byAdmin.length" class="small"><strong>By admin:</strong> <span v-for="a in report.byAdmin" :key="a.name">{{ a.name }} {{ a.count }} ({{ formatKES(a.amount) }}) · </span></p>
+          <p v-if="report.byLine.length" class="small"><strong>By line:</strong> <span v-for="l in report.byLine" :key="l.name">{{ l.name }} {{ l.count }} ({{ formatKES(l.amount) }}) · </span></p>
+        </template>
+      </div>
+    </details>
 
     <div v-if="q.sent.length" class="sub">
       <h3>Recently sent</h3>
@@ -188,6 +291,78 @@ defineExpose({ load });
   background: var(--violet-soft);
   color: var(--violet);
   font-size: var(--fs-sm);
+}
+.hd-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.focus {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 14px;
+  border: 2px solid var(--violet);
+  background: var(--violet-soft);
+}
+.huge {
+  font-size: clamp(1.8rem, 6vw, 2.6rem);
+  line-height: 1.1;
+}
+.to-big {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--fs-lg);
+}
+.lines {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.line {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.rep {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.day {
+  width: auto;
+  align-self: flex-start;
+}
+.tots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.tots > div {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.tots dt {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.tots dd {
+  margin: 2px 0;
+  font-weight: 800;
+}
+@media (max-width: 700px) {
+  .tots {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .float {
   display: grid;

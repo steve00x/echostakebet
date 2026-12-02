@@ -19,6 +19,7 @@ import { adminManageRoutes } from './routes/admin-manage.ts';
 import { adminTeamRoutes } from './routes/admin-team.ts';
 import { adminOpsRoutes } from './routes/admin-ops.ts';
 import { followMpesaWithEchoStakeSms } from './services/payout-queue.ts';
+import { followAdminAlerts } from './services/admin-alerts.ts';
 import { requireUser } from './lib/http.ts';
 import { requirePermission } from './services/users.ts';
 import { permissionFor } from '../../../packages/shared/roles.ts';
@@ -127,6 +128,10 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
 
   // The EchoStake SMS that follows each paid withdrawal.
   const stopWithdrawalSms = followMpesaWithEchoStakeSms(ctx.db, ctx.sms);
-  app.addHook('onClose', async () => stopWithdrawalSms());
+  const stopAdminAlerts = followAdminAlerts(ctx.db, ctx.sms);
+  app.addHook('onClose', async () => {
+    stopWithdrawalSms();
+    stopAdminAlerts();
+  });
   return app;
 }

@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { one, run } from '../src/db.ts';
+import { config } from '../src/config.ts';
+import { balance } from '../src/services/wallet.ts';
+import { updateSettings } from '../src/services/settings.ts';
+import { reviewStaleClaims } from '../src/services/deposit-claims.ts';
+import { checkPayoutAlerts } from '../src/services/admin-alerts.ts';
+import { parseStatementCsv } from '../src/services/statement-import.ts';
+import { fund, makeApp, registerUser } from './helpers.ts';
+
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+function mpesaWhen(ms: number) {
+  const d = new Date(ms + 3 * 3600_000);
+  const h = d.getUTCHours();
+  return `${d.getUTCDate()}/${d.getUTCMonth() + 1}/${String(d.getUTCFullYear()).slice(2)} at ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+const RECEIVED = (code: string, kes: string, who: string) => `${code} Confirmed. Ksh${kes} received from ${who} on ${mpesaWhen(Date.now())}. New M-PESA balance is Ksh5,000.00.`;
+const SENT = (code: string, kes: string, to: string, bal = '4,500.00') => `${code} Confirmed. Ksh${kes} sent to JOHN DOE ${to} on ${mpesaWhen(Date.now())}. New M-PESA balance is Ksh${bal}. Transaction cost, Ksh7.00.`;
+
+async function setup() {
+  const t = await makeApp();
+  (config as { smsWebhookSecret: string }).smsWebhookSecret = 'test-sms-secret-0123456789';
+  updateSettings(t.db, { smsDepositsEnabled: true, darajaEnabled: false });
+  const admin = await registerUser(t, '0700000001');
+  run(t.db, "UPDATE users SET role = 'admin', admin_role = 'finance' WHERE id = ?", admin.userId);
+  const player = await registerUser(t, '0712345678');
+  const hook = (text: string, line?: string) => t.app.inject({ method: 'POST', url: `/api/v1/payments/sms/test-sms-secret-0123456789${line ? `?line=${line}` : ''}`, payload: { from: 'MPESA', text } });
+  const req = (token: string, method: 'GET' | 'POST', url: string, payload?: object) => t.app.inject({ method, url: `/api/v1${url}`, headers: auth(token), payload });
+  const adminNotes = () => Number(one(t.db, "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'system'", admin.userId)!.n);
+  return { t, admin, player, hook, req, adminNotes };
+}
+
+describe('"I\'ve paid" claims', () => {
+  it('shows credited at once, waits for a late SMS, and flags codes nobody has received', async () => {
+    const { t, player, hook, req } = await setup();
+    await hook(RECEIVED('QCL0000001', '100.00', '254712345678 JOHN'));
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'qcl0000001' })).json().claim).toMatchObject({ status: 'credited', amount: 10_000 });
+    // Claimed before the SMS arrives: waits, then settles by itself.
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000002' })).json().claim.status).toBe('waiting');
+    await hook(RECEIVED('QCL0000002', '50.00', '254712345678 JOHN'));
+    const mine = (await req(player.token, 'GET', '/wallet/deposits/claims')).json().claims;
+    expect(mine.find((c: { code: string }) => c.code === 'QCL0000002')).toMatchObject({ status: 'credited', amount: 5_000 });
+    // No SMS ever: after a while an admin checks it.
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000003' });
+    reviewStaleClaims(t.db, Date.now() + 31 * 60_000);
+    expect(one(t.db, "SELECT status, note FROM deposit_claims WHERE code = 'QCL0000003'")).toMatchObject({ status: 'review', note: expect.stringMatching(/No M-PESA message/) });
+    expect(balance(t.db, player.userId)).toBe(15_000); // a claim never credits money by itself
+  });
+
+  it('a claim on a payment that waits for an admin shows who claimed it; rejecting tells the player', async () => {
+    const { admin, player, hook, req } = await setup();
+    await hook(RECEIVED('QCL0000010', '200.00', '254799999999 STRANGER'));
+    expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000010' })).json().claim.status).toBe('review');
+    const um = (await req(admin.token, 'GET', '/admin/paybill/unmatched')).json().payments[0];
+    expect(um).toMatchObject({ transId: 'QCL0000010', claimedBy: '0712345678' });
+    // The admin assigns it to the claimant: the claim settles as credited.
+    await req(admin.token, 'POST', `/admin/paybill/unmatched/${um.id}/assign`, { phone: '0712345678' });
+    expect((await req(player.token, 'GET', '/wallet/deposits/claims')).json().claims[0].status).toBe('credited');
+  });
+
+  it('admins reject a claim that never arrived, and the player is told why', async () => {
+    const { t, admin, player, req } = await setup();
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000011' });
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCL0000011' }); // same code twice is one claim
+    expect((await req(admin.token, 'GET', '/admin/payments/claims')).json().claims).toEqual([]); // still waiting
+    reviewStaleClaims(t.db, Date.now() + 31 * 60_000);
+    const toCheck = (await req(admin.token, 'GET', '/admin/payments/claims')).json().claims;
+    expect(toCheck).toEqual([expect.objectContaining({ code: 'QCL0000011', phone: '0712345678', unmatchedId: null, creditedToOther: false })]);
+    await req(admin.token, 'POST', `/admin/payments/claims/${toCheck[0].id}/reject`, { reason: 'No payment with this code reached our Paybill' });
+    expect((await req(player.token, 'GET', '/wallet/deposits/claims')).json().claims[0]).toMatchObject({ status: 'rejected', message: 'No payment with this code reached our Paybill' });
+    expect(one(t.db, "SELECT body FROM notifications WHERE user_id = ? AND title = 'About your M-PESA payment'", player.userId)!.body).toMatch(/QCL0000011/);
+  });
+});
+
+describe('limits per player on SMS deposits', () => {
+  it('holds deposits over the daily total, and too many in an hour', async () => {
+    const { t, player, hook } = await setup();
+    updateSettings(t.db, { smsDailyPerPlayerKes: 300, smsMaxPerHour: 3 });
+    expect((await hook(RECEIVED('QLM0000001', '200.00', '254712345678 JOHN'))).json().status).toBe('credited');
+    expect((await hook(RECEIVED('QLM0000002', '200.00', '254712345678 JOHN'))).json()).toMatchObject({ status: 'held', message: expect.stringContaining('daily SMS deposit limit') });
+    expect((await hook(RECEIVED('QLM0000003', '50.00', '254712345678 JOHN'))).json().status).toBe('credited');
+    expect((await hook(RECEIVED('QLM0000004', '10.00', '254712345678 JOHN'))).json().status).toBe('credited');
+    expect((await hook(RECEIVED('QLM0000005', '10.00', '254712345678 JOHN'))).json()).toMatchObject({ status: 'held', message: expect.stringContaining('in the last hour') });
+    expect(balance(t.db, player.userId)).toBe(26_000);
+  });
+});
+
+describe('admin alerts', () => {
+  it('tells the payments team in the app (and by SMS when on), once per window', async () => {
+    const { t, admin, hook, adminNotes } = await setup();
+    const before = t.sent.length;
+    await hook(RECEIVED('QAL0000001', '100.00', '254799999999 STRANGER'));
+    await hook(RECEIVED('QAL0000002', '100.00', '254799999998 STRANGER'));
+    expect(adminNotes()).toBe(1); // throttled
+    expect(t.sent.length).toBe(before); // SMS alerts are off by default
+    updateSettings(t.db, { adminAlertsSms: true });
+    run(t.db, 'DELETE FROM admin_alerts');
+    await hook(RECEIVED('QAL0000003', '100.00', '254799999997 STRANGER'));
+    expect(t.sent.at(-1)).toMatchObject({ phone: '254700000001', message: expect.stringContaining('EchoStake admin: A deposit needs a player') });
+    expect(admin.userId).toBeGreaterThan(0);
+  });
+
+  it('warns about late payouts and a low balance', async () => {
+    const { t, player, hook, req, adminNotes } = await setup();
+    fund(t.db, player.userId, 1000);
+    await req(player.token, 'POST', '/wallet/withdrawals', { amount: 100 });
+    checkPayoutAlerts(t.db, Date.now() + 3 * 3600_000);
+    expect(one(t.db, "SELECT title FROM notifications WHERE kind = 'system' ORDER BY id DESC LIMIT 1")!.title).toMatch(/1 late withdrawal/);
+    const n = adminNotes();
+    await hook(SENT('QAL0000010', '50.00', '0799111222', '1,000.00')); // balance KES 1,000 < 2,000
+    expect(adminNotes()).toBeGreaterThan(n);
+    expect(one(t.db, "SELECT title FROM notifications WHERE kind = 'system' AND title LIKE 'Low M-PESA%'")).toBeTruthy();
+  });
+});
+
+describe('"Send next", lines and the payout report', () => {
+  it('works through the queue oldest first, suggests a line, and reports the day', async () => {
+    const { t, admin, player, hook, req } = await setup();
+    updateSettings(t.db, { mpesaLines: 'A:Line 1,B:Line 2', lineDailyLimitKes: 1000 });
+    const p2 = await registerUser(t, '0722222222');
+    fund(t.db, player.userId, 1000);
+    fund(t.db, p2.userId, 1000);
+    await hook(RECEIVED('QLN0000001', '10.00', '254799000001 X').replace('Ksh5,000.00', 'Ksh300.00'), 'A');
+    await hook(RECEIVED('QLN0000002', '10.00', '254799000002 X').replace('Ksh5,000.00', 'Ksh9,000.00'), 'B');
+    const w1 = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 400 })).json().payment;
+    const w2 = (await req(p2.token, 'POST', '/wallet/withdrawals', { amount: 150 })).json().payment;
+
+    const n1 = (await req(admin.token, 'POST', '/admin/withdrawals/next')).json().next;
+    expect(n1).toMatchObject({ id: w1.id, phone: '0712345678', amount: 40_000, line: 'B', waitingAfter: 1 }); // line A has only KES 300
+    expect((await req(admin.token, 'POST', '/admin/withdrawals/next')).json().next.id).toBe(w1.id); // same one until it's sent
+    await hook(SENT('QLN0000010', '400.00', '0712345678', '8,600.00'), 'B');
+    const n2 = (await req(admin.token, 'POST', '/admin/withdrawals/next')).json().next;
+    expect(n2).toMatchObject({ id: w2.id, waitingAfter: 0 });
+    await hook(SENT('QLN0000011', '150.00', '0722222222', '8,450.00'), 'B');
+    expect((await req(admin.token, 'POST', '/admin/withdrawals/next')).json().next).toBeNull();
+
+    const q = (await req(admin.token, 'GET', '/admin/withdrawals/queue')).json();
+    expect(q.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'A', label: 'Line 1', balance: 30_000 }),
+      expect.objectContaining({ key: 'B', label: 'Line 2', balance: 845_000, sentToday: 55_000, leftToday: 45_000 }),
+    ]));
+    const report = (await req(admin.token, 'GET', '/admin/withdrawals/report')).json();
+    expect(report).toMatchObject({ sent: { count: 2, amount: 55_000 }, fees: 1400, byAdmin: [{ name: '0700000001', count: 2 }], byLine: [{ name: 'Line 2', count: 2 }] });
+    expect(report.wait.averageMinutes).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('M-PESA statement import', () => {
+  const CSV = (rows: string[]) =>
+    ['Receipt No.,Completion Time,Initiation Time,Details,Transaction Status,Paid In,Withdrawn,Balance,Reason Type,Other Party Info,Linked Transaction ID,A/C No.', ...rows].join('\n');
+
+  it('reads the statement, previews what is missing, and applies it once', async () => {
+    const { t, admin, player, hook, req } = await setup();
+    await hook(RECEIVED('QST0000001', '100.00', '254712345678 JOHN')); // already have this one
+    fund(t.db, player.userId, 1000);
+    const w = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 250 })).json().payment;
+    const csv = CSV([
+      'QST0000001,2026-12-02 09:00:00,,Pay Bill from 254712345678 - JOHN,Completed,100.00,,5000.00,,254712345678 - JOHN,,0712345678',
+      'QST0000002,2026-12-02 09:10:00,,Pay Bill from 2547******678 - JOHN,Completed,300.00,,5300.00,,2547******678 - JOHN,,0712345678',
+      'QST0000003,2026-12-02 09:20:00,,Pay Bill from 254799000003 - X,Completed,80.00,,5380.00,,254799000003 - X,,0700111222',
+      'QST0000004,2026-12-02 09:30:00,,Business Payment to 254712345678 - JOHN,Completed,,-250.00,5130.00,,254712345678 - JOHN,,',
+      'QST0000005,2026-12-02 09:40:00,,Pay Bill to KPLC,Completed,,-1000.00,4130.00,,KPLC,,123',
+      'QST0000006,2026-12-02 09:50:00,,Pay Bill from 254712345678,Failed,500.00,,4130.00,,254712345678,,0712345678',
+    ]);
+    expect(parseStatementCsv(csv)).toHaveLength(5); // the failed line is skipped
+    const pre = (await req(admin.token, 'POST', '/admin/payments/statement/preview', { csv })).json();
+    expect(pre).toMatchObject({ rows: 5, alreadyHave: 1, ignoredOut: 1 });
+    expect(pre.missingDeposits.map((d: { code: string }) => d.code)).toEqual(['QST0000002', 'QST0000003']);
+    expect(pre.missingPayouts).toEqual([expect.objectContaining({ code: 'QST0000004', amount: 25_000, phone: '0712345678' })]);
+    expect(balance(t.db, player.userId)).toBe(10_000 + 100_000 - 25_000); // preview changed nothing
+
+    const applied = (await req(admin.token, 'POST', '/admin/payments/statement/apply', { csv })).json();
+    expect(applied).toMatchObject({ credited: 1, toAssign: 1, payoutsClosed: 1 });
+    expect(balance(t.db, player.userId)).toBe(10_000 + 100_000 - 25_000 + 30_000); // hidden payer, account = player
+    expect(one(t.db, 'SELECT status, receipt FROM payments WHERE id = ?', w.id)).toMatchObject({ status: 'completed', receipt: 'QST0000004' });
+    // Applying the same statement again changes nothing.
+    expect((await req(admin.token, 'POST', '/admin/payments/statement/apply', { csv })).json()).toMatchObject({ credited: 0, toAssign: 0, payoutsClosed: 0 });
+    expect((await req(admin.token, 'POST', '/admin/payments/statement/preview', { csv: 'just some text\nwith no columns' })).json().error.code).toBe('BAD_STATEMENT');
+  });
+});

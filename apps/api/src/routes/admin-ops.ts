@@ -20,7 +20,9 @@ import { createPromoCode, listCampaigns, listPromoCodes, previewSegment, redeemP
 import { markBigBetSeen, riskSummary } from '../services/risk.ts';
 import { ingestPastedSms, ingestSms, recentSms } from '../services/sms-deposits.ts';
 import { moveDeposit } from '../services/paybill.ts';
-import { cancelWithdrawal, claimPayout, dismissSent, linkSent, markPayoutSent, myPendingWithdrawals, payoutQueue, recentlySent, refundPayout, releasePayout, sendWithdrawalMessage } from '../services/payout-queue.ts';
+import { claimDeposit, claimsToReview, myClaims, rejectClaim } from '../services/deposit-claims.ts';
+import { applyStatement, previewStatement } from '../services/statement-import.ts';
+import { cancelWithdrawal, claimNext, payoutReport, claimPayout, dismissSent, linkSent, markPayoutSent, myPendingWithdrawals, payoutQueue, recentlySent, refundPayout, releasePayout, sendWithdrawalMessage } from '../services/payout-queue.ts';
 import { balance } from '../services/wallet.ts';
 import { one } from '../db.ts';
 
@@ -92,7 +94,9 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
     const body = typeof b === 'string' ? b : pick(b, ['text', 'message', 'body', 'msg', 'content', 'sms']);
     const sender = pick(b, ['from', 'sender', 'number', 'address', 'phone']) ?? pick(q, ['from', 'sender']);
     if (!body) return { ok: false, status: 'unreadable', message: 'No message text in the request' };
-    const r = ingestSms(db, { sender, body: body.slice(0, 2000), source: 'phone', ip: req.ip });
+    // Which business line (phone) sent it: {"line": "A"} in the JSON or ?line=A on the address.
+    const line = pick(b, ['line']) ?? pick(q, ['line']);
+    const r = ingestSms(db, { sender, body: body.slice(0, 2000), source: 'phone', ip: req.ip, line });
     return { ok: true, ...r };
   });
   app.get('/admin/sms-deposits', async () => ({ ...recentSms(db), configured: config.smsWebhookSecret.length >= 16 }));
@@ -142,6 +146,32 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
     const r = cancelWithdrawal(db, userId, parse(idParam, req.params).id, req.ip);
     return { ...r, balance: balance(db, userId) };
   });
+
+  // ---------- "Send next", payout report ----------
+  app.post('/admin/withdrawals/next', async (req) => ({ next: claimNext(db, await me(req)) }));
+  app.get('/admin/withdrawals/report', async (req) => {
+    const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+    const q = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(today) }), req.query);
+    return payoutReport(db, q.date);
+  });
+
+  // ---------- "I've paid" claims ----------
+  app.post('/wallet/deposits/claim', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (req) => {
+    const b = parse(z.object({ code: z.string().trim().min(6).max(20) }), req.body);
+    return { claim: claimDeposit(db, await me(req), b.code, req.ip), balance: balance(db, await me(req)) };
+  });
+  app.get('/wallet/deposits/claims', async (req) => ({ claims: myClaims(db, await me(req)) }));
+  app.get('/admin/payments/claims', async () => ({ claims: claimsToReview(db) }));
+  app.post('/admin/payments/claims/:id/reject', async (req) => {
+    const b = parse(z.object({ reason: z.string().trim().min(3, 'Give a reason (3+ characters)').max(200) }), req.body);
+    rejectClaim(db, parse(idParam, req.params).id, await me(req), b.reason, req.ip);
+    return { ok: true };
+  });
+
+  // ---------- M-PESA statement import (catches payments whose SMS never came) ----------
+  const statementBody = z.object({ csv: z.string().min(20, 'The file is empty').max(5_000_000) });
+  app.post('/admin/payments/statement/preview', { bodyLimit: 6 * 1024 * 1024 }, async (req) => previewStatement(db, parse(statementBody, req.body).csv));
+  app.post('/admin/payments/statement/apply', { bodyLimit: 6 * 1024 * 1024 }, async (req) => applyStatement(db, parse(statementBody, req.body).csv, await me(req), req.ip));
 
   // ---------- Player profile ----------
   app.get('/admin/users/:id/profile', async (req) => {

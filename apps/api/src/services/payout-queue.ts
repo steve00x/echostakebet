@@ -13,6 +13,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { parseMpesaBalance, type ParsedSentSms } from '../lib/mpesa-sms.ts';
 import { audit } from './users.ts';
 import { bus } from '../lib/events.ts';
+import { alertAdmins, checkFloatAlert } from './admin-alerts.ts';
 import { getSettings } from './settings.ts';
 import { notifyWithdrawalPaid, resolveStuckWithdrawal } from './payments.ts';
 import { notify } from './notifications.ts';
@@ -23,15 +24,70 @@ const RECEIPT = /^[A-Z0-9]{8,12}$/;
 
 // ---------- Business M-PESA balance, read from the SMS ----------
 
-export function saveFloat(db: DB, text: string, now = Date.now()) {
-  const amount = parseMpesaBalance(text);
-  if (amount == null) return;
-  run(db, "INSERT INTO settings (key, value) VALUES ('mpesa.float', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify({ amount, at: now }));
+// Several business lines (phones/SIMs) can forward SMS; each SMS says which one ("line").
+
+/** "A:Line 1 0711…,B:Line 2" -> [{ key: 'A', label: 'Line 1 0711…' }, …]; always at least "main". */
+export function businessLines(db: DB): { key: string; label: string }[] {
+  const raw = getSettings(db).mpesaLines;
+  const lines = raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const [key, ...rest] = p.split(':');
+      return { key: lineKey(key!), label: rest.join(':').trim() || key!.trim() };
+    })
+    .filter((l) => l.key);
+  return lines.length ? lines : [{ key: 'main', label: 'Business line' }];
+}
+export const lineKey = (s: string | null | undefined) => String(s ?? '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'main';
+
+type FloatMap = Record<string, { amount: number; at: number }>;
+function floatMap(db: DB): FloatMap {
+  const r = one(db, "SELECT value FROM settings WHERE key = 'mpesa.float'");
+  if (!r) return {};
+  const v = JSON.parse(r.value);
+  return typeof v?.amount === 'number' ? { main: v } : v; // older single-line value
 }
 
+export function saveFloat(db: DB, text: string, now = Date.now(), line = 'main') {
+  const amount = parseMpesaBalance(text);
+  if (amount == null) return;
+  const map = floatMap(db);
+  map[lineKey(line)] = { amount, at: now };
+  run(db, "INSERT INTO settings (key, value) VALUES ('mpesa.float', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(map));
+  checkFloatAlert(db, lineKey(line), amount, now);
+}
+
+const dayStartEAT = (now: number) => Math.floor((now + 3 * 3600_000) / 86_400_000) * 86_400_000 - 3 * 3600_000;
+
+/** Each line's last known balance and what it has sent today (for its daily M-PESA limit). */
+export function lineStatus(db: DB, now = Date.now()) {
+  const map = floatMap(db);
+  const limit = getSettings(db).lineDailyLimitKes * 100;
+  const keys = new Set([...businessLines(db).map((l) => l.key), ...Object.keys(map)]);
+  const labels = new Map(businessLines(db).map((l) => [l.key, l.label]));
+  return [...keys].map((key) => {
+    const sentToday = Number(one(db, "SELECT COALESCE(SUM(amount), 0) AS s FROM mpesa_sent WHERE COALESCE(line, 'main') = ? AND created_at >= ?", key, dayStartEAT(now))!.s);
+    return {
+      key, label: labels.get(key) ?? key,
+      balance: map[key]?.amount ?? null, at: map[key]?.at ?? null,
+      sentToday, dailyLimit: limit || null, leftToday: limit ? Math.max(0, limit - sentToday) : null,
+    };
+  });
+}
+
+/** All lines together: total balance and the latest reading. */
 export function readFloat(db: DB): { amount: number; at: number } | null {
-  const r = one(db, "SELECT value FROM settings WHERE key = 'mpesa.float'");
-  return r ? JSON.parse(r.value) : null;
+  const vals = Object.values(floatMap(db));
+  if (!vals.length) return null;
+  return { amount: vals.reduce((t, v) => t + v.amount, 0), at: Math.max(...vals.map((v) => v.at)) };
+}
+
+/** The line best placed to send this amount: enough balance and daily room, most balance first. */
+export function suggestLine(lines: ReturnType<typeof lineStatus>, amount: number) {
+  const ok = lines.filter((l) => (l.balance == null || l.balance >= amount) && (l.leftToday == null || l.leftToday >= amount));
+  return (ok.length ? ok : lines).slice().sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))[0]?.key ?? null;
 }
 
 // ---------- The queue ----------
@@ -51,8 +107,11 @@ export function payoutQueue(db: DB, now = Date.now()) {
   );
   const waiting = rows.reduce((t, p) => t + Number(p.amount), 0);
   const float = readFloat(db);
+  const lines = lineStatus(db, now);
   return {
+    lines,
     items: rows.map((p) => ({
+      line: lines.length > 1 ? suggestLine(lines, Number(p.amount)) : null,
       id: p.id as number, userId: p.user_id as number, phone: localPhone(p.phone), amount: p.amount as number, createdAt: p.created_at as number,
       state: p.manual_state as 'queued' | 'sending', by: p.admin_phone ? localPhone(p.admin_phone) : null, byId: p.manual_by as number | null, since: p.manual_at as number | null,
       late: now - (p.reviewed_at ?? p.created_at) > s.payoutLateMinutes * 60_000,
@@ -63,6 +122,24 @@ export function payoutQueue(db: DB, now = Date.now()) {
     short: float ? float.amount < waiting : null,
     hours: { start: s.payoutHoursStart, end: s.payoutHoursEnd },
     unlinked: unlinkedSent(db),
+  };
+}
+
+/**
+ * "Send next": the admin's current one if they're already sending, otherwise
+ * the oldest waiting withdrawal, locked to them. Null when nothing is waiting.
+ */
+export function claimNext(db: DB, adminId: number, now = Date.now()) {
+  const mine = one(db, "SELECT id FROM payments WHERE direction = 'withdrawal' AND status = 'pending' AND manual_state = 'sending' AND manual_by = ? ORDER BY manual_at LIMIT 1", adminId);
+  const next = mine ?? one(db, "SELECT id FROM payments WHERE direction = 'withdrawal' AND status = 'pending' AND manual_state = 'queued' ORDER BY COALESCE(reviewed_at, created_at), id LIMIT 1");
+  if (!next) return null;
+  if (!mine) claimPayout(db, next.id, adminId, now);
+  const p = one(db, 'SELECT * FROM payments WHERE id = ?', next.id)!;
+  const lines = lineStatus(db, now);
+  const waitingAfter = Number(one(db, "SELECT COUNT(*) AS n FROM payments WHERE direction = 'withdrawal' AND status = 'pending' AND manual_state = 'queued'")!.n);
+  return {
+    id: p.id as number, userId: p.user_id as number, phone: localPhone(p.phone), amount: p.amount as number, createdAt: p.created_at as number,
+    line: lines.length > 1 ? suggestLine(lines, Number(p.amount)) : null, waitingAfter,
   };
 }
 
@@ -143,7 +220,7 @@ export function myPendingWithdrawals(db: DB, userId: number) {
  * exact amount. One being sent wins over one still queued; if two equal ones
  * exist (same player, same amount) the oldest is closed. Otherwise it waits.
  */
-export function handleSentSms(db: DB, d: ParsedSentSms, now = Date.now()): { status: 'paid' | 'unlinked' | 'duplicate'; message: string; paymentId?: number } {
+export function handleSentSms(db: DB, d: ParsedSentSms, now = Date.now(), line = 'main'): { status: 'paid' | 'unlinked' | 'duplicate'; message: string; paymentId?: number } {
   if (one(db, 'SELECT 1 AS x FROM mpesa_sent WHERE code = ?', d.code)) return { status: 'duplicate', message: `${d.code} was already received` };
   const phone = d.phone && !d.phone.includes('*') ? normalizeKenyanPhone(d.phone) : null;
   const match = phone
@@ -157,9 +234,16 @@ export function handleSentSms(db: DB, d: ParsedSentSms, now = Date.now()): { sta
   const note = !phone ? 'Number hidden or missing in the SMS' : match ? null : 'No withdrawal waiting for this number and amount';
   const { id } = run(
     db,
-    'INSERT INTO mpesa_sent (code, amount, phone, name, cost, payment_id, note, sms_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    d.code, d.amount, d.phone, d.name, d.cost, match?.id ?? null, note, d.timestamp, now,
+    'INSERT INTO mpesa_sent (code, amount, phone, name, cost, payment_id, note, sms_at, created_at, line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    d.code, d.amount, d.phone, d.name, d.cost, match?.id ?? null, note, d.timestamp, now, lineKey(line),
   );
+  const ls = lineStatus(db, now).find((l) => l.key === lineKey(line));
+  if (ls?.dailyLimit && ls.leftToday != null && ls.leftToday < ls.dailyLimit * 0.2) {
+    alertAdmins(db, 'line_limit', `${ls.label} is near its daily M-PESA limit`, `${formatKES(ls.leftToday)} left today. Send from another line.`, '/admin/payments', now);
+  }
+  if (!match) {
+    alertAdmins(db, 'unlinked_sent', 'M-PESA payment sent but not linked', `${formatKES(d.amount)} to ${d.phone ? localPhone(d.phone) : 'a hidden number'} didn't match a withdrawal being sent.`, '/admin/payments', now);
+  }
   if (!match) return { status: 'unlinked', message: `Sent ${formatKES(d.amount)} but ${note!.toLowerCase()}: link it under Payouts to send` };
   try {
     markPayoutSent(db, match.id, d.code, null, null, now, 'sms');
@@ -241,4 +325,48 @@ export function followMpesaWithEchoStakeSms(db: DB, sms: { send(phone: string, m
   };
   bus.on('withdrawal:paid', handler);
   return () => bus.off('withdrawal:paid', handler);
+}
+
+// ---------- Daily payout report ----------
+
+/** One Nairobi day of withdrawals: sent, fees, waiting times, who sent them and from which line. */
+export function payoutReport(db: DB, date: string) {
+  const from = Date.parse(`${date}T00:00:00Z`) - 3 * 3600_000;
+  if (!Number.isFinite(from)) throw badRequest('BAD_DATE', 'Use YYYY-MM-DD');
+  const to = from + 86_400_000;
+  const sent = all(
+    db,
+    `SELECT p.*, ms.cost, ms.line, a.phone AS admin_phone FROM payments p
+       LEFT JOIN mpesa_sent ms ON ms.payment_id = p.id LEFT JOIN users a ON a.id = p.manual_by
+      WHERE p.direction = 'withdrawal' AND p.status = 'completed' AND p.completed_at >= ? AND p.completed_at < ?`,
+    from, to,
+  );
+  const failed = all(db, "SELECT failure_reason FROM payments WHERE direction = 'withdrawal' AND status = 'failed' AND completed_at >= ? AND completed_at < ?", from, to);
+  const waits = sent.map((p) => Number(p.completed_at) - Number(p.created_at)).sort((a, b) => a - b);
+  const late = getSettings(db).payoutLateMinutes * 60_000;
+  const group = (key: (p: (typeof sent)[number]) => string) => {
+    const m = new Map<string, { count: number; amount: number }>();
+    for (const p of sent) {
+      const k = key(p);
+      const g = m.get(k) ?? { count: 0, amount: 0 };
+      g.count++;
+      g.amount += Number(p.amount);
+      m.set(k, g);
+    }
+    return [...m.entries()].map(([name, g]) => ({ name, ...g })).sort((a, b) => b.amount - a.amount);
+  };
+  const labels = new Map(businessLines(db).map((l) => [l.key, l.label]));
+  return {
+    date,
+    sent: { count: sent.length, amount: sent.reduce((t, p) => t + Number(p.amount), 0) },
+    /** What M-PESA charged to send them (from the "sent to" SMS; B2C fees aren't in an SMS). */
+    fees: sent.reduce((t, p) => t + Number(p.cost ?? 0), 0),
+    wait: waits.length
+      ? { averageMinutes: Math.round(waits.reduce((t, w) => t + w, 0) / waits.length / 60_000), medianMinutes: Math.round(waits[Math.floor(waits.length / 2)]! / 60_000), longestMinutes: Math.round(waits.at(-1)! / 60_000), late: waits.filter((w) => w > late).length }
+      : null,
+    cancelled: failed.filter((f) => f.failure_reason === 'Cancelled by you').length,
+    refunded: failed.filter((f) => f.failure_reason !== 'Cancelled by you').length,
+    byAdmin: group((p) => (p.admin_phone ? localPhone(p.admin_phone) : 'Automatic (Daraja)')),
+    byLine: group((p) => (p.line ? (labels.get(p.line) ?? p.line) : p.admin_phone ? 'Code entered by hand' : 'Daraja B2C')),
+  };
 }

@@ -102,6 +102,18 @@ export const settingsSchema = z.object({
   withdrawCancelEnabled: z.boolean(),
   /** Text the player from EchoStake when their withdrawal is sent. */
   smsWithdrawalAlerts: z.boolean(),
+  /** Most KES one player may get credited from SMS deposits per day before the rest waits for an admin (0 = off). */
+  smsDailyPerPlayerKes: z.number().int().min(0).max(10_000_000),
+  /** More SMS deposits than this for one player within an hour wait for an admin (0 = off). */
+  smsMaxPerHour: z.number().int().min(0).max(100),
+  /** Business M-PESA lines, "key:Label" comma separated (e.g. "A:Line 1 0711…,B:Line 2 0722…"). */
+  mpesaLines: z.string().trim().max(300),
+  /** M-PESA's daily send limit per business line, to warn before a line runs out (KES, 0 = off). */
+  lineDailyLimitKes: z.number().int().min(0).max(10_000_000),
+  /** Text admins (not just the app) when something needs them: payments to assign, late payouts, low balance. */
+  adminAlertsSms: z.boolean(),
+  /** Warn admins when the business balance drops below this (KES, 0 = off). */
+  lowFloatKes: z.number().int().min(0).max(10_000_000),
   /** Credit deposits read from the business phone's M-PESA SMS. */
   smsDepositsEnabled: z.boolean(),
   /** Sender names the SMS must come from, comma separated (e.g. "MPESA"). Others are dropped unread. */
@@ -170,6 +182,12 @@ const defaults = (): PlatformSettings => ({
   payoutLateMinutes: 120,
   withdrawCancelEnabled: true,
   smsWithdrawalAlerts: true,
+  smsDailyPerPlayerKes: 20_000,
+  smsMaxPerHour: 5,
+  mpesaLines: '',
+  lineDailyLimitKes: 0,
+  adminAlertsSms: false,
+  lowFloatKes: 2_000,
   smsDepositsEnabled: false,
   smsSenderIds: 'MPESA',
   smsDepositFeeKes: 0,
