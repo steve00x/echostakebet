@@ -15,7 +15,7 @@ import { scheduleFixture } from '../services/engine.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
-import { assignUnmatched, confirmC2B, paybillRegistration, registerPaybill, unmatchedPayments } from '../services/paybill.ts';
+import { assignUnmatched, confirmC2B, paybillRegistration, paybillTestProblem, registerPaybill, unmatchedPayments } from '../services/paybill.ts';
 import { DarajaMpesa } from '../services/payments.ts';
 import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
@@ -260,6 +260,9 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     const b = parse(z.object({ account: z.string().trim().min(3).max(20), amount: z.number().int().min(1).max(150_000) }), req.body);
     if (ctx.payments instanceof DarajaMpesa) {
       if (config.daraja.env !== 'sandbox') throw badRequest('LIVE', 'Simulated Paybill payments only work in the Daraja sandbox');
+      // Safaricom must be able to call us back, or the payment never arrives: say so up front.
+      const problem = paybillTestProblem(db);
+      if (problem) throw badRequest('PAYBILL_NOT_READY', problem);
       try {
         const r = await ctx.payments.client.simulateC2B({ amountKes: b.amount, billRef: b.account });
         audit(db, adminId, 'paybill_simulated', b, req.ip);

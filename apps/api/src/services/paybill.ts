@@ -3,6 +3,7 @@
 // our confirmation URL and we credit the wallet. Payments whose account
 // number matches no player are kept for an admin to assign, never lost.
 import { all, one, run, tx, type DB } from '../db.ts';
+import { config } from '../config.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { post } from './wallet.ts';
 import { audit } from './users.ts';
@@ -137,4 +138,22 @@ export async function ensurePaybillRegistered(db: DB, client: Parameters<typeof 
   const key = `${client.cfg.c2bShortcode}|${client.c2bUrl('confirm')}`;
   if (last?.ok && last.key === key) return last;
   return registerPaybill(db, client, now);
+}
+
+/** Why a real (Daraja) Paybill payment can't reach us yet, or null when it can. */
+export function paybillTestProblem(db: DB): string | null {
+  const shortcode = config.daraja.c2bShortcode;
+  if (!shortcode) return 'Set MPESA_C2B_SHORTCODE in apps/api/.env to your sandbox Paybill (the "Shortcode" in the Daraja portal test credentials, e.g. 600xxx) and restart.';
+  let host = '';
+  try {
+    host = new URL(config.publicBaseUrl).hostname;
+  } catch {
+    /* empty or invalid */
+  }
+  if (!config.publicBaseUrl.startsWith('https://') || !host || host.endsWith('.invalid') || host === 'localhost' || /^(127\.|10\.|192\.168\.)/.test(host)) {
+    return `Safaricom must be able to reach this server to report the payment, but PUBLIC_BASE_URL is "${config.publicBaseUrl || '(empty)'}". Put the site on a public https address (for testing, a tunnel such as Cloudflare Tunnel or ngrok), set PUBLIC_BASE_URL to it and restart.`;
+  }
+  const reg = paybillRegistration(db);
+  if (!reg?.ok || reg.shortcode !== shortcode) return `The Paybill address isn't registered with Safaricom yet${reg && !reg.ok ? ` (last try: ${reg.message})` : ''}. Press "Register Paybill URLs" first.`;
+  return null;
 }
