@@ -3,7 +3,7 @@
 // without touching the wallet logic. Callback payload shapes follow Daraja.
 import { randomBytes } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
-import { badRequest, forbidden, notFound } from '../lib/errors.ts';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, audit, getActiveUser } from './users.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
@@ -142,6 +142,9 @@ export function listPayments(db: DB, userId: number) {
   return all(db, 'SELECT * FROM payments WHERE user_id = ? ORDER BY id DESC LIMIT 20', userId).map(paymentDTO);
 }
 
+/** How long an unanswered M-Pesa prompt blocks a new one (Safaricom times prompts out after about a minute). */
+const PROMPT_WAIT_MS = 75_000;
+
 const dayStart = (now: number) => {
   const offset = 3 * 3600_000; // EAT
   return Math.floor((now + offset) / 86_400_000) * 86_400_000 - offset;
@@ -157,6 +160,12 @@ export async function initiateDeposit(db: DB, provider: PaymentProvider, userId:
   if (user.daily_deposit_limit != null) {
     const today = Number(one(db, "SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE user_id = ? AND direction = 'deposit' AND status != 'failed' AND created_at >= ?", userId, dayStart(now))?.s ?? 0);
     if (today + amount > user.daily_deposit_limit) throw forbidden('DEPOSIT_LIMIT', 'This deposit would exceed your daily deposit limit');
+  }
+  // M-Pesa allows one prompt per phone at a time: a second request makes the first one
+  // fail or hang. While a recent prompt is still waiting for the PIN, don't send another.
+  if (!provider.simulated) {
+    const waiting = one(db, "SELECT id FROM payments WHERE user_id = ? AND direction = 'deposit' AND status = 'pending' AND created_at > ?", userId, now - PROMPT_WAIT_MS);
+    if (waiting) throw conflict('DEPOSIT_WAITING', 'An M-Pesa prompt is already waiting on your phone. Enter your PIN there, or wait a minute and try again.');
   }
   let checkoutRequestId: string;
   try {

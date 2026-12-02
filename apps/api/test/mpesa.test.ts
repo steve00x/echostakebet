@@ -149,3 +149,26 @@ describe('M-Pesa failure messages', () => {
     expect(stkFailureMessage(9999, 'Something new')).toBe('Something new');
   });
 });
+
+describe('one M-Pesa prompt at a time', () => {
+  it("doesn't send a second prompt while the first is still waiting for the PIN", async () => {
+    const { db, userId } = setup();
+    let n = 0;
+    const provider = {
+      simulated: false, name: 'test',
+      stkPush: async () => ({ checkoutRequestId: `ws_CO_${++n}` }),
+      b2c: async () => ({ conversationId: 'c' }),
+    };
+    const now = Date.now();
+    await initiateDeposit(db, provider, userId, 100, '254712345678', null, now);
+    await expect(initiateDeposit(db, provider, userId, 100, '254712345678', null, now + 30_000)).rejects.toThrow(/already waiting on your phone/);
+    expect(n).toBe(1); // no second prompt sent
+    // After the prompt has had time to expire, a new one is allowed.
+    await initiateDeposit(db, provider, userId, 100, '254712345678', null, now + 80_000);
+    expect(n).toBe(2);
+    // Once the first is answered, the player can deposit again straight away.
+    run(db, "UPDATE payments SET status = 'failed' WHERE direction = 'deposit'");
+    await initiateDeposit(db, provider, userId, 100, '254712345678', null, now + 85_000);
+    expect(n).toBe(3);
+  });
+});
