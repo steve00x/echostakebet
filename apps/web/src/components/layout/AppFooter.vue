@@ -66,11 +66,6 @@ const pwa = usePwaInstall();
       <li v-if="ui.brand.licence"><AppIcon name="flag" :size="18" /><span>BCLB licence {{ ui.brand.licence }}</span></li>
     </ul>
 
-    <p v-if="ui.testPayments" class="test small" role="note">
-      <AppIcon name="info" :size="14" />
-      <span>{{ $t('Deposits and withdrawals are simulated, so no real money is moved.') }}</span>
-    </p>
-
     <div class="lang-row"><span class="small muted">Language / Lugha</span><LangSwitch full /></div>
 
     <p class="legal muted small">
@@ -169,16 +164,6 @@ const pwa = usePwaInstall();
   color: var(--danger);
   font-family: var(--display);
   font-weight: 700;
-}
-.test {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: var(--r);
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
 }
 .legal {
   margin: 0;

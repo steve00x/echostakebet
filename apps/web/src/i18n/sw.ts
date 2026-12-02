@@ -66,7 +66,6 @@ export const SW: Record<string, string> = {
   'M-Pesa deposits & withdrawals': 'Kuweka na kutoa pesa kwa M-Pesa',
   'Encrypted & secure': 'Salama na imesimbwa',
   'Provably fair crash': 'Crash yenye haki inayothibitishwa',
-  'Deposits and withdrawals are simulated, so no real money is moved.': 'Kuweka na kutoa pesa ni kwa majaribio, kwa hivyo hakuna pesa halisi inayohamishwa.',
 
   // ---- Home ----
   'EchoStake: sports betting, live odds and jackpots': 'EchoStake: kubeti michezo, odds za mubashara na jackpots',

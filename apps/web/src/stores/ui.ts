@@ -72,7 +72,8 @@ export const useUi = defineStore('ui', () => {
   }
 
   /** True while money movements are simulated: the UI must say so (honest labelling). */
-  const testPayments = computed(() => config.value.testMode?.payments ?? true);
+  // Until /config loads, assume nothing: no "simulated" note flashes on a real setup.
+  const testPayments = computed(() => config.value.testMode?.payments ?? false);
   const realData = computed(() => config.value.dataSource === 'oddsapi');
   const brand = computed(() => config.value.brand ?? DEFAULT_CONFIG.brand!);
 
