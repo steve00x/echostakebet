@@ -323,6 +323,75 @@ function migrate(db: DB): void {
   addColumn('users', 'username_changed_at', 'INTEGER');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE) WHERE username IS NOT NULL');
   addColumn('users', 'avatar', 'TEXT'); // a built-in avatar key; null = the default for the account
+  // ---- Player chat: private (dm) and group conversations ----
+  // Players are told CEO and Directors can read every chat; each staff read is audited.
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_conversations (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('dm', 'group')),
+    name TEXT,
+    dm_key TEXT UNIQUE,
+    invite_code TEXT UNIQUE,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    last_message_at INTEGER
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_members (
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+    joined_at INTEGER NOT NULL,
+    last_read_id INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (conversation_id, user_id)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_members_user ON chat_members(user_id)');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    deleted_by INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_messages_conv ON chat_messages(conversation_id, id)');
+  db.exec('CREATE INDEX IF NOT EXISTS chat_messages_user ON chat_messages(user_id, created_at)');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_blocks (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    blocked_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_reports (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL REFERENCES chat_messages(id),
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    reporter_id INTEGER NOT NULL REFERENCES users(id),
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    outcome TEXT,
+    created_at INTEGER NOT NULL,
+    resolved_by INTEGER,
+    resolved_at INTEGER,
+    UNIQUE (message_id, reporter_id)
+  )`);
+  // Photos and voice notes sent in chat (served only to members of that chat, and to moderators).
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_media (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    uploader_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'audio')),
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    duration_ms INTEGER,
+    width INTEGER,
+    height INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+  addColumn('chat_messages', 'media_id', 'INTEGER');
+  addColumn('users', 'chat_banned_until', 'INTEGER');
+  addColumn('users', 'chat_ban_reason', 'TEXT');
+  addColumn('users', 'chat_accepted_at', 'INTEGER'); // when they read and accepted how chat works
   // A photo the player uploaded: private, shown only to that player.
   db.exec(`CREATE TABLE IF NOT EXISTS user_photos (
     user_id INTEGER PRIMARY KEY REFERENCES users(id),

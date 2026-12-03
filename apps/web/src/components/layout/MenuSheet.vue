@@ -78,6 +78,7 @@ const products = [
         <template v-if="auth.user">
           <button class="li" @click="go('/account')"><AppIcon name="user" :size="18" />{{ $t('Dashboard') }}</button>
           <button class="li" @click="go('/mybets')"><AppIcon name="ticket" :size="18" />{{ $t('My bets') }}</button>
+          <button class="li" @click="go('/chat')"><AppIcon name="chat" :size="18" />{{ $t('Chat') }}</button>
           <button class="li" @click="go('/notifications')"><AppIcon name="bell" :size="18" />{{ $t('Notifications') }}</button>
           <button class="li" @click="go('/account/bonuses')"><AppIcon name="gift" :size="18" />{{ $t('Bonuses & free bets') }}</button>
           <button class="li" @click="go('/account/referrals')"><AppIcon name="users" :size="18" />{{ $t('Refer a friend') }}</button>

@@ -12,7 +12,7 @@ import { formatKES } from '../../../../packages/shared/money.ts';
 import { reviewStaleClaims } from './deposit-claims.ts';
 import { forwarderLastHeard, remindUnclaimedDeposits } from './sms-deposits.ts';
 
-export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit' | 'forwarder_quiet' | 'odds_credits';
+export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit' | 'forwarder_quiet' | 'odds_credits' | 'chat_report';
 const THROTTLE: Record<AlertKind, number> = {
   to_assign: 10 * 60_000,
   claim_review: 10 * 60_000,
@@ -22,6 +22,7 @@ const THROTTLE: Record<AlertKind, number> = {
   line_limit: 60 * 60_000,
   forwarder_quiet: 60 * 60_000,
   odds_credits: 12 * 60 * 60_000,
+  chat_report: 5 * 60_000,
 };
 
 /** Admins with a permission (payments: CEO, Director, Finance; trading: CEO, Director, Trader). */

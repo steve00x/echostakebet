@@ -24,6 +24,7 @@ const items = [
   // One Games entry covers Crash, virtual football and the casino games.
   { to: '/games', label: 'Games', icon: 'gamepad', match: (p: string) => ['/games', '/crash', '/virtuals', '/casino', '/ludo'].some((g) => p.startsWith(g)) },
   { to: '/promotions', label: 'Offers', icon: 'gift', match: (p: string) => p.startsWith('/promotions') },
+  { to: '/chat', label: 'Chat', icon: 'chat', match: (p: string) => p.startsWith('/chat') },
 ];
 </script>
 

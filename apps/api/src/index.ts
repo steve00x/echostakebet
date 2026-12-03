@@ -84,6 +84,9 @@ bus.on('notify', ({ userId, event, notification }) => {
     if (u) Promise.resolve(sms.send(u.phone, `EchoStake: ${notification.title} ${notification.body}`)).catch((e) => console.error('[sms] win alert failed', e));
   }
 });
+bus.on('chat', ({ userIds, event, payload }) => {
+  for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
+});
 bus.on('odds', (u) => io.emit('odds', u));
 bus.on('matches', (u) => io.emit('matches', u));
 bus.on('crash:state', (s) => io.emit('crash:state', s));

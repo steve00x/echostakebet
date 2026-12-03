@@ -21,6 +21,7 @@ import { useUi } from './stores/ui';
 import { useLive } from './stores/live';
 import { useAuth } from './stores/auth';
 import { useBetslip } from './stores/betslip';
+import { useChat } from './stores/chat';
 
 const ui = useUi();
 const live = useLive();
@@ -28,6 +29,7 @@ const auth = useAuth();
 const route = useRoute();
 
 const favorites = useFavorites();
+const chat = useChat();
 const notes = useNotifications();
 
 const isAdmin = computed(() => route.matched.some((r) => r.meta.layout === 'admin'));
@@ -47,7 +49,10 @@ watch(
       favorites.load();
       notes.load();
       slip.loadFreeBets();
+      chat.wire();
+      void chat.refresh();
     } else {
+      chat.clear();
       favorites.clear();
       notes.clear();
       slip.freeBets = [];

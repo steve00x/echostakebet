@@ -32,6 +32,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: () => import('./views/auth/LoginView.vue'), meta: { title: 'Log in', guest: true } },
   { path: '/register', name: 'register', component: () => import('./views/auth/RegisterView.vue'), meta: { title: 'Join', guest: true } },
   { path: '/forgot-password', name: 'forgot', component: () => import('./views/auth/ForgotPasswordView.vue'), meta: { title: 'Reset password', guest: true } },
+  { path: '/chat', name: 'chat', component: () => import('./views/ChatListView.vue'), meta: { title: 'Chat', auth: true } },
+  { path: '/chat/:id(\\d+)', name: 'chat-room', component: () => import('./views/ChatView.vue'), meta: { title: 'Chat', auth: true } },
   { path: '/mybets', name: 'mybets', component: () => import('./views/MyBetsView.vue'), meta: { title: 'My bets', auth: true } },
   { path: '/mybets/:id(\\d+)', name: 'bet', component: () => import('./views/BetDetailView.vue'), meta: { title: 'Bet details', auth: true } },
 
@@ -71,6 +73,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'campaigns', name: 'admin-campaigns', component: () => import('./views/admin/AdminCampaigns.vue'), meta: { title: 'Admin · Campaigns' } },
       { path: 'risk', name: 'admin-risk', component: () => import('./views/admin/AdminRisk.vue'), meta: { title: 'Admin · Risk' } },
       { path: 'team', name: 'admin-team', component: () => import('./views/admin/AdminTeam.vue'), meta: { title: 'Admin · Team' } },
+      { path: 'chat', name: 'admin-chat', component: () => import('./views/admin/AdminChat.vue'), meta: { title: 'Admin · Chat' } },
       { path: 'audit', name: 'admin-audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'Admin · Audit log' } },
     ],
   },

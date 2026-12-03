@@ -5,12 +5,14 @@ import { useRouter } from 'vue-router';
 import BrandLogo from '../BrandLogo.vue';
 import AppIcon from '../AppIcon.vue';
 import NotificationBell from '../ui/NotificationBell.vue';
+import { useChat } from '@/stores/chat';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKESExact } from '@/utils/format';
 
 const auth = useAuth();
 const ui = useUi();
+const chat = useChat();
 const router = useRouter();
 const q = ref('');
 
@@ -32,6 +34,9 @@ function search() {
         <LangSwitch class="lang-top" />
         <RouterLink to="/search" class="icon-btn mobile-only" :aria-label="$t('Search')"><AppIcon name="search" /></RouterLink>
         <template v-if="auth.loggedIn && auth.user">
+          <RouterLink to="/chat" class="icon-btn chat-btn" :aria-label="chat.unread ? $t('Chat: {n} unread', { n: chat.unread }) : $t('Chat')">
+            <AppIcon name="chat" /><span v-if="chat.unread" class="cbadge num">{{ chat.unread > 99 ? '99+' : chat.unread }}</span>
+          </RouterLink>
           <NotificationBell />
           <div class="wallet">
             <button type="button" class="bal" :aria-label="$t('Balance') + ': ' + formatKESExact(auth.user.balance) + '. ' + $t('Open wallet')" @click="ui.walletOpen = true">
@@ -165,6 +170,24 @@ function search() {
 }
 .mobile-only {
   display: none;
+}
+.chat-btn {
+  position: relative;
+}
+.cbadge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--coral);
+  color: var(--coral-ink);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
 }
 
 @media (max-width: 1022px) {

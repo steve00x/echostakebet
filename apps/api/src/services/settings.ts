@@ -68,6 +68,8 @@ export const settingsSchema = z.object({
   virtualsEnabled: z.boolean(),
   virtualsMargin: z.number().min(0).max(0.3),
 
+  // ---- Player chat ----
+  chatEnabled: z.boolean(),
   // ---- Casino: dice and mines ----
   casinoEnabled: z.boolean(),
   /** House edge on dice and mines multipliers. */
@@ -175,6 +177,7 @@ const defaults = (): PlatformSettings => ({
   crashTournamentPrizesKes: [1000, 500, 300, 200, 100, 100, 100, 100, 100, 100],
   virtualsEnabled: true,
   virtualsMargin: 0.1,
+  chatEnabled: true,
   casinoEnabled: true,
   casinoEdge: 0.03,
   ludoEnabled: true,

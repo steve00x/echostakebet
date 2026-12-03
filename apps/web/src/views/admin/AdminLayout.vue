@@ -18,6 +18,7 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
   { to: '/admin/bets', label: 'Bets', icon: 'ticket', need: 'bets' },
   { to: '/admin/risk', label: 'Risk', icon: 'fire', need: 'risk' },
   { to: '/admin/support', label: 'Support', icon: 'chat', need: 'support' },
+  { to: '/admin/chat', label: 'Chat', icon: 'shield', need: 'chat' },
   { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers', need: 'trading' },
   { to: '/admin/matches', label: 'Fixtures', icon: 'calendar', need: 'trading' },
   { to: '/admin/feed', label: 'Data feed', icon: 'trend', need: 'trading' },

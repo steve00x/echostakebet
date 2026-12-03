@@ -10,6 +10,8 @@ export interface BusEvents {
   'withdrawal:paid': { db: object; paymentId: number };
   /** Admin alert texts (sent only when admin SMS alerts are on). */
   'admin:sms': { db: object; phones: string[]; text: string };
+  /** A chat message (new, deleted) for these members' private rooms. */
+  chat: { userIds: number[]; event: 'chat:message' | 'chat:deleted'; payload: unknown };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };
 }
 
