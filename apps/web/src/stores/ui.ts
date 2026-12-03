@@ -4,6 +4,8 @@ import { get } from '@/api/client';
 import type { PublicConfig, SportNode } from '@/api/types';
 import { save } from '@/utils/storage';
 
+export type ThemePref = 'dark' | 'light' | 'auto';
+
 export interface Toast {
   id: number;
   kind: 'info' | 'success' | 'error';
@@ -23,9 +25,17 @@ const DEFAULT_CONFIG: PublicConfig = {
 
 export const useUi = defineStore('ui', () => {
   // theme-init.js has already applied the saved theme to <html> before paint.
+  // themePref is what the player chose; "auto" follows the phone's light / dark setting.
+  const savedPref = typeof localStorage !== 'undefined' ? (() => { try { return localStorage.getItem('echostake-theme'); } catch { return null; } })() : null;
+  const themePref = ref<ThemePref>(savedPref === 'auto' || savedPref === 'light' || savedPref === 'dark' ? savedPref : 'dark');
   const theme = ref<'dark' | 'light'>(
     typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
+  const systemLight = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  systemLight?.addEventListener?.('change', () => {
+    if (themePref.value === 'auto') setTheme('auto', false);
+  });
+  const walletOpen = ref(false);
   const toasts = ref<Toast[]>([]);
   const menuOpen = ref(false);
   const slipOpen = ref(false);
@@ -39,10 +49,16 @@ export const useUi = defineStore('ui', () => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.value === 'dark' ? '#0f0c17' : '#f6f4fa');
   }
 
-  function toggleTheme() {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark';
-    save('echostake-theme', theme.value);
+  function setTheme(pref: ThemePref, persist = true) {
+    themePref.value = pref;
+    theme.value = pref === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : pref;
+    if (persist) save('echostake-theme', pref);
     applyTheme();
+  }
+
+  /** Dark, then light, then follow the phone. */
+  function toggleTheme() {
+    setTheme(themePref.value === 'dark' ? 'light' : themePref.value === 'light' ? 'auto' : 'dark');
   }
 
   function toast(message: string, kind: Toast['kind'] = 'info', ms = 3500) {
@@ -77,5 +93,5 @@ export const useUi = defineStore('ui', () => {
   const realData = computed(() => config.value.dataSource === 'oddsapi');
   const brand = computed(() => config.value.brand ?? DEFAULT_CONFIG.brand!);
 
-  return { theme, toasts, menuOpen, slipOpen, chatOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
+  return { theme, themePref, walletOpen, setTheme, toasts, menuOpen, slipOpen, chatOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
 });

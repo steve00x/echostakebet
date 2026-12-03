@@ -87,9 +87,14 @@ const products = [
           <button class="li" @click="go('/account/responsible-gaming')"><AppIcon name="shield" :size="18" />{{ $t('Responsible gaming') }}</button>
         </template>
         <button v-if="pwa.canInstall.value" class="li install" @click="installApp"><AppIcon name="download" :size="18" />{{ $t('Install the EchoStake app') }}</button>
-        <button class="li" @click="ui.toggleTheme()">
-          <AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="18" />{{ ui.theme === 'dark' ? $t('Light theme') : $t('Dark theme') }}
-        </button>
+        <div class="li theme-row" role="group" :aria-label="$t('Theme')">
+          <AppIcon :name="ui.theme === 'dark' ? 'moon' : 'sun'" :size="18" /><span>{{ $t('Theme') }}</span>
+          <span class="theme-pills">
+            <button v-for="p in (['dark', 'light', 'auto'] as const)" :key="p" :class="{ on: ui.themePref === p }" :aria-pressed="ui.themePref === p" @click="ui.setTheme(p)">
+              {{ p === 'dark' ? $t('Dark') : p === 'light' ? $t('Light') : $t('Auto') }}
+            </button>
+          </span>
+        </div>
         <button class="li" @click="go('/legal/terms')"><AppIcon name="info" :size="18" />{{ $t('Terms & legal') }}</button>
         <button v-if="auth.user" class="li danger" @click="logout"><AppIcon name="logout" :size="18" />{{ $t('Log out') }}</button>
       </div>
@@ -98,6 +103,31 @@ const products = [
 </template>
 
 <style scoped>
+.theme-row {
+  cursor: default;
+}
+.theme-pills {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--pill);
+  background: var(--surface-2);
+}
+.theme-pills button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: none;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.theme-pills button.on {
+  background: var(--coral);
+  color: var(--coral-ink);
+}
 .lang-row {
   display: flex;
   align-items: center;

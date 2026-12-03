@@ -872,3 +872,19 @@ button.chip {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Touch screens: every tappable control at least about 40-44px, so thumbs hit what they aim at. */
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+  .btn-sm {
+    min-height: 40px;
+  }
+  .chip {
+    min-height: 38px;
+  }
+  .seg-btn {
+    min-height: 40px;
+  }
+}

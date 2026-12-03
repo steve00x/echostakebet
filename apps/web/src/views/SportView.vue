@@ -61,7 +61,15 @@ const allComps = computed(() => node.value?.categories.flatMap((c) => c.competit
           <span v-if="t.key === 'live'" class="pulse" />{{ $t(t.label) }}
         </button>
       </div>
-      <MatchList :sport="sport" :competition="competition" :tab="tab" :grouped="!competition" />
+      <MatchList
+        :sport="sport"
+        :competition="competition"
+        :tab="tab"
+        :grouped="!competition"
+        :empty-text="tab === 'live' ? 'Nothing live here right now.' : tab === 'today' ? 'No more matches here today.' : tab === 'results' ? 'No finished matches yet.' : 'No upcoming matches here yet.'"
+        :empty-action="tab === 'upcoming' ? undefined : 'See upcoming matches'"
+        @empty-action="tab = 'upcoming'"
+      />
     </template>
   </div>
 </template>

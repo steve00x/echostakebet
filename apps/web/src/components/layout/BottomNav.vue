@@ -4,7 +4,6 @@ import AppIcon from '../AppIcon.vue';
 import { useUi } from '@/stores/ui';
 import { useAuth } from '@/stores/auth';
 import { useBetslip } from '@/stores/betslip';
-import { formatKES, odds } from '@/utils/format';
 
 const ui = useUi();
 const auth = useAuth();
@@ -22,8 +21,7 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
         <AppIcon name="ticket" :size="24" />
         <span v-if="slip.count" :key="slip.count" class="count num">{{ slip.count }}</span>
       </button>
-      <span v-if="slip.count" class="fab-odds num">{{ odds(slip.totalOdds) }} · {{ formatKES(slip.breakdown.payout).replace('KES ', '') }}</span>
-      <span v-else class="fab-label">{{ $t('Slip') }}</span>
+      <span class="fab-label" :class="{ has: slip.count }">{{ $t('Slip') }}</span>
     </div>
     <RouterLink to="/games" class="item" :class="{ on: on('/games') || on('/crash') || on('/virtuals') || on('/casino') || on('/ludo') }"><AppIcon name="gamepad" /><span>{{ $t('Games') }}</span></RouterLink>
     <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: on('/account') || on('/mybets') }">
@@ -109,14 +107,12 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
   line-height: 22px;
   animation: pop 0.35s var(--ease);
 }
-.fab-label,
-.fab-odds {
+.fab-label {
   font-size: 11px;
   font-weight: 700;
   color: var(--faint);
 }
-.fab-odds {
+.fab-label.has {
   color: var(--coral);
-  white-space: nowrap;
 }
 </style>

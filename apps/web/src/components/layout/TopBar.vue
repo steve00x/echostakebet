@@ -34,10 +34,10 @@ function search() {
         <template v-if="auth.loggedIn && auth.user">
           <NotificationBell />
           <div class="wallet">
-            <RouterLink to="/account" class="bal" :aria-label="$t('Balance')">
-              <span class="bal-label">{{ $t('Balance') }}</span>
+            <button type="button" class="bal" :aria-label="$t('Balance') + ': ' + formatKESExact(auth.user.balance) + '. ' + $t('Open wallet')" @click="ui.walletOpen = true">
+              <span class="bal-label">{{ $t('Balance') }}<AppIcon name="chevron-down" :size="12" /></span>
               <span class="num">{{ formatKESExact(auth.user.balance) }}</span>
-            </RouterLink>
+            </button>
             <RouterLink to="/account/deposit" class="topup" :aria-label="$t('Deposit')"><AppIcon name="plus" :size="18" /><span>{{ $t('Deposit') }}</span></RouterLink>
           </div>
         </template>
@@ -116,8 +116,20 @@ function search() {
 .bal {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  min-height: 34px;
+  justify-content: center;
   line-height: 1.1;
-  padding-right: 8px;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.bal-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .bal-label {
   font-size: 10px;
@@ -201,8 +213,8 @@ function search() {
     display: none;
   }
   .icon-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
   }
 }
 </style>

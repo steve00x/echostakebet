@@ -13,6 +13,8 @@ import BottomSheet from './components/BottomSheet.vue';
 import ToastStack from './components/ToastStack.vue';
 import RouteProgress from './components/layout/RouteProgress.vue';
 import BetslipPanel from './components/betslip/BetslipPanel.vue';
+import SlipBar from './components/betslip/SlipBar.vue';
+import WalletSheet from './components/WalletSheet.vue';
 import HelpChat from './components/HelpChat.vue';
 import PaybillBar from './components/layout/PaybillBar.vue';
 import { useUi } from './stores/ui';
@@ -86,7 +88,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       <div v-if="!ui.config.features.betting && !isAdmin" class="announce warning" role="status">
         <AppIcon name="lock" :size="16" /><span>Betting is temporarily paused. Scores and statistics remain available.</span>
       </div>
-      <div class="layout" :class="{ wide: !showSlip }">
+      <div class="layout" :class="{ wide: !showSlip, 'has-bar': !isAdmin && slip.count > 0 }">
         <main id="main" class="main">
           <RouterView v-slot="{ Component }">
             <Transition name="fade" mode="out-in">
@@ -101,11 +103,13 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       </div>
     </div>
 
+    <SlipBar v-if="!isAdmin && route.name !== 'betslip'" />
     <BottomNav v-if="!isAdmin" />
     <BottomSheet v-model:open="ui.slipOpen" title="Betslip">
       <BetslipPanel embedded @placed="ui.slipOpen = false" />
     </BottomSheet>
     <MenuSheet />
+    <WalletSheet />
     <HelpChat />
     <ToastStack />
   </div>
@@ -193,6 +197,9 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
   .layout.wide {
     grid-template-columns: minmax(0, 1fr);
     padding: 4px 12px calc(var(--bottom-nav-h) + 28px + env(safe-area-inset-bottom));
+  }
+  .layout.has-bar {
+    padding-bottom: calc(var(--bottom-nav-h) + 100px + env(safe-area-inset-bottom));
   }
   .slip-col {
     display: none;

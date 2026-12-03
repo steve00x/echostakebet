@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { get } from '@/api/client';
-import type { Bet } from '@/api/types';
+import type { Bet, BetSelectionView } from '@/api/types';
+import { useLive } from '@/stores/live';
+import { kickoff } from '@/utils/format';
 import { dateTime, formatKES, odds } from '@/utils/format';
 
 const filter = ref<'open' | 'settled' | 'all'>('open');
@@ -22,6 +24,22 @@ async function load(reset = true) {
   }
 }
 
+const live = useLive();
+/** A leg with the newest score from the socket laid over what the list returned. */
+function leg(s: BetSelectionView) {
+  const u = live.matches.get(s.matchId);
+  return u ? { ...s, matchStatus: u.status, minute: u.minute, homeScore: u.homeScore, awayScore: u.awayScore } : s;
+}
+/** How an open multi is going: legs won, lost, live and still to play. */
+function progress(b: Bet) {
+  const legs = (b.selections ?? []).map(leg);
+  const won = legs.filter((l) => l.status === 'won').length;
+  const lost = legs.filter((l) => l.status === 'lost').length;
+  const inPlay = legs.filter((l) => l.status === 'open' && l.matchStatus === 'live');
+  const decided = legs.filter((l) => l.status !== 'open').length;
+  return { legs, won, lost, inPlay, decided, total: legs.length };
+}
+
 const label = (s: string) => ({ open: 'Open', won: 'Won', lost: 'Lost', void: 'Void', cashed_out: 'Cashed out' })[s] ?? s;
 
 watch(filter, () => {
@@ -31,7 +49,8 @@ watch(filter, () => {
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => {
   load();
-  timer = setInterval(() => filter.value === 'open' && page.value === 1 && load(), 20_000);
+  live.connect();
+  timer = setInterval(() => filter.value !== 'settled' && page.value === 1 && load(), 15_000);
 });
 onBeforeUnmount(() => clearInterval(timer));
 </script>
@@ -67,6 +86,30 @@ onBeforeUnmount(() => clearInterval(timer));
             <div class="win num">{{ b.status === 'open' ? formatKES(b.potentialWin) : formatKES(b.payout) }}</div>
           </div>
           <span class="status-pill" :class="b.status">{{ label(b.status) }}</span>
+          <div v-if="b.status === 'open' && b.selections?.length" class="prog">
+            <template v-for="p in [progress(b)]" :key="b.id">
+              <div class="prog-bar" :aria-label="$t('{won} of {total} won', { won: p.won, total: p.total })">
+                <span v-for="l in p.legs" :key="l.id" class="seg" :class="l.status === 'open' ? (l.matchStatus === 'live' ? 'live' : '') : l.status" />
+              </div>
+              <div class="prog-text small">
+                <strong>{{ $t('{won} of {total} won', { won: p.won, total: p.total }) }}</strong>
+                <span v-if="p.lost" class="bad"> · {{ $t('{n} lost', { n: p.lost }) }}</span>
+                <span v-if="p.inPlay.length" class="livetag"> · {{ $t('{n} live', { n: p.inPlay.length }) }}</span>
+                <span v-else-if="p.decided < p.total" class="muted"> · {{ $t('{n} to play', { n: p.total - p.decided }) }}</span>
+              </div>
+              <ul class="legs">
+                <li v-for="l in p.legs" :key="l.id" :class="l.status">
+                  <span class="mark" aria-hidden="true">{{ l.status === 'won' ? '✓' : l.status === 'lost' ? '✗' : l.status === 'void' ? '–' : l.matchStatus === 'live' ? '●' : '○' }}</span>
+                  <span class="teams">{{ l.home }} v {{ l.away }}</span>
+                  <span class="pick muted">{{ l.pick }}</span>
+                  <span class="score num">
+                    <template v-if="l.matchStatus === 'live' || l.matchStatus === 'finished'">{{ l.homeScore }}-{{ l.awayScore }}<em v-if="l.matchStatus === 'live'"> {{ l.minute }}'</em></template>
+                    <template v-else>{{ kickoff(l.startTime) }}</template>
+                  </span>
+                </li>
+              </ul>
+            </template>
+          </div>
         </RouterLink>
         <div v-if="more" class="empty" style="padding: 12px">
           <button class="btn btn-ghost btn-sm" @click="page++; load(false)">{{ $t('Load more') }}</button>
@@ -104,6 +147,87 @@ onBeforeUnmount(() => clearInterval(timer));
 }
 .status-pill {
   justify-self: end;
+}
+.prog {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prog-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+}
+.seg {
+  flex: 1;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.seg.won {
+  background: var(--success);
+}
+.seg.lost {
+  background: var(--danger);
+}
+.seg.void {
+  background: var(--faint);
+}
+.seg.live {
+  background: var(--coral);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.prog-text .bad {
+  color: var(--danger);
+  font-weight: 700;
+}
+.livetag {
+  color: var(--coral);
+  font-weight: 700;
+}
+.legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+.legs li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.legs .teams,
+.legs .pick {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legs .pick {
+  max-width: 110px;
+}
+.legs .mark {
+  text-align: center;
+  color: var(--faint);
+}
+.legs .won .mark {
+  color: var(--success);
+}
+.legs .lost .mark {
+  color: var(--danger);
+}
+.legs .score em {
+  font-style: normal;
+  color: var(--coral);
+  font-size: var(--fs-xs);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
 }
 @media (max-width: 480px) {
   .bet {

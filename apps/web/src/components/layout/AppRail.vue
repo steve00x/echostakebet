@@ -5,11 +5,13 @@ import BrandLogo from '../BrandLogo.vue';
 import AppIcon from '../AppIcon.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
+import { t } from '@/i18n';
 
 const auth = useAuth();
 const ui = useUi();
 const route = useRoute();
 
+const themeName = computed(() => (ui.themePref === 'auto' ? t('Auto') : ui.themePref === 'light' ? t('Light') : t('Dark')));
 const liveCount = computed(() => ui.sports.reduce((n, s) => n + s.liveCount, 0));
 
 const items = [
@@ -43,9 +45,9 @@ const items = [
       <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: route.path.startsWith('/account') || route.path.startsWith('/mybets') }">
         <span class="ico"><AppIcon name="user" :size="21" /></span><span class="lbl">{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
       </RouterLink>
-      <button class="item" :aria-label="ui.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'" @click="ui.toggleTheme()">
-        <span class="ico"><AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="21" /></span>
-        <span class="lbl">{{ ui.theme === 'dark' ? $t('Light') : $t('Dark') }}</span>
+      <button class="item" :aria-label="$t('Theme: {name}. Tap to change.', { name: themeName })" @click="ui.toggleTheme()">
+        <span class="ico"><AppIcon :name="ui.theme === 'dark' ? 'moon' : 'sun'" :size="21" /></span>
+        <span class="lbl">{{ themeName }}</span>
       </button>
     </div>
   </nav>

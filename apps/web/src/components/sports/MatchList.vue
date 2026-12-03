@@ -7,10 +7,11 @@ import type { MatchDTO } from '@/api/types';
 import { useLive } from '@/stores/live';
 
 const props = withDefaults(
-  defineProps<{ sport?: string; competition?: string; tab: string; limit?: number; grouped?: boolean; emptyText?: string; sort?: 'time' | 'popular' }>(),
+  defineProps<{ sport?: string; competition?: string; tab: string; limit?: number; grouped?: boolean; emptyText?: string; sort?: 'time' | 'popular'; emptyLink?: { to: string; label: string }; emptyAction?: string }>(),
   { limit: 25, grouped: true, emptyText: 'No matches available right now.' },
 );
 
+const emit = defineEmits<{ emptyAction: [] }>();
 const live = useLive();
 const matches = ref<MatchDTO[]>([]);
 const total = ref(0);
@@ -91,14 +92,22 @@ watch(() => [props.sport, props.competition, props.tab, props.sort], () => load(
 
 <template>
   <div class="list">
-    <div v-if="loading" class="card">
-      <div v-for="i in 5" :key="i" class="skeleton" style="height: 58px; margin: 12px" />
+    <div v-if="loading" class="card sk" aria-busy="true" :aria-label="$t('Loading matches')">
+      <div v-for="i in Math.min(5, limit)" :key="i" class="sk-row">
+        <div class="sk-teams"><span class="skeleton" /><span class="skeleton short" /></div>
+        <div class="sk-odds"><span v-for="j in 3" :key="j" class="skeleton" /></div>
+      </div>
     </div>
     <div v-else-if="error" class="card empty">
       <p>{{ error }}</p>
       <button class="btn btn-sm" @click="load()">{{ $t('Try again') }}</button>
     </div>
-    <div v-else-if="!visible.length" class="card empty">{{ emptyText }}</div>
+    <div v-else-if="!visible.length" class="card empty">
+      <AppIcon :name="sport ?? 'calendar'" :size="28" class="empty-ico" />
+      <p>{{ $t(emptyText) }}</p>
+      <button v-if="emptyAction" class="btn btn-ghost btn-sm" @click="emit('emptyAction')">{{ $t(emptyAction) }}</button>
+      <RouterLink v-else :to="emptyLink?.to ?? '/sports'" class="btn btn-ghost btn-sm">{{ $t(emptyLink?.label ?? 'Browse all sports') }}</RouterLink>
+    </div>
     <template v-else>
       <section v-for="g in groups" :key="g.key" class="card group">
         <header v-if="grouped" class="ghead">
@@ -172,5 +181,48 @@ watch(() => [props.sport, props.competition, props.tab, props.sort], () => load(
 }
 .center {
   text-align: center;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.empty p {
+  margin: 0;
+}
+.empty-ico {
+  color: var(--faint);
+}
+.sk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.sk-row:last-child {
+  border-bottom: 0;
+}
+.sk-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-teams .skeleton {
+  height: 12px;
+  width: 70%;
+}
+.sk-teams .short {
+  width: 50%;
+}
+.sk-odds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.sk-odds .skeleton {
+  height: 44px;
 }
 </style>

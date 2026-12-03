@@ -430,7 +430,19 @@ function done(goToBets: boolean) {
   font-size: 22px;
 }
 .place {
-  min-height: 46px;
+  min-height: 48px;
+}
+/* In the phone sheet the bet button stays in reach at the bottom while the slip scrolls. */
+.slip.embedded {
+  overflow: visible;
+}
+.embedded .place {
+  position: sticky;
+  bottom: 10px;
+  z-index: 2;
+  min-height: 54px;
+  font-size: 16px;
+  box-shadow: 0 -10px 18px var(--surface), 0 8px 20px rgba(255, 61, 110, 0.3);
 }
 .share {
   margin-top: 8px;

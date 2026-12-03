@@ -58,7 +58,7 @@ const heading = computed(() => (leagueName.value ? tr('{league} games', { league
         <RouterLink to="/s/soccer" class="section-link">{{ $t('All football →') }}</RouterLink>
       </div>
       <p class="muted small sub">{{ $t('Live now and kicking off in the next 24 hours, biggest leagues first.') }}</p>
-      <MatchList tab="next24" sport="soccer" sort="popular" :limit="10" empty-text="No football in the next 24 hours." />
+      <MatchList tab="next24" sport="soccer" sort="popular" :limit="10" empty-text="No football in the next 24 hours." :empty-link="{ to: '/s/soccer', label: 'See all upcoming football' }" />
     </section>
 
     <section>

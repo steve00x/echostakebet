@@ -147,7 +147,32 @@ export function listBets(db: DB, userId: number, filter: 'open' | 'settled' | 'a
   const counts = new Map(
     [...countRows('bet_selections'), ...countRows('jackpot_picks')].map((r) => [r.bet_id as number, r.n as number]),
   );
-  return rows.map((b) => ({ ...betSummary(b), selectionCount: counts.get(b.id) ?? 0 }));
+  // Open sports bets carry their legs with live scores, so the list can show progress.
+  const openIds = rows.filter((r) => r.status === 'open' && r.kind !== 'jackpot').map((r) => r.id as number);
+  const legs = new Map<number, ReturnType<typeof legRow>[]>();
+  if (openIds.length) {
+    for (const s of all(
+      db,
+      `SELECT bs.bet_id, bs.id, bs.odds AS placed_odds, bs.status AS sel_status, s.*
+       FROM bet_selections bs JOIN (${SELECTION_SELECT}) s ON s.outcome_id = bs.outcome_id
+       WHERE bs.bet_id IN (${placeholders(openIds.length)}) ORDER BY bs.id`,
+      ...openIds,
+    )) {
+      const list = legs.get(s.bet_id as number) ?? [];
+      list.push(legRow(s));
+      legs.set(s.bet_id as number, list);
+    }
+  }
+  return rows.map((b) => ({ ...betSummary(b), selectionCount: counts.get(b.id) ?? 0, ...(legs.has(b.id) ? { selections: legs.get(b.id) } : {}) }));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function legRow(s: any) {
+  return {
+    id: s.id, matchId: s.match_id, home: s.home, away: s.away, startTime: s.start_time, matchStatus: s.match_status,
+    minute: Math.floor(s.clock), homeScore: s.home_score, awayScore: s.away_score, market: s.market_name, pick: s.label,
+    odds: s.placed_odds, status: s.sel_status,
+  };
 }
 
 export function getBet(db: DB, userId: number, betId: number, now = Date.now()) {

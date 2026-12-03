@@ -42,7 +42,7 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 42px;
+  min-height: 44px;
   width: 100%;
   padding: 0 12px;
   border-radius: var(--r);
