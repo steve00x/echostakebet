@@ -3,7 +3,6 @@
 // Built for ordinary Android phones: capped pixel ratio, one shadow-casting
 // light, shared geometry, and textures drawn once on a canvas (no downloads).
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { POCKETS, TABLE, type AimHit, type Ball, type SimEvent, type Vec } from '@shared/pool';
 import { itemById } from '@shared/pool-items';
 
@@ -22,6 +21,9 @@ const BALL_COLORS: Record<number, string> = {
 
 export interface Look { cloth: string; cue: string; balls: string }
 export type SceneMode = 'play' | 'showcase';
+/** Gameplay camera: straight down, a three-quarter 3D view, or a low cinematic angle. */
+export type CameraView = 'top' | '3d' | 'cinematic';
+export const CAMERA_VIEWS: CameraView[] = ['top', '3d', 'cinematic'];
 
 /** Draws one ball's texture: colour, stripe band and number circles (equirectangular). */
 function ballTexture(n: number, set: string): THREE.CanvasTexture {
@@ -83,10 +85,22 @@ function clothTexture(main: string, accent: string): THREE.CanvasTexture {
   c.width = 1024;
   c.height = 512;
   const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(512, 256, 40, 512, 256, 640);
-  grad.addColorStop(0, accent);
-  grad.addColorStop(1, main);
-  g.fillStyle = grad;
+  g.fillStyle = main;
+  g.fillRect(0, 0, 1024, 512);
+  // Three soft pools of light under the overhead lamps, darker towards the rails.
+  const acc = new THREE.Color(accent);
+  const rgba = (a: number) => 'rgba(' + Math.round(acc.r * 255) + ',' + Math.round(acc.g * 255) + ',' + Math.round(acc.b * 255) + ',' + a + ')';
+  for (const cx of [230, 512, 794]) {
+    const pool = g.createRadialGradient(cx, 256, 10, cx, 256, 330);
+    pool.addColorStop(0, rgba(0.75));
+    pool.addColorStop(1, rgba(0));
+    g.fillStyle = pool;
+    g.fillRect(0, 0, 1024, 512);
+  }
+  const edge = g.createRadialGradient(512, 256, 260, 512, 256, 620);
+  edge.addColorStop(0, 'rgba(0,0,0,0)');
+  edge.addColorStop(1, 'rgba(0,0,0,0.35)');
+  g.fillStyle = edge;
   g.fillRect(0, 0, 1024, 512);
   const img = g.getImageData(0, 0, 1024, 512);
   for (let i = 0; i < img.data.length; i += 4) {
@@ -113,55 +127,180 @@ function clothTexture(main: string, accent: string): THREE.CanvasTexture {
   return tex;
 }
 
-/** Dark walnut: long sinuous grain lines over a rich brown, for polished rails. */
-function woodTexture(): THREE.CanvasTexture {
+/**
+ * The reflections: a matte black room with a bar of bright lamps over the table
+ * and two faint wall strips. Black lacquer then shows clean lamp streaks (like a
+ * real lounge) instead of a grey studio wash.
+ */
+function studioEnvironment(): THREE.Scene {
+  const env = new THREE.Scene();
+  const room = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 12), new THREE.MeshBasicMaterial({ color: '#040504', side: THREE.BackSide }));
+  room.position.y = 2;
+  env.add(room);
+  const panel = (w: number, h: number, power: number, color = '#fff3dc') =>
+    new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+  for (const x of [-0.8, 0, 0.8]) {
+    const lamp = panel(0.55, 0.2, 3.5);
+    lamp.rotation.x = Math.PI / 2;
+    lamp.position.set(x, 1.4, 0);
+    env.add(lamp);
+  }
+  // A long, soft glow from the lamp bar's housing.
+  const bar = panel(2.4, 0.5, 0.15);
+  bar.rotation.x = Math.PI / 2;
+  bar.position.set(0, 1.6, 0);
+  env.add(bar);
+  // Faint wall strips: a thin highlight along the rails' sides.
+  for (const z of [-5.9, 5.9]) {
+    const strip = panel(8, 0.14, 1.4, '#e8efe9');
+    strip.position.set(0, 1.1, z);
+    env.add(strip);
+  }
+  return env;
+}
+
+/** Dark oak floor planks, staggered, with a faint grain. */
+function plankTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 256;
+  c.width = c.height = 1024;
   const g = c.getContext('2d')!;
-  const base = g.createLinearGradient(0, 0, 0, 256);
-  base.addColorStop(0, '#3a2115');
-  base.addColorStop(0.5, '#4a2a19');
-  base.addColorStop(1, '#2e1a10');
-  g.fillStyle = base;
-  g.fillRect(0, 0, 1024, 256);
-  for (let i = 0; i < 70; i++) {
-    const y0 = Math.random() * 256;
-    const amp = 2 + Math.random() * 7;
-    const freq = 0.004 + Math.random() * 0.01;
-    const ph = Math.random() * 6.28;
-    g.strokeStyle = Math.random() < 0.5 ? 'rgba(18,8,4,' + (0.25 + Math.random() * 0.35) + ')' : 'rgba(120,70,40,' + (0.12 + Math.random() * 0.2) + ')';
-    g.lineWidth = 0.6 + Math.random() * 2.4;
-    g.beginPath();
-    for (let x = 0; x <= 1024; x += 8) {
-      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph) * amp * 0.25;
-      if (x === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+  const rowH = 64;
+  for (let row = 0; row < 1024 / rowH; row++) {
+    let x = -Math.random() * 300;
+    while (x < 1024) {
+      const len = 260 + Math.random() * 320;
+      const l = 14 + Math.random() * 10;
+      g.fillStyle = 'hsl(' + (24 + Math.random() * 8) + ',35%,' + l * 0.55 + '%)';
+      g.fillRect(x, row * rowH, len, rowH);
+      for (let k = 0; k < 6; k++) {
+        g.strokeStyle = 'rgba(0,0,0,' + (0.12 + Math.random() * 0.15) + ')';
+        g.lineWidth = 1;
+        const y = row * rowH + 6 + Math.random() * (rowH - 12);
+        g.beginPath();
+        g.moveTo(x, y);
+        g.bezierCurveTo(x + len * 0.3, y + 3, x + len * 0.6, y - 3, x + len, y + 1);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(0,0,0,0.6)';
+      g.fillRect(x, row * rowH, 2, rowH);
+      x += len;
     }
-    g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.65)';
+    g.fillRect(0, row * rowH, 1024, 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
   tex.anisotropy = 8;
   return tex;
 }
 
-/** The floor under the table: a dark vignette so the table glows in the middle. */
-function floorTexture(): THREE.CanvasTexture {
+/** A charcoal rug with a thin gold border. */
+function rugTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 768;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#1b1c1b';
+  g.fillRect(0, 0, 1024, 768);
+  const img = g.getImageData(0, 0, 1024, 768);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const k = (Math.random() - 0.5) * 16;
+    img.data[i] = img.data[i]! + k;
+    img.data[i + 1] = img.data[i + 1]! + k;
+    img.data[i + 2] = img.data[i + 2]! + k;
+  }
+  g.putImageData(img, 0, 0);
+  g.strokeStyle = 'rgba(214,180,106,0.55)';
+  g.lineWidth = 6;
+  g.strokeRect(34, 34, 1024 - 68, 768 - 68);
+  g.lineWidth = 2;
+  g.strokeRect(54, 54, 1024 - 108, 768 - 108);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Vertical walnut slats with dark gaps, for the feature wall. */
+function slatTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(256, 256, 20, 256, 256, 256);
-  grad.addColorStop(0, '#2a1e17');
-  grad.addColorStop(0.5, '#140e0b');
-  grad.addColorStop(1, '#070908');
-  g.fillStyle = grad;
+  g.fillStyle = '#050403';
   g.fillRect(0, 0, 512, 512);
+  for (let x = 0; x < 512; x += 32) {
+    const grad = g.createLinearGradient(x, 0, x + 26, 0);
+    grad.addColorStop(0, '#2a1a10');
+    grad.addColorStop(0.5, '#3b2516');
+    grad.addColorStop(1, '#22150d');
+    g.fillStyle = grad;
+    g.fillRect(x + 3, 0, 26, 512);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** An abstract emerald-and-gold canvas for the framed art. */
+function artTexture(seed: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 320;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0c1210';
+  g.fillRect(0, 0, 256, 320);
+  for (let i = 0; i < 7; i++) {
+    const r = 30 + ((seed * 37 + i * 53) % 90);
+    const x = (seed * 71 + i * 97) % 256;
+    const y = (seed * 43 + i * 61) % 320;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, i % 3 === 0 ? 'rgba(214,180,106,0.85)' : i % 3 === 1 ? 'rgba(7,91,60,0.9)' : 'rgba(57,221,160,0.45)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 320);
+  }
+  g.strokeStyle = 'rgba(214,180,106,0.7)';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(20, 260 - seed * 20);
+  g.bezierCurveTo(90, 120, 170, 300, 236, 80 + seed * 30);
+  g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/** A soft round glow (collision sparks and the pocket flash). */
+function glowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,246,220,0.55)');
+  grad.addColorStop(1, 'rgba(255,240,200,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+/** The dark, soft contact shadow right under a ball. */
+function contactShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.35, 'rgba(0,0,0,0.5)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
 
 /** A guide line from `from` along `dir`, at most `len` long, stopping at the cushions. */
 function onCloth(from: Vec, dir: Vec, len: number): Vec {
@@ -178,6 +317,9 @@ function onCloth(from: Vec, dir: Vec, len: number): Vec {
 }
 
 interface Drop { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t0: number }
+/** A short-lived effect: a collision glint or a pocket flash. */
+interface Fx { obj: THREE.Mesh | THREE.Sprite; t0: number; dur: number; scale0: number; scale1: number; opacity: number }
+const DROP_MS = 460;
 
 export class PoolScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -193,7 +335,27 @@ export class PoolScene {
   private handRing: THREE.Mesh;
   private kitchenZone: THREE.Mesh;
   private felt!: THREE.Mesh;
-  private trimMats: THREE.MeshPhysicalMaterial[] = [];
+  private shadows = new Map<number, THREE.Mesh>();
+  private shadowGeo = new THREE.PlaneGeometry(R * 3.4, R * 3.4);
+  private shadowTex = contactShadowTexture();
+  private glowTex = glowTexture();
+  private fx: Fx[] = [];
+  private key!: THREE.DirectionalLight;
+  private lamps: THREE.PointLight[] = [];
+  private keyBase = new THREE.Vector3(0.2, 3, 0.5);
+  /** Light response: a brief brightening on strikes and a gently swinging lamp. */
+  private kick = { t0: 0, amount: 0 };
+  private sway = { t0: 0, amp: 0 };
+  private shake = { t0: 0, amp: 0 };
+  private view: CameraView = '3d';
+  /** Where the camera is heading and where it is now (it glides between views). */
+  private camGoal = { pos: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+  private camCur = { pos: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+  private camSnap = true;
+  private shakeOff = new THREE.Vector3();
+  private cine = 0;
+  private lastFrame = performance.now();
+  private lowEnd: boolean;
   private raf = 0;
   private running = true;
   private mode: SceneMode;
@@ -208,23 +370,30 @@ export class PoolScene {
   private aimDir: Vec | null = null;
   private portrait = false;
 
-  constructor(private canvas: HTMLCanvasElement, look: Look, mode: SceneMode = 'play') {
+  constructor(private canvas: HTMLCanvasElement, look: Look, mode: SceneMode = 'play', view: CameraView = '3d') {
     this.mode = mode;
+    this.view = view;
     this.look = look;
     const lowEnd = (navigator.hardwareConcurrency ?? 4) <= 4;
+    this.lowEnd = lowEnd;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowEnd ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.82;
+    this.renderer.toneMappingExposure = 0.9;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color('#0b0806');
+    this.scene.background = new THREE.Color('#050605');
     // Reflections on the balls and the lacquered rails, without any image files.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    // Faint overall: strong studio reflections turned the black rails silver and the felt pale.
-    this.scene.environmentIntensity = 0.28;
+    const env = studioEnvironment();
+    this.scene.environment = pmrem.fromScene(env, 0.02).texture;
+    this.scene.environmentIntensity = 0.9;
+    env.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      (m.material as THREE.Material | undefined)?.dispose();
+    });
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(mode === 'showcase' ? 34 : 38, 1, 0.05, 30);
@@ -267,12 +436,13 @@ export class PoolScene {
   // ---------- building the table ----------
 
   private buildLights() {
-    this.scene.add(new THREE.HemisphereLight('#f5f1e7', '#0a0d0c', 0.18));
-    // The pool lamp: a warm key light over the table that casts the shadows...
-    const key = new THREE.DirectionalLight('#fff4dc', 1.55);
-    key.position.set(0.3, 3, 0.6);
+    this.scene.add(new THREE.HemisphereLight('#f5f1e7', '#050605', 0.12));
+    // The pool lamp: a warm overhead key light that casts the soft shadows...
+    const key = new THREE.DirectionalLight('#fff4e0', 1.7);
+    key.position.copy(this.keyBase);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    const size = this.lowEnd ? 1024 : 2048;
+    key.shadow.mapSize.set(size, size);
     key.shadow.camera.left = -1.6;
     key.shadow.camera.right = 1.6;
     key.shadow.camera.top = 1.0;
@@ -280,12 +450,16 @@ export class PoolScene {
     key.shadow.camera.near = 1;
     key.shadow.camera.far = 5;
     key.shadow.bias = -0.0004;
-    key.shadow.radius = 4;
+    key.shadow.normalBias = 0.002;
+    key.shadow.radius = 5;
+    this.key = key;
     this.scene.add(key);
-    // ...and two soft fill lights from the lamp's ends.
-    for (const x of [-0.55, 0.55]) {
-      const p = new THREE.PointLight('#ffe9c2', 0.6, 2.2, 2);
-      p.position.set(x, 1.25, 0);
+    // ...and the three lamps in the bar above the table, for the highlights on the balls.
+    this.lamps = [];
+    for (const x of [-0.8, 0, 0.8]) {
+      const p = new THREE.PointLight('#ffeccc', 0.5, 2.4, 2);
+      p.position.set(x, 1.2, 0);
+      this.lamps.push(p);
       this.scene.add(p);
     }
   }
@@ -315,16 +489,16 @@ export class PoolScene {
       uv[i * 2 + 1] = (pos.getY(i) + ey) / (2 * ey);
     }
     feltGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const feltMat = new THREE.MeshStandardMaterial({ map: clothTexture(cloth.colors.main, cloth.colors.accent), roughness: 0.92, metalness: 0 });
+    const feltMat = new THREE.MeshStandardMaterial({ map: clothTexture(cloth.colors.main, cloth.colors.accent), roughness: 0.95, metalness: 0, envMapIntensity: 0.35 });
     this.felt = new THREE.Mesh(feltGeo, feltMat);
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
     this.scene.add(this.felt);
 
-    // Pocket holes: deep and black, with a leather liner and chrome caps on the rail.
+    // Pocket holes: deep and black, with a leather liner and gold caps on the rail.
     const holeMat = new THREE.MeshBasicMaterial({ color: '#000000' });
-    const liner = new THREE.MeshStandardMaterial({ color: '#0b0806', roughness: 0.7, envMapIntensity: 0.2 });
-    const chrome = new THREE.MeshStandardMaterial({ color: '#dfe3e6', metalness: 1, roughness: 0.16, envMapIntensity: 3.2 });
+    const liner = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 0.95, envMapIntensity: 0.02 });
+    const gold = new THREE.MeshStandardMaterial({ color: '#d6b46a', metalness: 1, roughness: 0.22, envMapIntensity: 1.7 });
     const outerX = HL + CUSHION + RAIL;
     const outerZ = HW + CUSHION + RAIL;
     POCKETS.forEach((p, i) => {
@@ -338,15 +512,21 @@ export class PoolScene {
       bottom.rotation.x = -Math.PI / 2;
       bottom.position.set(p.x, -0.088, p.y);
       this.scene.add(bottom);
+      // The rail is cut away over the pocket: a black opening (balls still draw over it).
+      const open = new THREE.Mesh(new THREE.CircleGeometry(r + 0.004, 40), new THREE.MeshBasicMaterial({ color: '#000000', depthWrite: false }));
+      open.rotation.x = -Math.PI / 2;
+      open.position.set(p.x, RAIL_TOP + 0.0004, p.y);
+      open.renderOrder = 1;
+      this.scene.add(open);
       const lip = new THREE.Mesh(new THREE.TorusGeometry(r + 0.004, 0.007, 10, 40), liner);
       lip.rotation.x = Math.PI / 2;
       lip.position.set(p.x, RAIL_TOP - 0.006, p.y);
       this.scene.add(lip);
-      // A polished chrome cap around the outer side of the pocket, over the rail.
+      // A polished gold cap around the outer side of the pocket, over the rail.
       const sx = Math.sign(p.x) || 0;
       const sz = Math.sign(p.y);
       const arc = side ? Math.PI : Math.PI * 1.5;
-      const cap = new THREE.Mesh(new THREE.TorusGeometry(r + 0.022, 0.012, 12, 48, arc), chrome);
+      const cap = new THREE.Mesh(new THREE.TorusGeometry(r + 0.022, 0.012, 12, 48, arc), gold);
       cap.scale.set(1, 1, 0.55); // flatter than round tube, like a pressed cap
       const g = new THREE.Group();
       cap.rotation.x = -Math.PI / 2;
@@ -377,14 +557,11 @@ export class PoolScene {
     }
     for (const sx of [-1, 1]) addCushion(sx * HL, sx * (HL + CUSHION), -HW + cm, HW - cm);
 
-    // The rails: polished dark walnut with visible grain.
-    const grainLong = woodTexture();
-    const grainShort = woodTexture();
-    grainShort.center.set(0.5, 0.5);
-    grainShort.rotation = Math.PI / 2;
-    const woodMat = (map: THREE.Texture) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.42, clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 0.55 });
-    const railLong = woodMat(grainLong);
-    const railShort = woodMat(grainShort);
+    // The rails: deep black lacquer (clear-coated, so the lamps reflect in it).
+    // Satin lacquer: seen from straight above, a mirror finish reflects the lamps and turns the black silver.
+    const lacquer = new THREE.MeshPhysicalMaterial({ color: '#070808', roughness: 0.55, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.32, envMapIntensity: 0.35, specularIntensity: 0.4 });
+    const railLong = lacquer;
+    const railShort = lacquer;
     const railH = 0.09;
     const addRail = (w: number, d: number, x: number, z: number, mat: THREE.Material) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, railH, d), mat);
@@ -397,6 +574,16 @@ export class PoolScene {
     addRail(2 * outerX, RAIL, 0, -(HW + CUSHION + RAIL / 2), railLong);
     addRail(RAIL, 2 * (HW + CUSHION), HL + CUSHION + RAIL / 2, 0, railShort);
     addRail(RAIL, 2 * (HW + CUSHION), -(HL + CUSHION + RAIL / 2), 0, railShort);
+    // A thin gold inlay line running round the rails.
+    const inlay = (w: number, d: number, x: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.0016, d), gold);
+      m.position.set(x, RAIL_TOP + 0.0006, z);
+      this.scene.add(m);
+    };
+    const iz = HW + CUSHION + RAIL * 0.72;
+    const ix = HL + CUSHION + RAIL * 0.72;
+    for (const sz of [-1, 1]) inlay(2 * ix + 0.004, 0.004, 0, sz * iz);
+    for (const sx of [-1, 1]) inlay(0.004, 2 * iz, sx * ix, 0);
     // Mother-of-pearl sight dots.
     const pearl = new THREE.MeshPhysicalMaterial({ color: BRAND.ivory, roughness: 0.2, clearcoat: 1, iridescence: 0.6 });
     const dotGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.002, 16);
@@ -410,17 +597,17 @@ export class PoolScene {
     for (let k = 1; k <= 7; k++) if (k !== 4) for (const sz of [-1, 1]) dot(-HL + (k * TABLE.length) / 8, sz * dz);
     for (let k = 1; k <= 3; k++) for (const sx of [-1, 1]) dot(sx * dx, -HW + (k * TABLE.width) / 4);
 
-    // The apron under the rails, in the same wood, with a chrome stripe all round.
+    // The apron under the rails, in the same black, with a gold stripe all round.
     const apronH = 0.2;
     const apron = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.03, apronH, 2 * outerZ - 0.03), railLong);
     apron.position.set(0, RAIL_TOP - railH - apronH / 2, 0);
     apron.castShadow = true;
     this.scene.add(apron);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.02, 0.014, 2 * outerZ - 0.02), chrome);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.02, 0.012, 2 * outerZ - 0.02), gold);
     stripe.position.set(0, RAIL_TOP - railH - 0.045, 0);
     this.scene.add(stripe);
-    // Two wide pedestals with chrome pillars and curved chrome feet (seen in the showcase).
-    const dark = new THREE.MeshPhysicalMaterial({ map: grainShort, color: '#7a6a60', roughness: 0.45, clearcoat: 0.7, envMapIntensity: 0.5 });
+    // Two wide black pedestals with gold pillars and curved gold feet (seen in the showcase).
+    const dark = new THREE.MeshPhysicalMaterial({ color: '#0d0f0e', roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.1, envMapIntensity: 0.9 });
     const legTop = RAIL_TOP - railH - apronH;
     const legH = 0.5;
     for (const sx of [-1, 1]) {
@@ -429,23 +616,147 @@ export class PoolScene {
       ped.castShadow = true;
       this.scene.add(ped);
       for (const off of [-0.05, 0.05]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.018, legH, 0.03), chrome);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.018, legH, 0.03), gold);
         pillar.position.set(sx * (outerX - 0.42) + off, legTop - legH / 2, outerZ - 0.18 + 0.001);
         this.scene.add(pillar);
         const pillar2 = pillar.clone();
         pillar2.position.z = -(outerZ - 0.18 + 0.001);
         this.scene.add(pillar2);
       }
-      const foot = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 40, Math.PI * 0.5), chrome);
+      const foot = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 40, Math.PI * 0.5), gold);
       foot.rotation.set(0, Math.PI / 2, Math.PI * 0.75);
       foot.position.set(sx * (outerX - 0.42), legTop - legH + 0.02, 0);
       this.scene.add(foot);
     }
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.85 }));
+    this.buildRoom(legTop - legH);
+  }
+
+  /**
+   * The lounge around the table: oak floor, a rug, four dark walls (walnut
+   * slats and plaster) with warm LED coves, a bar shelf, framed art, a cue rack,
+   * a sideboard, a lit doorway, pendant lamps and ceiling downlights. Walls face
+   * inwards only, so a camera outside the room simply sees through them.
+   */
+  private buildRoom(floorY: number) {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.55, envMapIntensity: 0.5 }));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = legTop - legH;
+    floor.position.y = floorY;
     floor.receiveShadow = true;
     this.scene.add(floor);
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 2.9), new THREE.MeshStandardMaterial({ map: rugTexture(), roughness: 1, envMapIntensity: 0.1 }));
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.y = floorY + 0.004;
+    rug.receiveShadow = true;
+    this.scene.add(rug);
+
+    const H = 3.4;
+    const WX = 2.7;
+    const WZ = 2.1;
+    const add = (m: THREE.Object3D, x: number, y: number, z: number) => {
+      m.position.set(x, y, z);
+      this.scene.add(m);
+      return m;
+    };
+    const glow = (power: number, color = '#ffd49a') => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) });
+    const gold = new THREE.MeshStandardMaterial({ color: '#d6b46a', metalness: 1, roughness: 0.25, envMapIntensity: 1.5 });
+    const lacquer = new THREE.MeshPhysicalMaterial({ color: '#0b0d0c', roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.15, envMapIntensity: 0.8 });
+    const slatMat = (len: number) => {
+      const t = slatTexture();
+      t.repeat.set(len * 1.5, 3);
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, envMapIntensity: 0.4 });
+    };
+    const plasterMat = new THREE.MeshStandardMaterial({ color: '#1a1714', roughness: 0.95 });
+    // Walls: -x and +x walnut slats, -z and +z plaster.
+    const wall = (w: number, mat: THREE.Material, x: number, z: number, rotY: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat);
+      m.rotation.y = rotY;
+      add(m, x, floorY + H / 2, z);
+    };
+    wall(2 * WZ, slatMat(2 * WZ), -WX, 0, Math.PI / 2);
+    wall(2 * WZ, slatMat(2 * WZ), WX, 0, -Math.PI / 2);
+    wall(2 * WX, plasterMat, 0, -WZ, 0);
+    wall(2 * WX, plasterMat, 0, WZ, Math.PI);
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(2 * WX, 2 * WZ), new THREE.MeshStandardMaterial({ color: '#0c0c0b', roughness: 1 }));
+    ceiling.rotation.x = Math.PI / 2;
+    add(ceiling, 0, floorY + H, 0);
+    // Recessed ceiling downlights.
+    const spotGeo = new THREE.CircleGeometry(0.07, 20);
+    const spotMat = glow(3, '#fff1d8');
+    for (const x of [-2.0, -0.7, 0.7, 2.0]) {
+      for (const z of [-1.5, 1.5]) {
+        const d = new THREE.Mesh(spotGeo, spotMat);
+        d.rotation.x = Math.PI / 2;
+        add(d, x, floorY + H - 0.002, z);
+      }
+    }
+    // Warm LED coves round all four walls, high up and along the skirting.
+    for (const [y, p] of [[floorY + 1.3, 2.4], [floorY + 0.06, 1.2]] as const) {
+      const m = glow(p);
+      for (const sx of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 2 * WZ), m), sx * (WX - 0.02), y, 0);
+      for (const sz of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(2 * WX, 0.012, 0.012), m), 0, y, sz * (WZ - 0.02));
+    }
+
+    // +x wall: a backlit bar shelf with bottles.
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.75, 1.9), glow(0.55, '#ffc98a')), WX - 0.015, floorY + 1.3, 0);
+    for (const y of [floorY + 1.0, floorY + 1.38]) {
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 2.0), lacquer), WX - 0.11, y, 0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.03, 2.0), gold), WX - 0.222, y, 0);
+      const bottleCols = ['#3b1f0e', '#0e3b26', '#5a2c0c', '#1c1c24', '#6b4a1a', '#112b3b', '#3a0e14'];
+      for (let i = 0; i < 9; i++) {
+        const h = 0.2 + ((i * 7) % 5) * 0.025;
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.038, h, 14), new THREE.MeshPhysicalMaterial({ color: bottleCols[i % bottleCols.length], roughness: 0.08, clearcoat: 1, transmission: 0, envMapIntensity: 1.2 }));
+        add(b, WX - 0.12, y + 0.015 + h / 2, -0.85 + i * 0.21);
+      }
+    }
+    // A black cabinet with gold trim under the shelf.
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.8, 2.0), lacquer), WX - 0.23, floorY + 0.4, 0).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 2.02), gold), WX - 0.23, floorY + 0.805, 0);
+
+    // -z wall: a doorway into a warmly lit room, and framed art.
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.03), lacquer), 1.6, floorY + 1.1, -WZ + 0.015);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(1.06, 2.1), glow(0.32, '#ffcf9a')), 1.6, floorY + 1.05, -WZ + 0.035);
+    for (const [i, x] of [[0, -1.4], [1, -0.3]] as const) {
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.9, 0.03), gold), x, floorY + 1.55, -WZ + 0.015);
+      add(new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.82), new THREE.MeshStandardMaterial({ map: artTexture(i + 1), roughness: 0.8 })), x, floorY + 1.55, -WZ + 0.032);
+    }
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 0.36), lacquer), -0.85, floorY + 0.25, -WZ + 0.19).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.012, 0.37), gold), -0.85, floorY + 0.505, -WZ + 0.19);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.01, 0.01), glow(1.6)), -0.85, floorY + 0.02, -WZ + 0.37);
+
+    // +z wall: a gold cue rack with cues.
+    const rackMat = gold;
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), rackMat), 0, floorY + 1.55, WZ - 0.04);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), rackMat), 0, floorY + 0.35, WZ - 0.04);
+    const cueWood = new THREE.MeshPhysicalMaterial({ color: '#d8b880', roughness: 0.35, clearcoat: 0.8 });
+    const cueButt = new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: 0.3, clearcoat: 1 });
+    for (let i = 0; i < 6; i++) {
+      const x = -0.45 + i * 0.18;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.01, 0.95, 10), cueWood), x, floorY + 1.05, WZ - 0.06);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.5, 10), cueButt), x, floorY + 0.33, WZ - 0.06);
+    }
+
+    // -x wall: a black sideboard with gold trim and a small lamp.
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 1.5), lacquer), -WX + 0.22, floorY + 0.36, 1.0).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.012, 1.52), gold), -WX + 0.22, floorY + 0.725, 1.0);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.16, 24, 1, true), glow(1.1, '#ffd9a6')), -WX + 0.22, floorY + 1.02, 1.45);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 8), gold), -WX + 0.22, floorY + 0.84, 1.45);
+
+    // Pendant globe lamps hanging near the far walls (never over the table, so they never block the view).
+    const globe = new THREE.SphereGeometry(0.1, 20, 14);
+    const globeMat = glow(2.2, '#ffe2b8');
+    const cord = new THREE.CylinderGeometry(0.004, 0.004, 1.2, 6);
+    for (const [x, z] of [[2.0, -1.45], [2.0, 1.45], [-1.9, -1.5], [0.4, -1.5]] as const) {
+      add(new THREE.Mesh(globe, globeMat), x, floorY + H - 1.3, z);
+      add(new THREE.Mesh(cord, gold), x, floorY + H - 0.6, z);
+    }
+    // Soft wall-wash lights so the room reads but stays dim (the table is the star).
+    if (!this.lowEnd) {
+      for (const [x, z, i] of [[WX - 0.7, 0, 1.3], [0, -WZ + 0.7, 1.2], [-WX + 0.7, 0.8, 0.8]] as const) {
+        const p = new THREE.PointLight('#ffcf94', i, 3.4, 2);
+        p.position.set(x, floorY + 1.7, z);
+        this.scene.add(p);
+      }
+    } else this.scene.add(new THREE.AmbientLight('#ffe9c8', 0.12));
   }
 
   private buildCue() {
@@ -482,13 +793,19 @@ export class PoolScene {
       seen.add(b.n);
       let m = this.balls.get(b.n);
       if (!m) {
-        const mat = new THREE.MeshPhysicalMaterial({ map: ballTexture(b.n, this.look.balls), roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.04, metalness: 0, envMapIntensity: 2.2 });
+        const mat = new THREE.MeshPhysicalMaterial({ map: ballTexture(b.n, this.look.balls), roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, metalness: 0, envMapIntensity: 1.5 });
         m = new THREE.Mesh(this.ballGeo, mat);
         m.castShadow = true;
+        m.renderOrder = 2;
         // A random starting turn so the numbers aren't all facing up.
         m.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
         this.balls.set(b.n, m);
         this.scene.add(m);
+        const sh = new THREE.Mesh(this.shadowGeo, new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false, opacity: 0.6 }));
+        sh.rotation.x = -Math.PI / 2;
+        sh.renderOrder = 1;
+        this.shadows.set(b.n, sh);
+        this.scene.add(sh);
       }
       m.visible = b.on;
       m.scale.setScalar(1);
@@ -508,6 +825,8 @@ export class PoolScene {
     const keep = new Set<THREE.Object3D>([this.aimLine, this.objLine, this.cueLine, this.ghost, this.handRing, this.kitchenZone]);
     for (const child of [...this.scene.children]) if (!keep.has(child)) this.scene.remove(child);
     this.balls.clear();
+    this.shadows.clear();
+    this.fx = [];
     this.cue = new THREE.Group();
     this.buildLights();
     this.buildTable();
@@ -588,6 +907,8 @@ export class PoolScene {
   /** The cue strikes, then the balls move through the recorded frames. */
   play(frames: number[][], order: number[], events: SimEvent[], power: number, done: () => void, onEvent?: (e: SimEvent) => void) {
     this.strikeAnim = { t0: performance.now(), from: 0.012 + power * 0.16 };
+    this.kick = { t0: performance.now() + 90, amount: 0.06 + power * 0.14 };
+    if (power > 0.55) this.sway = { t0: performance.now() + 90, amp: (power - 0.45) * 0.12 };
     const startAt = performance.now() + 95;
     setTimeout(() => {
       this.strikeAnim = null;
@@ -640,7 +961,7 @@ export class PoolScene {
               best = p;
             }
           }
-          this.drops.push({ mesh: m, from: m.position.clone(), to: new THREE.Vector3(best.x, -0.06, best.y), t0: performance.now() });
+          this.drops.push({ mesh: m, from: m.position.clone(), to: new THREE.Vector3(best.x, -0.07, best.y), t0: performance.now() });
         } else m.visible = false;
       }
       this.lastPos.set(n, { x, y });
@@ -654,31 +975,215 @@ export class PoolScene {
     const h = this.canvas.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.portrait = h > w * 1.05;
+    this.camera.updateProjectionMatrix();
+    const portrait = h > w * 1.05;
+    // Turning the phone: jump to the new framing rather than swinging through the room.
+    if (portrait !== this.portrait) this.camSnap = true;
+    this.portrait = portrait;
     this.fitCamera();
   }
 
+  /** Switches the gameplay camera; the camera glides to the new view. */
+  setView(view: CameraView) {
+    if (view === this.view) return;
+    this.view = view;
+    this.fitCamera();
+  }
+  get cameraView() {
+    return this.view;
+  }
+
   private fitCamera() {
-    const fov = (this.camera.fov * Math.PI) / 180;
-    const t = Math.tan(fov / 2);
+    const V = THREE.Vector3;
     if (this.mode === 'showcase') {
       this.camera.position.set(2.2, 0.95, 1.7);
-      this.camera.lookAt(0, -0.12, 0);
+      this.camera.lookAt(0, -0.02, 0);
       return;
     }
-    // Long side of the table along the screen's long side; a slight tilt for depth.
-    const along = 2 * (HL + CUSHION) + 0.12;
-    const across = 2 * (HW + CUSHION) + 0.12;
-    const [vert, horiz] = this.portrait ? [along, across] : [across, along];
-    const d = Math.max(vert / 2 / t, horiz / 2 / (t * this.camera.aspect)) * 1.02;
-    if (this.portrait) {
-      this.camera.up.set(1, 0, 0);
-      this.camera.position.set(-d * 0.1, d, 0);
-    } else {
-      this.camera.up.set(0, 0, -1);
-      this.camera.position.set(0, d, d * 0.1);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const t = Math.tan(fov / 2);
+    if (this.view === 'top') {
+      // Long side of the table along the screen's long side; a slight tilt for depth.
+      const along = 2 * (HL + CUSHION) + 0.12;
+      const across = 2 * (HW + CUSHION) + 0.12;
+      const [vert, horiz] = this.portrait ? [along, across] : [across, along];
+      const d = Math.max(vert / 2 / t, horiz / 2 / (t * this.camera.aspect)) * 1.02;
+      if (this.portrait) this.setGoal(new V(-d * 0.1, d, 0), new V(), new V(1, 0, 0));
+      else this.setGoal(new V(0, d, d * 0.1), new V(), new V(0, 0, -1));
+      return;
     }
-    this.camera.lookAt(0, 0, 0);
+    // 3D: about 55° above the cloth, from behind the head of the table (portrait)
+    // or its long side (landscape). Cinematic: lower, about 34°.
+    const el = ((this.view === '3d' ? 55 : 34) * Math.PI) / 180;
+    const back = this.portrait ? new V(-1, 0, 0) : new V(0, 0, 1);
+    const fwd = back.clone().negate();
+    const dir = back.clone().multiplyScalar(Math.cos(el)).add(new V(0, Math.sin(el), 0));
+    // The whole table must fit: its rail corners and the bottom of the apron.
+    const ox = HL + CUSHION + RAIL;
+    const oz = HW + CUSHION + RAIL;
+    const pts: THREE.Vector3[] = [];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) pts.push(new V(sx * ox, RAIL_TOP, sz * oz), new V(sx * ox, RAIL_TOP - 0.3, sz * oz));
+    // Leave room at the top of the screen for the room behind the table.
+    const top = this.view === '3d' ? (this.portrait ? 0.72 : 0.6) : 0.62;
+    const bottom = -0.94;
+    const side = 0.95;
+    const probe = this.camera.clone();
+    probe.up.set(0, 1, 0);
+    const target = new V();
+    const box = (d: number) => {
+      probe.position.copy(target).addScaledVector(dir, d);
+      probe.lookAt(target);
+      probe.updateMatrixWorld();
+      let ymin = Infinity;
+      let ymax = -Infinity;
+      let xmax = 0;
+      for (const p of pts) {
+        const q = p.clone().project(probe);
+        ymin = Math.min(ymin, q.y);
+        ymax = Math.max(ymax, q.y);
+        xmax = Math.max(xmax, Math.abs(q.x));
+      }
+      return { ymin, ymax, xmax };
+    };
+    let d = 3;
+    for (let iter = 0; iter < 5; iter++) {
+      let lo = 0.6;
+      let hi = 16;
+      for (let i = 0; i < 26; i++) {
+        const mid = (lo + hi) / 2;
+        const b = box(mid);
+        if (b.xmax <= side && b.ymax - b.ymin <= top - bottom) hi = mid;
+        else lo = mid;
+      }
+      d = hi;
+      const b = box(d);
+      // Sit the table low on the screen: any spare height goes to the room above it.
+      const off = b.ymin - bottom;
+      target.addScaledVector(fwd, (off * d * t) / Math.sin(el));
+    }
+    this.setGoal(target.clone().addScaledVector(dir, d), target, new V(0, 1, 0));
+  }
+
+  private setGoal(pos: THREE.Vector3, target: THREE.Vector3, up: THREE.Vector3) {
+    this.camGoal.pos.copy(pos);
+    this.camGoal.target.copy(target);
+    this.camGoal.up.copy(up);
+  }
+
+  /** Glides the camera towards its goal; in cinematic view it drifts a little while balls run. */
+  private updateCamera(now: number, dt: number) {
+    const k = this.camSnap ? 1 : 1 - Math.exp(-dt / 170);
+    this.camSnap = false;
+    let gp = this.camGoal.pos;
+    if (this.view === 'cinematic') {
+      this.cine += ((this.playing ? 1 : 0) - this.cine) * (1 - Math.exp(-dt / 700));
+      if (this.cine > 0.002) {
+        const off = gp.clone().sub(this.camGoal.target);
+        off.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.05 * this.cine * Math.sin(now / 1900));
+        off.multiplyScalar(1 - 0.035 * this.cine);
+        gp = off.add(this.camGoal.target);
+      }
+    } else this.cine = 0;
+    this.camCur.pos.lerp(gp, k);
+    this.camCur.target.lerp(this.camGoal.target, k);
+    this.camCur.up.lerp(this.camGoal.up, k).normalize();
+    this.camera.position.copy(this.camCur.pos).add(this.shakeOff);
+    this.camera.up.copy(this.camCur.up);
+    this.camera.lookAt(this.camCur.target);
+  }
+
+  // ---------- effects ----------
+
+  /** Sparks on hard collisions, a flash at the pocket, a tiny camera shake on a big break. */
+  private effect(e: SimEvent, now: number) {
+    if ((e.kind === 'ball' || e.kind === 'cue') && e.m !== undefined && e.speed > 0.6) {
+      const a = this.balls.get(e.n);
+      const b = this.balls.get(e.m);
+      if (!a || !b) return;
+      const k = Math.min(1, e.speed / 4);
+      const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: '#fff6e0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35 + k * 0.5 }));
+      spark.position.set((a.position.x + b.position.x) / 2, R * 1.05, (a.position.z + b.position.z) / 2);
+      spark.renderOrder = 7;
+      this.scene.add(spark);
+      this.fx.push({ obj: spark, t0: now, dur: 150 + k * 120, scale0: R * 1.2, scale1: R * (2.2 + k * 2.6), opacity: 0.35 + k * 0.5 });
+      if (e.speed > 3.2 && this.mode === 'play') this.shake = { t0: now, amp: Math.min(0.006, (e.speed - 3) * 0.0016) };
+      if (e.speed > 2) this.kick = { t0: now, amount: Math.max(this.currentKick(now), Math.min(0.08, e.speed * 0.012)) };
+    } else if (e.kind === 'pocket' && e.m !== undefined) {
+      const p = POCKETS[e.m];
+      if (!p) return;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.068, 48), new THREE.MeshBasicMaterial({ color: BRAND.gold, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.x, 0.003, p.y);
+      ring.renderOrder = 7;
+      this.scene.add(ring);
+      this.fx.push({ obj: ring, t0: now + DROP_MS * 0.4, dur: 520, scale0: 0.9, scale1: 1.7, opacity: 0.85 });
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: BRAND.mint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
+      glow.position.set(p.x, 0.01, p.y);
+      glow.renderOrder = 7;
+      this.scene.add(glow);
+      this.fx.push({ obj: glow, t0: now + DROP_MS * 0.4, dur: 420, scale0: 0.08, scale1: 0.22, opacity: 0.5 });
+    }
+  }
+
+  private updateFx(now: number) {
+    if (!this.fx.length) return;
+    this.fx = this.fx.filter((f) => {
+      const k = (now - f.t0) / f.dur;
+      const mat = f.obj.material as THREE.Material & { opacity: number };
+      if (k < 0) {
+        f.obj.visible = false;
+        return true;
+      }
+      if (k >= 1) {
+        this.scene.remove(f.obj);
+        if (f.obj instanceof THREE.Mesh) f.obj.geometry.dispose();
+        mat.dispose();
+        return false;
+      }
+      f.obj.visible = true;
+      const e = 1 - (1 - k) ** 2;
+      const sc = f.scale0 + (f.scale1 - f.scale0) * e;
+      f.obj.scale.set(sc, sc, sc);
+      mat.opacity = f.opacity * (1 - k) * (1 - k);
+      return true;
+    });
+  }
+
+  /** Each ball's soft contact shadow follows it, fading as it drops into a pocket. */
+  private updateShadows() {
+    for (const [n, sh] of this.shadows) {
+      const b = this.balls.get(n);
+      if (!b || !b.visible) {
+        sh.visible = false;
+        continue;
+      }
+      const lift = Math.max(0, Math.min(1, b.position.y / R));
+      sh.visible = lift > 0.05;
+      sh.position.set(b.position.x, 0.0009, b.position.z);
+      (sh.material as THREE.MeshBasicMaterial).opacity = 0.6 * lift;
+    }
+  }
+
+  private currentKick(now: number) {
+    const dt = now - this.kick.t0;
+    return dt < 0 ? 0 : this.kick.amount * Math.exp(-dt / 260);
+  }
+
+  /** The lamp brightens a touch on the strike and swings gently after a hard shot. */
+  private updateLight(now: number) {
+    if (!this.key) return;
+    const k = this.currentKick(now);
+    this.key.intensity = 1.7 * (1 + k);
+    for (const l of this.lamps) l.intensity = 0.5 * (1 + k * 1.5);
+    const st = (now - this.sway.t0) / 1000;
+    const sway = st > 0 && this.sway.amp > 0 ? this.sway.amp * Math.exp(-st / 1.6) * Math.sin(st * 3.2) : 0;
+    this.key.position.set(this.keyBase.x + sway, this.keyBase.y, this.keyBase.z + sway * 0.4);
+    for (const [i, l] of this.lamps.entries()) l.position.x = (i - 1) * 0.8 + sway * 0.4;
+    const dt = now - this.shake.t0;
+    if (this.mode === 'play' && dt >= 0 && dt < 260 && this.shake.amp > 0) {
+      const d = this.shake.amp * (1 - dt / 260);
+      this.shakeOff.set(Math.sin(dt * 0.21) * d, 0, Math.cos(dt * 0.17) * d);
+    } else this.shakeOff.set(0, 0, 0);
   }
 
   /** Screen position to a point on the cloth (null: off the table). */
@@ -697,11 +1202,13 @@ export class PoolScene {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
+    const frameDt = Math.min(100, now - this.lastFrame);
+    this.lastFrame = now;
     if (this.mode === 'showcase') {
       // A slow, gentle sway around the three-quarter view (not a full spin).
       const a = 0.66 + Math.sin((now - this.start) / 7000) * 0.35;
       this.camera.position.set(Math.cos(a) * 2.75, 0.95, Math.sin(a) * 2.75);
-      this.camera.lookAt(0, -0.12, 0);
+      this.camera.lookAt(0, -0.02, 0);
     }
     if (this.playing) {
       const p = this.playing;
@@ -709,7 +1216,11 @@ export class PoolScene {
       if (t >= 0) {
         const fi = Math.min(p.frames.length - 1, Math.floor(t * 60));
         this.applyFrame(p.frames[fi]!, p.order, true);
-        while (p.next < p.events.length && p.events[p.next]!.t <= t) p.onEvent?.(p.events[p.next++]!);
+        while (p.next < p.events.length && p.events[p.next]!.t <= t) {
+          const e = p.events[p.next++]!;
+          this.effect(e, now);
+          p.onEvent?.(e);
+        }
         if (fi >= p.frames.length - 1) {
           this.playing = null;
           p.done();
@@ -719,15 +1230,23 @@ export class PoolScene {
     if (this.strikeAnim) this.placeCue();
     // Pocket drops.
     this.drops = this.drops.filter((d) => {
-      const k = Math.min(1, (now - d.t0) / 320);
-      d.mesh.position.lerpVectors(d.from, d.to, k * k);
-      d.mesh.scale.setScalar(1 - k * 0.15);
+      const k = Math.min(1, (now - d.t0) / DROP_MS);
+      const slide = Math.min(1, k / 0.55);
+      const ease = 1 - (1 - slide) ** 3; // eases out over the pocket lip
+      const sink = Math.max(0, (k - 0.3) / 0.7);
+      d.mesh.position.set(d.from.x + (d.to.x - d.from.x) * ease, d.from.y + (d.to.y - d.from.y) * sink * sink, d.from.z + (d.to.z - d.from.z) * ease);
+      d.mesh.rotateX(0.05 * (1 - k));
+      d.mesh.scale.setScalar(1 - sink * 0.12);
       if (k >= 1) {
         d.mesh.visible = false;
         return false;
       }
       return true;
     });
+    this.updateShadows();
+    this.updateFx(now);
+    this.updateLight(now);
+    if (this.mode === 'play') this.updateCamera(now, frameDt);
     // A gentle pulse on the ball-in-hand ring.
     if (this.handRing.visible) (this.handRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(now / 240) * 0.3;
     this.renderer.render(this.scene, this.camera);

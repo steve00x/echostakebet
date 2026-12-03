@@ -15,6 +15,7 @@ import { usePool, type FinishedEvent, type PoolMatch, type ShotEvent } from '@/s
 import type { PoolState, Shot, ShotOutcome } from '@shared/pool';
 import { ACHIEVEMENTS, EMOTES, TURN_SECONDS } from '@shared/pool-items';
 import { sfx, soundOn } from '@/utils/gameAudio';
+import { useGameFullscreen } from '@/pool/fullscreen';
 import { t } from '@/i18n';
 
 const route = useRoute();
@@ -250,6 +251,7 @@ const statsRows = computed(() => {
 });
 const particles = Array.from({ length: 36 }, (_, i) => ({ i, x: Math.random() * 100, d: Math.random() * 1.6, s: 0.6 + Math.random() * 0.9, r: Math.random() * 360 }));
 const fmtWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const fs = useGameFullscreen();
 </script>
 
 <template>
@@ -300,7 +302,10 @@ const fmtWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
 
     <!-- The game -->
     <template v-else-if="state">
+      <div class="topline">
+      <RouterLink to="/pool" class="back" :aria-label="$t('Back to Pool')" :title="$t('Back to Pool')"><AppIcon name="chevron-left" :size="20" /></RouterLink>
       <PoolPlayerBar
+        class="thembar"
         :player="match.players[them]"
         :group="state.groups[them]"
         :balls="state.balls"
@@ -310,6 +315,7 @@ const fmtWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
         :emote="emotes[them]"
         side="top"
       />
+      </div>
       <div class="table-wrap">
         <PoolTable ref="table" :balls="state.balls" :look="look" :can-shoot="canShoot" :ball-in-hand="state.ballInHand && myTurn" :kitchen="state.kitchen" @shoot="onShoot" />
         <transition name="ban"><div v-if="banner" class="banner" :class="banner.kind">{{ banner.text }}</div></transition>
@@ -317,6 +323,7 @@ const fmtWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
       </div>
       <div class="bottom">
         <PoolPlayerBar class="mebar" :player="match.players[me]" :group="state.groups[me]" :balls="state.balls" :active="myTurn" :turn-ends-at="match.turnEndsAt" :turn-seconds="TURN_SECONDS" :emote="emotes[me]" you side="bottom" />
+        <button v-if="fs.supported" class="ib" :aria-label="fs.active.value ? $t('Exit full screen') : $t('Full screen')" :title="fs.active.value ? $t('Exit full screen') : $t('Full screen')" @click="fs.toggle()"><AppIcon :name="fs.active.value ? 'shrink' : 'expand'" :size="18" /></button>
         <button class="ib" :aria-label="$t('Emotes')" @click="emoteOpen = true">😀</button>
         <button class="ib" :aria-label="$t('Settings')" @click="menuOpen = true"><AppIcon name="settings" :size="18" /></button>
       </div>
@@ -382,18 +389,43 @@ const fmtWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100dvh - var(--topbar-h) - 24px);
-  padding: 8px;
-  border-radius: 22px;
+  /* The game covers the whole screen (app bars included); sheets and toasts stay above it. */
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   background: radial-gradient(90% 60% at 50% 40%, rgba(7, 91, 60, 0.45), transparent 70%), #0b0f0d;
   color: var(--iv);
   overflow: hidden;
 }
 @media (max-width: 1022px) {
   .pool-match {
-    height: calc(100dvh - var(--topbar-h) - 14px - env(safe-area-inset-bottom));
-    border-radius: 16px;
+    gap: 6px;
   }
+}
+.topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.thembar {
+  flex: 1;
+  min-width: 0;
+}
+.back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: rgba(245, 241, 231, 0.06);
+  border: 1px solid rgba(214, 180, 106, 0.3);
+  color: #f5f1e7;
+}
+.back:active {
+  transform: scale(0.94);
 }
 .table-wrap {
   position: relative;

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The playable table: the 3D scene, aiming (drag on the table, fine-tune with
-// the arrows), power, spin, Shoot, and placing the cue ball when you have ball
+// the arrows), spin, pull-to-shoot power (drag the cue on the right down and
+// let go), and placing the cue ball when you have ball
 // in hand. It never decides a shot's result: `play()` replays a shot the parent
 // got from the server (or from practice) with sounds and vibration.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
-import { PoolScene, type Look } from '@/pool/scene';
+import { CAMERA_VIEWS, PoolScene, type CameraView, type Look } from '@/pool/scene';
 import { canPlace, predictAim, simulate, type Ball, type Shot, type Vec } from '@shared/pool';
 import { sfx } from '@/utils/gameAudio';
 import { load, save } from '@/utils/storage';
@@ -30,13 +31,26 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const wrap = ref<HTMLElement | null>(null);
 let scene: PoolScene | null = null;
 const aim = ref<Vec>({ x: 1, y: 0 });
-const power = ref(0.55);
+/** How far the cue is pulled back (0..1) while you drag the power cue. */
+const power = ref(0);
+const pulling = ref(false);
+const pullTrack = ref<HTMLElement | null>(null);
+let pullStartY = 0;
+let lastTick = 0;
 const spin = ref(0);
 const placed = ref<Vec | null>(null);
 const moving = ref(false);
 const haptics = ref<boolean>(load<boolean>('es.pool.haptics', true));
 watch(haptics, (v) => save('es.pool.haptics', v));
 const buzz = (ms: number) => haptics.value && navigator.vibrate?.(ms);
+// Camera view, remembered on this device.
+const savedView = load<string>('es.pool.camera', '3d');
+const view = ref<CameraView>(CAMERA_VIEWS.includes(savedView as CameraView) ? (savedView as CameraView) : '3d');
+watch(view, (v) => {
+  save('es.pool.camera', v);
+  scene?.setView(v);
+});
+const VIEW_LABELS: Record<CameraView, string> = { top: 'Top-Down', '3d': '3D', cinematic: 'Cinematic' };
 
 const cueBall = computed(() => {
   if (placed.value) return placed.value;
@@ -57,7 +71,7 @@ function refreshAim() {
 }
 
 onMounted(() => {
-  scene = new PoolScene(canvas.value!, props.look, props.showcase ? 'showcase' : 'play');
+  scene = new PoolScene(canvas.value!, props.look, props.showcase ? 'showcase' : 'play', view.value);
   scene.setBalls(props.balls);
   refreshAim();
   const ro = new ResizeObserver(() => scene?.resize());
@@ -139,8 +153,50 @@ function setSpin(e: PointerEvent) {
 }
 
 function shoot() {
-  if (!props.canShoot || moving.value) return;
+  if (!props.canShoot || moving.value || power.value < MIN_PULL) return;
   emit('shoot', { dx: aim.value.x, dy: aim.value.y, power: power.value, spin: spin.value, place: props.ballInHand ? cueBall.value : null });
+  power.value = 0;
+}
+
+// ---------- pull to shoot ----------
+/** Below this the release cancels (you slid the cue back to the top). */
+const MIN_PULL = 0.04;
+function pullDown(e: PointerEvent) {
+  if (!props.canShoot || moving.value) return;
+  (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+  pulling.value = true;
+  pullStartY = e.clientY;
+  lastTick = 0;
+  power.value = 0;
+}
+function pullMove(e: PointerEvent) {
+  if (!pulling.value || !pullTrack.value) return;
+  const h = pullTrack.value.getBoundingClientRect().height * 0.82;
+  power.value = Math.max(0, Math.min(1, (e.clientY - pullStartY) / h));
+  // A light tick every quarter of power.
+  const q = Math.floor(power.value * 4);
+  if (q !== lastTick) {
+    lastTick = q;
+    if (q > 0) buzz(6);
+  }
+}
+function pullUp() {
+  if (!pulling.value) return;
+  pulling.value = false;
+  if (power.value >= MIN_PULL) shoot();
+  else power.value = 0;
+}
+function pullCancel() {
+  pulling.value = false;
+  power.value = 0;
+}
+/** Keyboard: arrows set the power, Enter or Space shoots. */
+function pullKey(e: KeyboardEvent) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') power.value = Math.min(1, Math.round((power.value + 0.05) * 100) / 100);
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') power.value = Math.max(0, Math.round((power.value - 0.05) * 100) / 100);
+  else if (e.key === 'Enter' || e.key === ' ') shoot();
+  else return;
+  e.preventDefault();
 }
 
 /** Replays a shot from `before` (the result the server or practice decided). */
@@ -175,7 +231,35 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
 
 <template>
   <div ref="wrap" class="ptable" :class="{ showcase }">
-    <canvas ref="canvas" class="cv" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" />
+    <div class="stage">
+      <canvas ref="canvas" class="cv" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" />
+      <template v-if="!showcase">
+        <div class="views" role="group" :aria-label="$t('Camera')">
+          <button v-for="v in CAMERA_VIEWS" :key="v" type="button" :class="{ on: view === v }" :aria-pressed="view === v" @click="view = v">{{ $t(VIEW_LABELS[v]) }}</button>
+        </div>
+        <!-- Pull to shoot: drag the cue down for power, let go to shoot. -->
+        <div
+          ref="pullTrack"
+          class="pull"
+          :class="{ off: !canShoot || moving, active: pulling }"
+          role="slider"
+          tabindex="0"
+          :aria-label="$t('Pull down to shoot')"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(power * 100)"
+          @pointerdown.prevent="pullDown"
+          @pointermove="pullMove"
+          @pointerup="pullUp"
+          @pointercancel="pullCancel"
+          @keydown="pullKey"
+        >
+          <span class="pfill" :style="{ height: `${power * 100}%` }" />
+          <span class="pcue" :style="{ transform: `translateY(${power * 82}%)` }"><i /></span>
+          <span class="pnum num">{{ Math.round(power * 100) }}</span>
+        </div>
+      </template>
+    </div>
     <template v-if="!showcase">
       <p v-if="ballInHand && canShoot" class="hint small">{{ kitchen ? $t('Ball in hand: drag the cue ball behind the line') : $t('Ball in hand: drag the cue ball anywhere') }}</p>
       <!-- Controls: fine aim, spin, power, shoot -->
@@ -188,12 +272,10 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
           <span class="dot" :style="{ top: `${50 - spin * 38}%` }" />
           <span class="sl">{{ $t(spinLabel) }}</span>
         </button>
-        <label class="power">
-          <span class="pl small">{{ $t('Power') }} <strong class="num">{{ Math.round(power * 100) }}</strong></span>
-          <input v-model.number="power" type="range" min="0.05" max="1" step="0.01" :aria-label="$t('Shot power')" />
-          <span class="fill" :style="{ width: `${power * 100}%` }" />
-        </label>
-        <button type="button" class="shoot" :disabled="!canShoot || moving" @click="shoot">{{ $t('SHOOT') }}</button>
+        <p class="how small">
+          <template v-if="pulling">{{ $t('Power') }} <strong class="num">{{ Math.round(power * 100) }}</strong> · {{ $t('Let go to shoot') }}</template>
+          <template v-else>{{ $t('Aim on the table, then pull the cue down to shoot') }}</template>
+        </p>
         <button type="button" class="hap" :class="{ on: haptics }" :aria-label="$t('Vibration')" :title="$t('Vibration')" @click="haptics = !haptics"><AppIcon name="phone" :size="16" /></button>
       </div>
     </template>
@@ -208,6 +290,12 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   min-height: 300px;
   display: flex;
   flex-direction: column;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 .cv {
   flex: 1;
@@ -237,9 +325,113 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   white-space: nowrap;
   pointer-events: none;
 }
+.views {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(10, 12, 11, 0.72);
+  border: 1px solid rgba(214, 180, 106, 0.3);
+  backdrop-filter: blur(6px);
+  z-index: 3;
+}
+.views button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(245, 241, 231, 0.7);
+  font-size: 12px;
+  font-weight: 800;
+  transition: background 0.2s, color 0.2s;
+}
+.views button.on {
+  background: linear-gradient(135deg, #e9cf8d, #d6b46a 50%, #a9873d);
+  color: #101412;
+}
+.pull {
+  position: absolute;
+  right: 8px;
+  top: 12%;
+  bottom: 14%;
+  width: 46px;
+  border-radius: 23px;
+  background: rgba(10, 12, 11, 0.62);
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  z-index: 3;
+  transition: opacity 0.2s, box-shadow 0.2s;
+}
+.pull.active {
+  cursor: grabbing;
+  box-shadow: 0 0 18px rgba(214, 180, 106, 0.45);
+}
+.pull.off {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.pull:focus-visible {
+  outline: 2px solid #39dda0;
+  outline-offset: 2px;
+}
+.pfill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  background: linear-gradient(180deg, rgba(57, 221, 160, 0.55), rgba(214, 180, 106, 0.6) 60%, rgba(224, 83, 58, 0.75));
+  pointer-events: none;
+}
+/* The cue: tip at the top; it slides down as you pull. */
+.pcue {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 12px;
+  height: 100%;
+  margin-left: -6px;
+  pointer-events: none;
+}
+.pcue i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px 6px 3px 3px;
+  background: linear-gradient(180deg, #2a6fc9 0 6px, #f5f1e7 6px 16px, #e2c48f 16px 55%, #d6b46a 55% 57%, #3a2414 57%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.pnum {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 900;
+  color: #f5f1e7;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+.how {
+  margin: 0;
+  min-width: 0;
+  text-align: center;
+  color: rgba(245, 241, 231, 0.65);
+  line-height: 1.3;
+}
+.how strong {
+  color: #d6b46a;
+}
 .ctrls {
   display: grid;
-  grid-template-columns: auto auto 1fr auto auto;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
   gap: 10px;
   padding: 10px 4px 16px;
@@ -300,89 +492,12 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   color: rgba(245, 241, 231, 0.7);
   white-space: nowrap;
 }
-.power {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.pl {
-  color: rgba(245, 241, 231, 0.75);
-}
-.pl strong {
-  color: #d6b46a;
-}
-.power input {
-  width: 100%;
-  height: 26px;
-  margin: 0;
-  appearance: none;
-  background: transparent;
-  position: relative;
-  z-index: 2;
-}
-.power input::-webkit-slider-runnable-track {
-  height: 10px;
-  border-radius: 6px;
-  background: rgba(245, 241, 231, 0.12);
-}
-.power input::-webkit-slider-thumb {
-  appearance: none;
-  width: 26px;
-  height: 26px;
-  margin-top: -8px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff6d8, #d6b46a 60%, #8a6a26);
-  border: 2px solid #101412;
-  box-shadow: 0 0 12px rgba(214, 180, 106, 0.6);
-}
-.power input::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #d6b46a;
-  border: 2px solid #101412;
-}
-.power .fill {
-  position: absolute;
-  left: 0;
-  bottom: 8px;
-  height: 10px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #39dda0, #d6b46a 60%, #e0533a);
-  pointer-events: none;
-  z-index: 1;
-}
-.shoot {
-  min-width: 96px;
-  height: 52px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #e9cf8d, #d6b46a 45%, #a9873d);
-  color: #101412;
-  font-weight: 900;
-  font-size: 16px;
-  letter-spacing: 0.08em;
-  box-shadow: 0 8px 22px rgba(214, 180, 106, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  transition: transform 0.1s, box-shadow 0.2s;
-}
-.shoot:active:not(:disabled) {
-  transform: scale(0.96);
-}
-.shoot:disabled {
-  filter: grayscale(0.6);
-}
 @media (max-width: 520px) {
   .ctrls {
-    grid-template-columns: auto auto 1fr auto;
+    grid-template-columns: auto auto 1fr;
   }
   .hap {
     display: none;
-  }
-  .shoot {
-    min-width: 84px;
   }
 }
 </style>

@@ -10,6 +10,9 @@ import { usePool } from '@/stores/pool';
 import { canPlace, HEAD_STRING_X, rack, simulate, type Ball, type Shot } from '@shared/pool';
 import { sfx } from '@/utils/gameAudio';
 import { t } from '@/i18n';
+import { useGameFullscreen } from '@/pool/fullscreen';
+
+const fs = useGameFullscreen();
 
 const auth = useAuth();
 const pool = usePool();
@@ -106,6 +109,7 @@ onBeforeUnmount(() => {
       <div class="ttl"><strong>{{ $t('Practice Mode') }}</strong><span class="small">{{ $t('Free play · nothing at stake') }}</span></div>
       <label class="assist small"><input v-model="assist" type="checkbox" /> {{ $t('Aiming help') }}</label>
       <button class="rr small" @click="rerack">{{ $t('Re-rack') }}</button>
+      <button v-if="fs.supported" class="rr fsb" :aria-label="fs.active.value ? $t('Exit full screen') : $t('Full screen')" :title="fs.active.value ? $t('Exit full screen') : $t('Full screen')" @click="fs.toggle()"><AppIcon :name="fs.active.value ? 'shrink' : 'expand'" :size="18" /></button>
     </header>
     <div class="statrow">
       <span><b class="num">{{ stats.shots }}</b>{{ $t('Shots') }}</span>
@@ -128,15 +132,18 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100dvh - var(--topbar-h) - 24px);
-  padding: 8px;
-  border-radius: 22px;
+  /* The game covers the whole screen (app bars included). */
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   background: radial-gradient(90% 60% at 50% 40%, rgba(7, 91, 60, 0.45), transparent 70%), #0b0f0d;
   color: #f5f1e7;
 }
 @media (max-width: 1022px) {
   .practice {
-    height: calc(100dvh - var(--topbar-h) - 14px - env(safe-area-inset-bottom));
+    gap: 6px;
   }
 }
 .ph {
@@ -176,6 +183,12 @@ onBeforeUnmount(() => {
   background: rgba(214, 180, 106, 0.1);
   color: #d6b46a;
   font-weight: 800;
+}
+.fsb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
 }
 .statrow {
   display: grid;

@@ -1383,4 +1383,13 @@ export const SW: Record<string, string> = {
   'Potted the 8 ball too early': 'Ameingiza mpira wa 8 mapema mno',
   'Opponent resigned': 'Mpinzani amejiondoa',
   'Opponent ran out of time': 'Muda wa mpinzani umekwisha',
+  'Camera': 'Kamera',
+  'Top-Down': 'Juu-Chini',
+  '3D': '3D',
+  'Cinematic': 'Sinema',
+  'Full screen': 'Skrini nzima',
+  'Exit full screen': 'Toka skrini nzima',
+  'Pull down to shoot': 'Vuta chini kupiga',
+  'Let go to shoot': 'Achia kupiga',
+  'Aim on the table, then pull the cue down to shoot': 'Lenga mezani, kisha vuta fimbo chini kupiga',
 };
