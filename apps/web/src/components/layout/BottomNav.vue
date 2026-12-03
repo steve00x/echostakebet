@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router';
 import AppIcon from '../AppIcon.vue';
+import PlayerAvatar from '../ui/PlayerAvatar.vue';
 import { useUi } from '@/stores/ui';
 import { useAuth } from '@/stores/auth';
 import { useBetslip } from '@/stores/betslip';
@@ -25,7 +26,7 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
     </div>
     <RouterLink to="/games" class="item" :class="{ on: on('/games') || on('/crash') || on('/virtuals') || on('/casino') || on('/ludo') }"><AppIcon name="gamepad" /><span>{{ $t('Games') }}</span></RouterLink>
     <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: on('/account') || on('/mybets') }">
-      <AppIcon name="user" /><span>{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
+      <PlayerAvatar v-if="auth.user" :avatar="auth.user.avatar" :photo="auth.photo" :size="24" class="me-av" /><AppIcon v-else name="user" /><span>{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
     </RouterLink>
   </nav>
 </template>
@@ -64,6 +65,9 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
 }
 .item.on {
   color: var(--coral);
+}
+.item.on .me-av {
+  box-shadow: 0 0 0 2px var(--coral);
 }
 .fab-slot {
   position: relative;

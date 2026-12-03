@@ -3,6 +3,7 @@ import { forbidden, unauthorized } from '../lib/errors.ts';
 import { balance } from './wallet.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 import { config } from '../config.ts';
+import { avatarOf } from '../../../../packages/shared/avatars.ts';
 import { ADMIN_ROLES, can, ROLE_NAMES, ROLE_PERMISSIONS, type AdminRole, type Permission } from '../../../../packages/shared/roles.ts';
 
 export function getActiveUser(db: DB, userId: number): Row {
@@ -44,6 +45,8 @@ export function profile(db: DB, userId: number) {
     adminRole: u.role === 'admin' ? adminRoleOf(u) : null,
     permissions: u.role === 'admin' ? ROLE_PERMISSIONS[adminRoleOf(u)] : [],
     twoStep: u.totp_enabled_at != null,
+    avatar: avatarOf(u.id, u.avatar),
+    photoAt: (one(db, 'SELECT updated_at FROM user_photos WHERE user_id = ?', u.id)?.updated_at ?? null) as number | null,
     balance: balance(db, u.id),
     excludedUntil: u.excluded_until,
     dailyDepositLimit: u.daily_deposit_limit,

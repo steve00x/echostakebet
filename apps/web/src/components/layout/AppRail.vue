@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import BrandLogo from '../BrandLogo.vue';
 import AppIcon from '../AppIcon.vue';
+import PlayerAvatar from '../ui/PlayerAvatar.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { t } from '@/i18n';
@@ -43,7 +44,7 @@ const items = [
         <span class="ico"><AppIcon name="shield" :size="21" /></span><span class="lbl">{{ $t('Admin') }}</span>
       </RouterLink>
       <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: route.path.startsWith('/account') || route.path.startsWith('/mybets') }">
-        <span class="ico"><AppIcon name="user" :size="21" /></span><span class="lbl">{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
+        <span class="ico"><PlayerAvatar v-if="auth.user" :avatar="auth.user.avatar" :photo="auth.photo" :size="26" /><AppIcon v-else name="user" :size="21" /></span><span class="lbl">{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
       </RouterLink>
       <button class="item" :aria-label="$t('Theme: {name}. Tap to change.', { name: themeName })" @click="ui.toggleTheme()">
         <span class="ico"><AppIcon :name="ui.theme === 'dark' ? 'moon' : 'sun'" :size="21" /></span>

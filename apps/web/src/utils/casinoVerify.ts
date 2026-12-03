@@ -1,5 +1,5 @@
 // Recomputes a casino game in the browser, independently of the server.
-import { diceRoll, floatsFromBytes, hmacMessage, minePositions } from '@shared/casino';
+import { diceRoll, floatsFromBytes, hmacMessage, minePositions, wheelIndex } from '@shared/casino';
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -26,4 +26,9 @@ export async function verifyMines(serverSeed: string, clientSeed: string, nonce:
 export async function verifyTwoDice(serverSeed: string, clientSeed: string, nonce: number): Promise<[number, number]> {
   const [a, b] = await floats(serverSeed, clientSeed, nonce, 2);
   return [Math.floor(a! * 6) + 1, Math.floor(b! * 6) + 1];
+}
+
+/** The wheel segment (0-19) a Spin & Win game stopped on. */
+export async function verifyWheel(serverSeed: string, clientSeed: string, nonce: number) {
+  return wheelIndex((await floats(serverSeed, clientSeed, nonce, 1))[0]!);
 }

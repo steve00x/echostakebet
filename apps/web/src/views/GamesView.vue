@@ -77,6 +77,13 @@ const kickIn = computed(() => {
         <div class="info"><strong>{{ $t('Dice') }}</strong><span class="small muted">{{ $t('Two dice: bet on the total or doubles') }}</span></div>
       </RouterLink>
 
+      <RouterLink to="/casino?game=wheel" class="tile wheel">
+        <div class="art" aria-hidden="true">
+          <span class="mini-wheel"><i /></span><span class="mini-ptr" />
+        </div>
+        <div class="info"><strong>{{ $t('Spin & Win') }}</strong><span class="small muted">{{ $t('Spin the wheel, win up to 9.7x') }}</span></div>
+      </RouterLink>
+
       <RouterLink to="/casino?game=mines" class="tile mines">
         <div class="art" aria-hidden="true">
           <span v-for="i in 15" :key="i" class="cell" :class="{ g: [2, 6, 8, 12].includes(i), b: i === 10 }" :style="{ animationDelay: `${(i % 5) * 0.25}s` }"><AppIcon v-if="[2, 6, 8, 12].includes(i)" name="gem" :size="14" /><AppIcon v-else-if="i === 10" name="bomb" :size="14" /></span>
@@ -329,6 +336,39 @@ const kickIn = computed(() => {
 @keyframes sparkle {
   50% { transform: scale(1.12); filter: brightness(1.4); }
 }
+.wheel .art {
+  position: relative;
+  background: radial-gradient(circle at 50% 60%, #3b2a8f, #1a1430);
+}
+.mini-wheel {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 4px solid #f2b42a;
+  background: repeating-conic-gradient(#8b5cf6 0 18deg, #3a3157 18deg 36deg, #ff6a3d 36deg 54deg, #3a3157 54deg 72deg);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.4);
+  display: grid;
+  place-items: center;
+  animation: wspin 7s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+.mini-wheel i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff6d8, #e8a317);
+}
+.mini-ptr {
+  position: absolute;
+  top: calc(50% - 58px);
+  left: calc(50% - 8px);
+  border: 8px solid transparent;
+  border-top: 14px solid #fff;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.4));
+}
+@keyframes wspin {
+  0% { transform: rotate(0); }
+  70%, 100% { transform: rotate(1440deg); }
+}
 .jp .art {
   background: linear-gradient(135deg, #7a4a00, #c27c00);
   color: #ffe08a;
@@ -345,6 +385,7 @@ const kickIn = computed(() => {
   .tk,
   .die,
   .cell.g,
+  .mini-wheel,
   .jp .art :deep(svg) {
     animation: none;
   }

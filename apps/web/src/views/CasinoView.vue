@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Original casino games: Dice and Mines, provably fair.
+// Original casino games: Dice, Number Roll, Mines and Spin & Win, provably fair.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
@@ -9,7 +9,9 @@ import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 import { computePayout } from '@shared/money';
-import { CASINO_LIMITS, diceMultiplier, minesMultiplier, twoDiceMultiplier, type TwoDiceBet } from '@shared/casino';
+import { CASINO_LIMITS, WHEEL_SEGMENTS, diceMultiplier, minesMultiplier, twoDiceMultiplier, wheelSegments, type TwoDiceBet, type WheelRisk } from '@shared/casino';
+import SpinWheel from '@/components/games/SpinWheel.vue';
+import WinBurst from '@/components/games/WinBurst.vue';
 import DiceCube from '@/components/games/DiceCube.vue';
 import { t } from '@/i18n';
 import { sfx } from '@/utils/gameAudio';
@@ -18,19 +20,22 @@ import SoundToggles from '@/components/games/SoundToggles.vue';
 
 interface Fair { serverHash: string; clientSeed: string; nonce: number; serverSeed: string | null }
 interface Round {
-  id: number; game: 'dice' | 'mines' | 'twodice'; stake: number; status: string; multiplier: number; payout: number; createdAt: number; fairness: Fair;
+  id: number; game: 'dice' | 'mines' | 'twodice' | 'wheel'; stake: number; status: string; multiplier: number; payout: number; createdAt: number; fairness: Fair;
   dice?: { target: number; over: boolean; roll: number; chance: number; payoutMultiplier: number };
   twoDice?: { bet: TwoDiceBet; sum: number | null; dice: [number, number]; payoutMultiplier: number };
   mines?: { count: number; revealed: number[]; hit: number | null; mines: number[] | null; current: number; next: number | null };
+  wheel?: { risk: WheelRisk; segment: number; segments: number[] };
 }
 
 const auth = useAuth();
 const ui = useUi();
 const route = useRoute();
 const router = useRouter();
-// 'dice' = two real dice; 'roll' = the 0-100 number game; 'mines'.
-const game = ref<'dice' | 'roll' | 'mines'>(route.query.game === 'mines' ? 'mines' : route.query.game === 'roll' ? 'roll' : 'dice');
-watch(() => route.query.game, (g) => (game.value = g === 'mines' ? 'mines' : g === 'roll' ? 'roll' : 'dice'));
+// 'dice' = two real dice; 'roll' = the 0-100 number game; 'mines'; 'wheel' = Spin & Win.
+type GameKey = 'dice' | 'roll' | 'mines' | 'wheel';
+const pick = (g: unknown): GameKey => (g === 'mines' || g === 'roll' || g === 'wheel' ? g : 'dice');
+const game = ref<GameKey>(pick(route.query.game));
+watch(() => route.query.game, (g) => (game.value = pick(g)));
 watch(game, (g) => router.replace({ query: { game: g } }));
 const edge = 0.03; // shown estimate; the server applies the configured edge
 const stake = ref(20);
@@ -38,6 +43,11 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 const history = ref<Round[]>([]);
 const fairOpen = ref(false);
+/** The win celebration over the board. */
+const celebrate = ref<{ amount: number; mult: number } | null>(null);
+function cheer(r: Round) {
+  if (r.status === 'won' && r.payout > 0) celebrate.value = { amount: r.payout, mult: r.multiplier };
+}
 
 const tax = computed(() => ui.config.tax);
 const net = (mult: number) => computePayout(Math.round((stake.value || 0) * 100), mult, tax.value, ui.config.stake.maxPayout).payout;
@@ -78,6 +88,7 @@ async function roll() {
     const r = await post<{ round: Round; balance: number }>('/casino/dice', { stake: stake.value, target: target.value, over: over.value });
     await new Promise((res) => setTimeout(res, 420)); // a short roll so the result can be seen landing
     lastDice.value = r.round;
+    cheer(r.round);
     if (r.round.status === 'won') (r.round.multiplier >= 5 ? sfx.bigWin : sfx.win)();
     else sfx.lose();
     auth.setBalance(r.balance);
@@ -117,6 +128,7 @@ async function rollTwo() {
     tdRolling.value = false;
     await new Promise((res) => setTimeout(res, 700)); // and land before the result shows
     lastTwo.value = r.round;
+    cheer(r.round);
     auth.setBalance(r.balance);
     history.value = [r.round, ...history.value].slice(0, 30);
     if (r.round.status === 'won') (r.round.multiplier >= 5 ? sfx.bigWin : sfx.win)();
@@ -128,7 +140,51 @@ async function rollTwo() {
     tdRolling.value = false;
   }
 }
-const gameName = (g: Round['game']) => (g === 'twodice' ? t('Dice') : g === 'dice' ? t('Number Roll') : t('Mines'));
+const gameName = (g: Round['game']) => (g === 'twodice' ? t('Dice') : g === 'dice' ? t('Number Roll') : g === 'wheel' ? t('Spin & Win') : t('Mines'));
+const riskName = (r: WheelRisk) => (r === 'low' ? t('Low risk') : r === 'medium' ? t('Medium risk') : t('High risk'));
+
+// ---- Spin & Win ----
+const risk = ref<WheelRisk>('medium');
+const wheelSegs = computed(() => wheelSegments(risk.value, edge));
+/** Each prize on the wheel and its chance (segments are equally likely). */
+const prizes = computed(() => {
+  const counts = new Map<number, number>();
+  for (const m of wheelSegs.value) counts.set(m, (counts.get(m) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[0] - a[0]).map(([m, n]) => ({ m, chance: (n / WHEEL_SEGMENTS) * 100 }));
+});
+const winChance = computed(() => prizes.value.filter((p) => p.m > 0).reduce((a, p) => a + p.chance, 0));
+const wheelRef = ref<InstanceType<typeof SpinWheel> | null>(null);
+const lastWheel = ref<Round | null>(null);
+const wheelSpinning = ref(false);
+async function spinWheel() {
+  if (!auth.loggedIn) return router.push({ name: 'login', query: { redirect: '/casino?game=wheel' } });
+  busy.value = true;
+  error.value = null;
+  celebrate.value = null;
+  lastWheel.value = null;
+  try {
+    const r = await post<{ round: Round; balance: number }>('/casino/wheel', { stake: stake.value, risk: risk.value });
+    sfx.bet();
+    // The stake leaves now; a win lands when the wheel stops.
+    auth.setBalance(r.balance - (r.round.status === 'won' ? r.round.payout : 0));
+    wheelSpinning.value = true;
+    await wheelRef.value?.spinTo(r.round.wheel!.segment);
+    wheelSpinning.value = false;
+    lastWheel.value = r.round;
+    auth.setBalance(r.balance);
+    history.value = [r.round, ...history.value].slice(0, 30);
+    if (r.round.status === 'won') {
+      cheer(r.round);
+      sfx.coins();
+      (r.round.multiplier >= 4 ? sfx.bigWin : sfx.win)();
+    } else sfx.lose();
+  } catch (e) {
+    fail(e);
+  } finally {
+    busy.value = false;
+    wheelSpinning.value = false;
+  }
+}
 const betName = (r: Round) => {
   const b = r.twoDice!;
   const name = b.bet === 'sum' ? t('Total {n}', { n: b.sum ?? 0 }) : (tdOptions.value.find((o) => o.bet === b.bet)?.label ?? b.bet);
@@ -177,6 +233,7 @@ async function reveal(tile: number) {
       boardShake.value = true;
       setTimeout(() => (boardShake.value = false), 520);
     } else if (r.round.status === 'won') {
+      cheer(r.round);
       sfx.coins();
       sfx.bigWin();
     } else sfx.gem(r.round.mines!.revealed.length);
@@ -194,6 +251,7 @@ async function cashout() {
   try {
     const r = await post<{ round: Round; balance: number }>('/casino/mines/cashout');
     mines.value = r.round;
+    cheer(r.round);
     sfx.coins();
     sfx.win();
     auth.setBalance(r.balance);
@@ -248,6 +306,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       <button class="seg-btn" :class="{ active: game === 'dice' }" role="tab" :aria-selected="game === 'dice'" @click="game = 'dice'"><AppIcon name="dice" :size="16" /> {{ $t('Dice') }}</button>
       <button class="seg-btn" :class="{ active: game === 'roll' }" role="tab" :aria-selected="game === 'roll'" @click="game = 'roll'"><AppIcon name="chart" :size="16" /> {{ $t('Number Roll') }}</button>
       <button class="seg-btn" :class="{ active: game === 'mines' }" role="tab" :aria-selected="game === 'mines'" @click="game = 'mines'"><AppIcon name="gem" :size="16" /> {{ $t('Mines') }}</button>
+      <button class="seg-btn" :class="{ active: game === 'wheel' }" role="tab" :aria-selected="game === 'wheel'" @click="game = 'wheel'"><AppIcon name="refresh" :size="16" /> {{ $t('Spin & Win') }}</button>
     </div>
 
     <div class="board-grid">
@@ -304,6 +363,27 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
           <button class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !stake || !chanceOk" @click="roll">{{ auth.loggedIn ? $t('Roll') : $t('Log in to play') }}</button>
         </template>
 
+        <template v-else-if="game === 'wheel'">
+          <div class="seg small-seg" role="radiogroup" :aria-label="$t('Risk')">
+            <button v-for="k in (['low', 'medium', 'high'] as const)" :key="k" class="seg-btn" :class="{ active: risk === k }" role="radio" :aria-checked="risk === k" :disabled="busy" @click="risk = k">{{ riskName(k) }}</button>
+          </div>
+          <ul class="prizes">
+            <li v-for="p in prizes" :key="p.m" :class="{ zero: p.m <= 0 }">
+              <strong class="num">{{ p.m > 0 ? `${p.m.toFixed(2)}x` : $t('No win') }}</strong>
+              <span class="bar"><span :style="{ width: `${p.chance}%` }" /></span>
+              <span class="num small muted">{{ p.chance }}%</span>
+            </li>
+          </ul>
+          <div class="facts">
+            <div><span class="small muted">{{ $t('Top prize') }}</span><strong class="num">{{ prizes[0]!.m.toFixed(2) }}x</strong></div>
+            <div><span class="small muted">{{ $t('Win chance') }}</span><strong class="num">{{ winChance }}%</strong></div>
+            <div><span class="small muted">{{ $t('Top win after tax') }}</span><strong class="num up">{{ formatKES(net(prizes[0]!.m)) }}</strong></div>
+          </div>
+          <div v-if="error" class="alert alert-error small">{{ error }}</div>
+          <button class="btn btn-primary btn-block big" :aria-busy="busy" :disabled="busy || !stake" @click="spinWheel">{{ auth.loggedIn ? (wheelSpinning ? $t('Spinning…') : $t('Spin')) : $t('Log in to play') }}</button>
+          <p class="small muted">{{ $t('Every segment is equally likely. The wheel shows exactly what you can win and how often.') }}</p>
+        </template>
+
         <template v-else>
           <div class="field">
             <label for="c-mines">{{ $t('Mines: {n}', { n: mineCount }) }}</label>
@@ -322,10 +402,11 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       </section>
 
       <!-- Game board -->
-      <section class="card stage">
+      <section class="card stage" :class="{ busy: busy || tdRolling || rolling || wheelSpinning }">
+        <WinBurst :show="!!celebrate" :amount="celebrate?.amount ?? 0" :multiplier="celebrate?.mult" @done="celebrate = null" />
         <template v-if="game === 'dice'">
           <div class="two-stage">
-            <div class="table">
+            <div class="table" :class="{ shaking: tdRolling }">
               <DiceCube :value="tdFaces[0]" :rolling="tdRolling" :size="96" />
               <DiceCube :value="tdFaces[1]" :rolling="tdRolling" :size="96" tone="red" />
             </div>
@@ -349,6 +430,14 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
             <div class="scale small muted"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
             <p v-if="lastDice && !rolling" class="result" :class="lastDice.status" role="status">
               {{ lastDice.status === 'won' ? $t('You won {amount}', { amount: formatKES(lastDice.payout) }) : $t('No win this time') }}
+            </p>
+          </div>
+        </template>
+        <template v-else-if="game === 'wheel'">
+          <div class="wheel-stage">
+            <SpinWheel ref="wheelRef" :segments="wheelSegs" />
+            <p v-if="lastWheel && !wheelSpinning" class="result" :class="lastWheel.status" role="status">
+              {{ lastWheel.status === 'won' ? $t('You won {amount}', { amount: formatKES(lastWheel.payout) }) : $t('No win this time') }}
             </p>
           </div>
         </template>
@@ -380,8 +469,8 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
       <div v-else-if="!history.length" class="empty small">{{ $t('No games yet.') }}</div>
       <div v-for="h in history" :key="h.id" class="hrow">
         <span class="muted small">{{ timeOf(h.createdAt) }}</span>
-        <span><AppIcon :name="h.game === 'mines' ? 'gem' : h.game === 'dice' ? 'chart' : 'dice'" :size="14" /> {{ gameName(h.game) }} #{{ h.id }}</span>
-        <span class="small muted">{{ h.game === 'twodice' ? betName(h) : h.game === 'dice' ? `${h.dice!.over ? '>' : '<'} ${h.dice!.target} · ${h.dice!.roll.toFixed(2)}` : $t('{n} mines · {k} tiles', { n: h.mines!.count, k: h.mines!.revealed.length }) }}</span>
+        <span><AppIcon :name="h.game === 'mines' ? 'gem' : h.game === 'dice' ? 'chart' : h.game === 'wheel' ? 'refresh' : 'dice'" :size="14" /> {{ gameName(h.game) }} #{{ h.id }}</span>
+        <span class="small muted">{{ h.game === 'wheel' ? `${riskName(h.wheel!.risk)} · ${h.multiplier.toFixed(2)}x` : h.game === 'twodice' ? betName(h) : h.game === 'dice' ? `${h.dice!.over ? '>' : '<'} ${h.dice!.target} · ${h.dice!.roll.toFixed(2)}` : $t('{n} mines · {k} tiles', { n: h.mines!.count, k: h.mines!.revealed.length }) }}</span>
         <span class="num">{{ formatKES(h.stake) }}</span>
         <strong class="num" :class="h.status === 'won' ? 'up' : 'down'">{{ h.status === 'won' ? `+${formatKES(h.payout)}` : $t('Lost') }}</strong>
       </div>
@@ -487,6 +576,7 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
   font-size: var(--fs-lg);
 }
 .stage {
+  position: relative;
   padding: 20px;
   overflow: hidden; /* win and shake animations stay inside the board */
   min-height: 360px;
@@ -557,6 +647,46 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
 }
 .mark.won {
   background: var(--success);
+}
+.mark {
+  animation: markdrop 0.5s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.mark.won {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--success) 30%, transparent);
+}
+@keyframes markdrop {
+  0% { transform: translateY(-34px) scale(0.6); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+/* A soft light that drifts over the board while a game is running. */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--violet) 18%, transparent), transparent 45%);
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+  z-index: 0;
+}
+.stage > :not(.winburst) {
+  position: relative;
+  z-index: 1;
+}
+.stage.busy::before {
+  opacity: 1;
+  animation: drift 2.4s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  from { transform: translate(-8%, -6%); }
+  to { transform: translate(8%, 6%); }
+}
+.table.shaking {
+  animation: tshake 0.3s ease-in-out infinite;
+}
+@keyframes tshake {
+  25% { transform: translate(1px, -1px) rotate(-0.4deg); }
+  75% { transform: translate(-1px, 1px) rotate(0.4deg); }
 }
 .scale {
   display: flex;
@@ -662,6 +792,53 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
     display: none;
   }
 }
+/* ---- Spin & Win ---- */
+.wheel-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.prizes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prizes li {
+  display: grid;
+  grid-template-columns: 70px 1fr 40px;
+  gap: 10px;
+  align-items: center;
+}
+.prizes .bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.prizes .bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #8b5cf6, #f2b42a);
+  transition: width 0.4s var(--ease);
+}
+.prizes .zero strong {
+  color: var(--muted);
+  font-weight: 600;
+}
+.prizes .zero .bar span {
+  background: var(--surface-3);
+}
+.prizes li:first-child strong {
+  color: #f2b42a;
+}
+.prizes span:last-child {
+  text-align: right;
+}
 /* ---- Motion ---- */
 .tools {
   display: flex;
@@ -724,6 +901,9 @@ const timeOf = (ts: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit
   to { transform: none; opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .mark,
+  .stage.busy::before,
+  .table.shaking,
   .roll.win,
   .roll.lose,
   .tile.gem,

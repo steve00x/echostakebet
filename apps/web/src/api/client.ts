@@ -107,6 +107,18 @@ export async function download(path: string, fallbackName: string): Promise<void
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** Fetches a signed-in file (e.g. the player's private photo) as a local object URL. */
+export async function blobUrl(path: string): Promise<string | null> {
+  try {
+    let res = await raw('GET', path);
+    if (res.status === 401 && accessToken && (await refreshSession())) res = await raw('GET', path);
+    if (!res.ok) return null;
+    return URL.createObjectURL(await res.blob());
+  } catch {
+    return null;
+  }
+}
+
 export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 export const put = <T>(path: string, body: unknown = {}) => api<T>('PUT', path, body);

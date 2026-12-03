@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
-import { get, onSessionExpired, post, refreshSession, setAccessToken } from '@/api/client';
+import { computed, ref, watch } from 'vue';
+import { blobUrl, get, onSessionExpired, post, refreshSession, setAccessToken } from '@/api/client';
 import type { User } from '@/api/types';
 
 interface SessionResponse {
@@ -10,6 +10,16 @@ interface SessionResponse {
 
 export const useAuth = defineStore('auth', () => {
   const user = ref<User | null>(null);
+  /** The player's own uploaded photo as a local image URL (only ever shown to them). */
+  const photo = ref<string | null>(null);
+  watch(
+    () => (user.value?.photoAt ? `${user.value.id}:${user.value.photoAt}` : null),
+    async (k) => {
+      const old = photo.value;
+      photo.value = k ? await blobUrl('/me/photo') : null;
+      if (old) URL.revokeObjectURL(old);
+    },
+  );
   const ready = ref(false);
   const loggedIn = computed(() => user.value !== null);
 
@@ -79,5 +89,5 @@ export const useAuth = defineStore('auth', () => {
     user.value = u;
   }
 
-  return { user, ready, loggedIn, init, login, completeMfa, register, verify, logout, refreshMe, setBalance, setUser };
+  return { user, photo, ready, loggedIn, init, login, completeMfa, register, verify, logout, refreshMe, setBalance, setUser };
 });

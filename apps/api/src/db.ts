@@ -213,16 +213,16 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL,
     settled_at INTEGER
   )`);
-  // Two-dice game: widen the game check (SQLite can't alter a CHECK, so rebuild once).
+  // New games widen the game check (SQLite can't alter a CHECK, so rebuild once).
   const casinoSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'casino_rounds'").get() as Row | undefined)?.sql ?? '';
-  if (casinoSql && !casinoSql.includes('twodice')) {
+  if (casinoSql && !casinoSql.includes("'wheel'")) {
     db.exec('PRAGMA foreign_keys = OFF');
     db.exec(`BEGIN IMMEDIATE;
       DROP INDEX IF EXISTS casino_one_active_mines;
       CREATE TABLE casino_rounds_v2 (
         id INTEGER PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id),
-        game TEXT NOT NULL CHECK (game IN ('dice', 'mines', 'twodice')),
+        game TEXT NOT NULL CHECK (game IN ('dice', 'mines', 'twodice', 'wheel')),
         seed_id INTEGER NOT NULL REFERENCES casino_seeds(id),
         nonce INTEGER NOT NULL,
         stake INTEGER NOT NULL,
@@ -319,6 +319,14 @@ function migrate(db: DB): void {
 
   // ---- Player profile: notes and tags ----
   addColumn('users', 'tags', 'TEXT'); // JSON string[]
+  addColumn('users', 'avatar', 'TEXT'); // a built-in avatar key; null = the default for the account
+  // A photo the player uploaded: private, shown only to that player.
+  db.exec(`CREATE TABLE IF NOT EXISTS user_photos (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS player_notes (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),

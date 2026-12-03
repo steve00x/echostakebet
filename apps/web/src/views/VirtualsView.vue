@@ -13,6 +13,7 @@ import { t } from '@/i18n';
 import { sfx } from '@/utils/gameAudio';
 import GamesNav from '@/components/games/GamesNav.vue';
 import SoundToggles from '@/components/games/SoundToggles.vue';
+import WinBurst from '@/components/games/WinBurst.vue';
 
 type Market = '1X2' | 'OU' | 'GG';
 interface VMatch {
@@ -56,10 +57,23 @@ async function load() {
     /* keep showing the last data */
   }
 }
+/** A bet of yours that just won, celebrated once. */
+const celebrate = ref<{ amount: number; mult: number } | null>(null);
+let seenMine = false;
 async function loadMine() {
   if (!auth.loggedIn) return;
   try {
-    myBets.value = (await get<{ items: VBet[] }>('/virtuals/bets')).items;
+    const items = (await get<{ items: VBet[] }>('/virtuals/bets')).items;
+    const wasOpen = new Set(myBets.value.filter((b) => b.status === 'open').map((b) => b.id));
+    const justWon = seenMine ? items.filter((b) => b.status === 'won' && wasOpen.has(b.id)) : [];
+    myBets.value = items;
+    seenMine = true;
+    if (justWon.length) {
+      const amount = justWon.reduce((a, b) => a + b.payout, 0);
+      celebrate.value = { amount, mult: justWon.length === 1 ? justWon[0]!.totalOdds : 0 };
+      sfx.coins();
+      sfx.bigWin();
+    }
   } catch {
     /* ignore */
   }
@@ -211,6 +225,7 @@ watch(view, (v) => v === 'mine' && loadMine());
 <template>
   <div class="page vf">
     <GamesNav />
+    <WinBurst fixed :show="!!celebrate" :amount="celebrate?.amount ?? 0" :multiplier="celebrate?.mult || null" :title="$t('Your bet won!')" @done="celebrate = null" />
     <header class="vh">
       <div>
         <span class="eyebrow">{{ data?.league ?? 'EchoStake Virtual League' }}</span>

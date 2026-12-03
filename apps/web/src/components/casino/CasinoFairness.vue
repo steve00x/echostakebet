@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// Seeds and the in-browser fairness check for Dice and Mines.
+// Seeds and the in-browser fairness check for the casino games.
 import { ref, watch } from 'vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import AppIcon from '@/components/AppIcon.vue';
 import { ApiError, get, post } from '@/api/client';
 import { useAuth } from '@/stores/auth';
-import { sha256Hex, verifyDice, verifyMines, verifyTwoDice } from '@/utils/casinoVerify';
+import { sha256Hex, verifyDice, verifyMines, verifyTwoDice, verifyWheel } from '@/utils/casinoVerify';
 import { t } from '@/i18n';
 
 interface Fair { serverHash: string; clientSeed: string; nonce: number; serverSeed: string | null }
 interface HistoryRound {
-  id: number; game: 'dice' | 'mines' | 'twodice'; fairness: Fair;
+  id: number; game: 'dice' | 'mines' | 'twodice' | 'wheel'; fairness: Fair;
+  wheel?: { segment: number; segments: number[] };
   dice?: { roll: number };
   twoDice?: { dice: [number, number] };
   mines?: { count: number; mines: number[] | null };
@@ -58,7 +59,11 @@ async function check(g: HistoryRound) {
   const f = g.fairness;
   if (!f.serverSeed) return;
   const hashOk = (await sha256Hex(f.serverSeed)) === f.serverHash;
-  if (g.game === 'twodice') {
+  if (g.game === 'wheel') {
+    const seg = await verifyWheel(f.serverSeed, f.clientSeed, f.nonce);
+    const ok = hashOk && seg === g.wheel!.segment;
+    checks.value[g.id] = { ok, detail: t('Recomputed segment {n} ({m}x)', { n: seg + 1, m: (g.wheel!.segments[seg] ?? 0).toFixed(2) }) };
+  } else if (g.game === 'twodice') {
     const d = await verifyTwoDice(f.serverSeed, f.clientSeed, f.nonce);
     const ok = hashOk && d[0] === g.twoDice!.dice[0] && d[1] === g.twoDice!.dice[1];
     checks.value[g.id] = { ok, detail: t('Recomputed dice {a} and {b}', { a: d[0], b: d[1] }) };
@@ -103,7 +108,7 @@ const short = (h: string) => `${h.slice(0, 14)}…${h.slice(-6)}`;
         <h3 class="small">{{ $t('Check your games') }}</h3>
         <div v-if="!history.length" class="empty small">{{ $t('No games yet.') }}</div>
         <div v-for="g in history" :key="g.id" class="g">
-          <span>{{ g.game === 'twodice' ? $t('Dice') : g.game === 'dice' ? $t('Number Roll') : $t('Mines') }} #{{ g.id }} <span class="muted small">· nonce {{ g.fairness.nonce }}</span></span>
+          <span>{{ g.game === 'twodice' ? $t('Dice') : g.game === 'dice' ? $t('Number Roll') : g.game === 'wheel' ? $t('Spin & Win') : $t('Mines') }} #{{ g.id }} <span class="muted small">· nonce {{ g.fairness.nonce }}</span></span>
           <template v-if="g.fairness.serverSeed">
             <span v-if="checks[g.id]" class="small" :class="checks[g.id]!.ok ? 'up' : 'down'">
               <AppIcon :name="checks[g.id]!.ok ? 'check' : 'close'" :size="13" /> {{ checks[g.id]!.ok ? $t('Verified') : $t('Does not match') }} · {{ checks[g.id]!.detail }}

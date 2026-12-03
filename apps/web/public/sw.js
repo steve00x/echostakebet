@@ -1,7 +1,7 @@
 // EchoStake service worker: makes the app installable and keeps it usable on a
 // flaky connection. Live data (API, sockets) is never cached.
 // v5: drops copies of ngrok's warning page that v4 could have saved as the app.
-const VERSION = 'es-v6';
+const VERSION = 'es-v8';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];

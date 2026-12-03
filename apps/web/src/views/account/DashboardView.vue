@@ -8,6 +8,8 @@ import SkeletonBlock from '@/components/ui/SkeletonBlock.vue';
 import ScoreRow from '@/components/ui/ScoreRow.vue';
 import RecentlyViewed from '@/components/ui/RecentlyViewed.vue';
 import TeamCrest from '@/components/sports/TeamCrest.vue';
+import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import ProfilePicture from '@/components/ProfilePicture.vue';
 import { get } from '@/api/client';
 import type { Bet, MatchDTO, UserStats } from '@/api/types';
 import { useAuth } from '@/stores/auth';
@@ -20,6 +22,7 @@ const auth = useAuth();
 const ui = useUi();
 const router = useRouter();
 const stats = ref<UserStats | null>(null);
+const picOpen = ref(false);
 const recent = ref<Bet[] | null>(null);
 const fav = useFavorites();
 const notes = useNotifications();
@@ -66,7 +69,11 @@ async function logout() {
 <template>
   <div v-if="auth.user" class="page dash">
     <header class="head">
-      <div>
+      <button type="button" class="me-pic" :aria-label="$t('Change profile picture')" @click="picOpen = true">
+        <PlayerAvatar :avatar="auth.user.avatar" :photo="auth.photo" :size="64" ring />
+        <span class="cam"><AppIcon name="edit" :size="13" /></span>
+      </button>
+      <div class="me-txt">
         <span class="eyebrow">{{ $t('Dashboard') }}</span>
         <h1>Hi, {{ auth.user.phone.slice(0, 4) }}•••{{ auth.user.phone.slice(-3) }}</h1>
       </div>
@@ -182,10 +189,40 @@ async function logout() {
         <AppIcon name="chevron-right" :size="16" class="chev" />
       </RouterLink>
     </nav>
+    <ProfilePicture v-model:open="picOpen" />
   </div>
 </template>
 
 <style scoped>
+.me-pic {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 50%;
+  transition: transform 0.15s var(--ease);
+}
+.me-pic:hover {
+  transform: scale(1.04);
+}
+.cam {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--coral-ink);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.me-txt {
+  flex: 1;
+  min-width: 0;
+}
 .head {
   display: flex;
   justify-content: space-between;

@@ -13,6 +13,7 @@ const items = [
   { to: '/casino?game=dice', label: 'Dice', icon: 'dice', on: () => route.path === '/casino' && (!route.query.game || route.query.game === 'dice') },
   { to: '/casino?game=roll', label: 'Number Roll', icon: 'chart', on: () => route.path === '/casino' && route.query.game === 'roll' },
   { to: '/casino?game=mines', label: 'Mines', icon: 'gem', on: () => route.path === '/casino' && route.query.game === 'mines' },
+  { to: '/casino?game=wheel', label: 'Spin & Win', icon: 'refresh', on: () => route.path === '/casino' && route.query.game === 'wheel' },
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy', on: () => route.path.startsWith('/jackpots') },
 ];
 const list = computed(() => items.map((i) => ({ ...i, active: i.on() })));

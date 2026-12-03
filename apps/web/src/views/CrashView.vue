@@ -6,6 +6,7 @@ import CrashStage from '@/components/crash/CrashStage.vue';
 import CrashBetPanel from '@/components/crash/CrashBetPanel.vue';
 import CrashFairness from '@/components/crash/CrashFairness.vue';
 import CrashTournament from '@/components/crash/CrashTournament.vue';
+import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import { band, type HistoryItem, type MyBet, type MyHistoryItem, type Player, type Slot, type TopItem } from '@/components/crash/types';
 import { get } from '@/api/client';
 import type { CrashStateDTO } from '@/api/types';
@@ -239,7 +240,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
           <div class="th small muted"><span>{{ $t('Player') }}</span><span>{{ $t('Stake') }}</span><span>x</span><span>{{ $t('Win') }}</span></div>
           <div v-if="!players.length" class="empty small">{{ $t('No bets yet this round.') }}</div>
           <div v-for="(p, i) in players" :key="i" class="tr" :class="{ won: p.status === 'cashed_out', lost: p.status === 'lost' }">
-            <span>{{ p.player }}</span>
+            <span class="pl"><PlayerAvatar :avatar="p.avatar" :size="24" /><span class="pn">{{ p.player }}</span></span>
             <span class="num">{{ formatKES(p.stake) }}</span>
             <span class="num">{{ p.status === 'cashed_out' ? `${p.cashoutAt?.toFixed(2)}x` : p.status === 'lost' ? '—' : '…' }}</span>
             <span class="num">{{ p.status === 'cashed_out' ? formatKES(p.payout) : '' }}</span>
@@ -271,6 +272,7 @@ const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-di
           <div v-if="!top.length" class="empty small">{{ $t('No cash-outs in the last 24 hours.') }}</div>
           <button v-for="(b, i) in top" :key="`${b.roundId}-${i}`" class="top-row link" @click="openFair(b.roundId)">
             <span class="rank num">{{ i + 1 }}</span>
+            <PlayerAvatar :avatar="b.avatar" :size="36" :ring="i === 0" />
             <span class="who">
               <strong>{{ b.player }}</strong>
               <span class="small muted">Bet {{ formatKES(b.stake) }} · {{ b.crashPoint != null ? `round crashed at ${b.crashPoint.toFixed(2)}x` : 'round in progress' }}</span>
@@ -451,6 +453,24 @@ h1 {
 .tr.lost {
   color: var(--muted);
 }
+.pl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tr.lost .pl :deep(.pa) {
+  filter: grayscale(0.7);
+  opacity: 0.7;
+}
+.tr.won .pl :deep(.pa) {
+  box-shadow: 0 0 0 2px var(--success);
+}
 .link {
   width: 100%;
   border: 0;
@@ -494,7 +514,7 @@ h1 {
 }
 .top-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px 36px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 9px 14px;

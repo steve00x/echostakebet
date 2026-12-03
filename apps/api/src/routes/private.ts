@@ -19,6 +19,7 @@ import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys 
 import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
+import { deletePhoto, getPhoto, savePhoto, setAvatar } from '../services/avatars.ts';
 import { changePassword, deleteAccount, disableTotp, enableTotp, startTotpSetup, totpStatus } from '../services/auth.ts';
 import { userStats } from '../services/stats.ts';
 import { addFavorite, feed, listFavorites, removeFavorite } from '../services/favorites.ts';
@@ -46,6 +47,28 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Account ----
   app.get('/me', async (req) => ({ user: profile(db, await requireUser(req)) }));
+
+  // ---- Profile picture: a built-in avatar (public) and an optional private photo ----
+  app.put('/me/avatar', async (req) => {
+    const userId = await requireUser(req);
+    setAvatar(db, userId, parse(z.object({ avatar: z.string().max(8) }), req.body).avatar);
+    return { user: profile(db, userId) };
+  });
+  app.put('/me/photo', { bodyLimit: 400 * 1024, config: { rateLimit: { max: 20, timeWindow: '1 hour' } } }, async (req) => {
+    const userId = await requireUser(req);
+    savePhoto(db, userId, parse(z.object({ data: z.string().min(16).max(380_000) }), req.body).data, req.ip);
+    return { user: profile(db, userId) };
+  });
+  app.get('/me/photo', async (req, reply) => {
+    const p = getPhoto(db, await requireUser(req));
+    reply.header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').type(p.mime);
+    return reply.send(Buffer.from(p.data));
+  });
+  app.delete('/me/photo', async (req) => {
+    const userId = await requireUser(req);
+    deletePhoto(db, userId, req.ip);
+    return { user: profile(db, userId) };
+  });
 
   // ---- Two-step login ----
   const sixDigits = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
@@ -364,6 +387,11 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
     const userId = await requireUser(req);
     const b = parse(z.object({ stake: wholeKes, bet: z.enum(['under', 'seven', 'over', 'doubles', 'sum']), sum: z.number().int().min(2).max(12).optional() }), req.body);
     return casino.twoDice(userId, b);
+  });
+  app.post('/casino/wheel', casinoLimit, async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(z.object({ stake: wholeKes, risk: z.enum(['low', 'medium', 'high']) }), req.body);
+    return casino.wheel(userId, b);
   });
   app.get('/casino/mines', async (req) => ({ round: casino.activeMines(await requireUser(req)) }));
   app.post('/casino/mines/start', casinoLimit, async (req) => {

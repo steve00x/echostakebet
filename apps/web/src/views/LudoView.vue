@@ -7,6 +7,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import DiceCube from '@/components/games/DiceCube.vue';
 import GamesNav from '@/components/games/GamesNav.vue';
 import SoundToggles from '@/components/games/SoundToggles.vue';
+import WinBurst from '@/components/games/WinBurst.vue';
 import { ApiError, get, post } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
@@ -40,6 +41,15 @@ const error = ref<string | null>(null);
 // What is drawn: lags behind the server state while a turn is being animated.
 const view = ref<LudoBoard>({ you: [-1, -1, -1, -1], cpu: [-1, -1, -1, -1] });
 const animating = ref(false);
+/** Board effects: the token hopping this step (two names so every step restarts the hop), capture / home flashes, the win. */
+const hop = ref<{ key: string; n: number } | null>(null);
+const boardFx = ref<'capture' | 'lost' | 'home' | null>(null);
+const celebrate = ref<number | null>(null);
+function flash(kind: 'capture' | 'lost' | 'home') {
+  boardFx.value = null;
+  requestAnimationFrame(() => (boardFx.value = kind));
+  setTimeout(() => (boardFx.value = null), 700);
+}
 const die = ref(6);
 const dieRolling = ref(false);
 const dieSide = ref<Side>('you');
@@ -102,6 +112,7 @@ async function playEvents(g: Game) {
         const next = { you: [...view.value.you], cpu: [...view.value.cpu] };
         next[e.side][e.token] = p;
         view.value = next;
+        hop.value = { key: `${e.side}${e.token}`, n: (hop.value?.n ?? 0) + 1 };
         sfx.click();
         await wait(reduced ? 0 : 150);
       }
@@ -110,11 +121,13 @@ async function playEvents(g: Game) {
         const next = { you: [...view.value.you], cpu: [...view.value.cpu] };
         for (const c of e.captured) next[opp][c] = -1;
         view.value = next;
+        flash(e.side === 'you' ? 'capture' : 'lost');
         if (e.side === 'you') sfx.win();
         else sfx.bomb();
         message.value = e.side === 'you' ? t('You captured a computer token!') : t('The computer captured your token!');
         await wait(reduced ? 0 : 700);
       } else if (e.to === HOME) {
+        flash('home');
         sfx.gem(4);
         message.value = e.side === 'you' ? t('Your token reached home!') : t('A computer token reached home');
         await wait(reduced ? 0 : 600);
@@ -127,11 +140,15 @@ async function playEvents(g: Game) {
   }
   view.value = g.board;
   if (g.dice) die.value = g.dice;
+  hop.value = null;
   animating.value = false;
   if (g.status !== 'active') {
     message.value = g.status === 'won' ? t('You won {amount}!', { amount: formatKES(g.payout) }) : t('The computer won this time.');
-    if (g.status === 'won') sfx.bigWin();
-    else sfx.lose();
+    if (g.status === 'won') {
+      celebrate.value = g.payout;
+      sfx.coins();
+      sfx.bigWin();
+    } else sfx.lose();
     get<{ items: Past[] }>('/ludo/history').then((r) => (history.value = r.items)).catch(() => undefined);
   } else if (g.turn === 'you') {
     message.value = g.phase === 'move' ? t('You rolled {n}: choose a token', { n: g.dice ?? 0 }) : t('Your turn: roll the dice');
@@ -231,7 +248,8 @@ const doneCount = (s: Side) => view.value[s].filter((p) => p === HOME).length;
     <div class="lgrid">
       <!-- Board -->
       <section class="card boardcard">
-        <div class="board" :class="{ dim: !game }" role="img" :aria-label="$t('Ludo board')">
+        <WinBurst :show="celebrate !== null" :amount="celebrate ?? 0" :multiplier="game?.multiplier ?? null" @done="celebrate = null" />
+        <div class="board" :class="[{ dim: !game }, boardFx && `fx-${boardFx}`]" role="img" :aria-label="$t('Ludo board')">
           <div class="yard red" style="grid-area: 1 / 1 / 7 / 7"><span /></div>
           <div class="yard green off" style="grid-area: 1 / 10 / 7 / 16"><span /></div>
           <div class="yard blue off" style="grid-area: 10 / 1 / 16 / 7"><span /></div>
@@ -244,7 +262,7 @@ const doneCount = (s: Side) => view.value[s].filter((p) => p === HOME).length;
             v-for="tk in tokens"
             :key="`${tk.side}${tk.i}`"
             class="token"
-            :class="[tk.side, { movable: tk.side === 'you' && canMove(tk.i), home: tk.pos === HOME }]"
+            :class="[tk.side, { movable: tk.side === 'you' && canMove(tk.i), home: tk.pos === HOME }, hop && hop.key === `${tk.side}${tk.i}` ? (hop.n % 2 ? 'hop-a' : 'hop-b') : '']"
             :style="{ top: tk.top, left: tk.left }"
             :disabled="tk.side !== 'you' || !canMove(tk.i)"
             :aria-label="tk.side === 'you' ? $t('Your token {n}', { n: tk.i + 1 }) : $t('Computer token {n}', { n: tk.i + 1 })"
@@ -366,7 +384,56 @@ const doneCount = (s: Side) => view.value[s].filter((p) => p === HOME).length;
   gap: 14px;
   align-items: start;
 }
+/* ---- Motion: hops, capture / home flashes ---- */
+.token.hop-a {
+  animation: hop-a 0.15s ease-out;
+  z-index: 4;
+}
+.token.hop-b {
+  animation: hop-b 0.15s ease-out;
+  z-index: 4;
+}
+@keyframes hop-a {
+  50% { transform: translate(-50%, -85%) scale(1.18); box-shadow: 0 10px 12px rgb(0 0 0 / 0.3); }
+}
+@keyframes hop-b {
+  50% { transform: translate(-50%, -85%) scale(1.18); box-shadow: 0 10px 12px rgb(0 0 0 / 0.3); }
+}
+.board.fx-capture {
+  animation: bfx-good 0.6s ease-out;
+}
+.board.fx-lost {
+  animation: bfx-bad 0.6s ease-out;
+}
+.board.fx-home {
+  animation: bfx-home 0.7s ease-out;
+}
+@keyframes bfx-good {
+  0% { box-shadow: 0 0 0 0 rgb(34 197 94 / 0.8); }
+  100% { box-shadow: 0 0 0 26px rgb(34 197 94 / 0); }
+}
+@keyframes bfx-bad {
+  0%, 100% { transform: translateX(0); box-shadow: 0 0 0 0 rgb(217 45 80 / 0.8); }
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); box-shadow: 0 0 0 18px rgb(217 45 80 / 0); }
+  75% { transform: translateX(-3px); }
+}
+@keyframes bfx-home {
+  0% { filter: brightness(1); }
+  40% { filter: brightness(1.25) saturate(1.3); }
+  100% { filter: brightness(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .token.hop-a,
+  .token.hop-b,
+  .board.fx-capture,
+  .board.fx-lost,
+  .board.fx-home {
+    animation: none;
+  }
+}
 .boardcard {
+  position: relative;
   padding: 12px;
 }
 .board {

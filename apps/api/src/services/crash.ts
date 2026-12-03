@@ -10,6 +10,7 @@ import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
 import { CRASH_HMAC_MESSAGE, CRASH_MAX, crashPointFromHmacHex, multiplierAt } from '../../../../packages/shared/crash.ts';
 import { computePayout, toCents } from '../../../../packages/shared/money.ts';
+import { avatarOf } from '../../../../packages/shared/avatars.ts';
 import { maskPhone } from '../../../../packages/shared/phone.ts';
 import type { CrashStateDTO } from '../../../../packages/shared/types.ts';
 
@@ -209,9 +210,9 @@ export class CrashGame {
     if (!this.round) return [];
     return all(
       this.db,
-      'SELECT cb.stake, cb.cashout_at, cb.payout, cb.status, u.phone FROM crash_bets cb JOIN users u ON u.id = cb.user_id WHERE cb.round_id = ? ORDER BY cb.stake DESC, cb.id LIMIT 100',
+      'SELECT cb.stake, cb.cashout_at, cb.payout, cb.status, u.phone, u.id AS uid, u.avatar FROM crash_bets cb JOIN users u ON u.id = cb.user_id WHERE cb.round_id = ? ORDER BY cb.stake DESC, cb.id LIMIT 100',
       this.round.id,
-    ).map((p) => ({ player: maskPhone(p.phone), stake: p.stake, cashoutAt: p.cashout_at, payout: p.payout, status: p.status }));
+    ).map((p) => ({ player: maskPhone(p.phone), avatar: avatarOf(p.uid, p.avatar), stake: p.stake, cashoutAt: p.cashout_at, payout: p.payout, status: p.status }));
   }
 
   /** Biggest cash-outs in the last day, by payout or by multiplier. */
@@ -219,14 +220,14 @@ export class CrashGame {
     const order = by === 'wins' ? 'cb.payout DESC' : 'cb.cashout_at DESC, cb.payout DESC';
     return all(
       this.db,
-      `SELECT cb.round_id, cb.stake, cb.cashout_at, cb.payout, cb.created_at, u.phone,
+      `SELECT cb.round_id, cb.stake, cb.cashout_at, cb.payout, cb.created_at, u.phone, u.id AS uid, u.avatar,
               CASE WHEN r.crashed_at IS NOT NULL THEN r.crash_point END AS crash_point
          FROM crash_bets cb JOIN users u ON u.id = cb.user_id JOIN crash_rounds r ON r.id = cb.round_id
         WHERE cb.status = 'cashed_out' AND cb.created_at >= ? AND cb.cashout_at > 1
         ORDER BY ${order} LIMIT ?`,
       now - DAY, limit,
     ).map((b) => ({
-      roundId: b.round_id, player: maskPhone(b.phone), stake: b.stake, cashoutAt: b.cashout_at,
+      roundId: b.round_id, player: maskPhone(b.phone), avatar: avatarOf(b.uid, b.avatar), stake: b.stake, cashoutAt: b.cashout_at,
       payout: b.payout, crashPoint: b.crash_point, at: b.created_at,
     }));
   }

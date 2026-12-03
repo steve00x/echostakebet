@@ -248,6 +248,7 @@ export async function deleteAccount(db: DB, userId: number, password: string, ba
   if (balanceCents > 0) throw conflict('BALANCE_NOT_ZERO', 'Withdraw your remaining balance before deleting your account');
   tx(db, () => {
     run(db, 'UPDATE users SET deleted_at = ?, phone = ? WHERE id = ?', now, `deleted:${userId}:${now}`, userId);
+    run(db, 'DELETE FROM user_photos WHERE user_id = ?', userId);
     revokeAll(db, userId);
   });
   audit(db, userId, 'account_deleted', null, ip, now);

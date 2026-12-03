@@ -11,7 +11,7 @@ import { assertNotExcluded, getActiveUser } from './users.ts';
 import { computePayout, toCents } from '../../../../packages/shared/money.ts';
 import {
   CASINO_LIMITS, diceChance, diceMultiplier, diceRoll, diceWins, dieFace, floatsFromBytes, hmacMessage, minePositions, minesMultiplier,
-  twoDiceMultiplier, twoDiceWins, type TwoDiceBet,
+  twoDiceMultiplier, twoDiceWins, wheelIndex, wheelSegments, type TwoDiceBet, type WheelRisk,
 } from '../../../../packages/shared/casino.ts';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -26,7 +26,8 @@ export function gameFloats(serverSeed: string, clientSeed: string, nonce: number
   return out.slice(0, count);
 }
 
-const GAME_NAME = { dice: 'Number Roll', mines: 'Mines', twodice: 'Dice' } as const;
+const GAME_NAME = { dice: 'Number Roll', mines: 'Mines', twodice: 'Dice', wheel: 'Spin & Win' } as const;
+type Game = keyof typeof GAME_NAME;
 
 export class Casino {
   db: DB;
@@ -76,7 +77,7 @@ export class Casino {
   }
 
   /** Takes the stake and the next nonce. Must run inside tx(). */
-  private begin(userId: number, game: 'dice' | 'mines' | 'twodice', stake: number, params: object, now: number) {
+  private begin(userId: number, game: Game, stake: number, params: object, now: number) {
     if (balance(this.db, userId) < stake) throw badRequest('INSUFFICIENT_FUNDS', 'Insufficient balance. Please deposit.');
     const seed = this.activeSeed(userId);
     const nonce = seed.nonce as number;
@@ -131,6 +132,20 @@ export class Casino {
       const dice = [dieFace(f0!), dieFace(f1!)] as [number, number];
       const won = twoDiceWins(input.bet, dice[0], dice[1], input.sum);
       this.settle(one(this.db, 'SELECT * FROM casino_rounds WHERE id = ?', g.id)!, won ? multiplier : 0, won, { dice }, now);
+      return g.id;
+    });
+    return { round: this.roundDTO(id), balance: balance(this.db, userId) };
+  }
+
+  /** Spin & Win: one spin of a 20-segment wheel; every segment is equally likely. */
+  wheel(userId: number, input: { stake: number; risk: WheelRisk }, now = Date.now()) {
+    this.checks(userId, input.stake, now);
+    const segments = wheelSegments(input.risk, getSettings(this.db).casinoEdge);
+    const id = tx(this.db, () => {
+      const g = this.begin(userId, 'wheel', toCents(input.stake), { risk: input.risk }, now);
+      const segment = wheelIndex(gameFloats(g.seed.server_seed, g.seed.client_seed, g.nonce, 1)[0]!);
+      const multiplier = segments[segment]!;
+      this.settle(one(this.db, 'SELECT * FROM casino_rounds WHERE id = ?', g.id)!, multiplier, multiplier > 0, { segment }, now);
       return g.id;
     });
     return { round: this.roundDTO(id), balance: balance(this.db, userId) };
@@ -204,10 +219,13 @@ export class Casino {
     const edge = getSettings(this.db).casinoEdge;
     const done = r.status !== 'active';
     const base = {
-      id: r.id as number, game: r.game as 'dice' | 'mines', stake: r.stake as number, status: r.status as string,
+      id: r.id as number, game: r.game as Game, stake: r.stake as number, status: r.status as string,
       multiplier: r.multiplier as number, payout: r.payout as number, createdAt: r.created_at as number,
       fairness: { serverHash: r.server_hash as string, clientSeed: r.client_seed as string, nonce: r.nonce as number, serverSeed: r.revealed_at ? (r.server_seed as string) : null },
     };
+    if (r.game === 'wheel') {
+      return { ...base, wheel: { risk: params.risk as WheelRisk, segment: state.segment as number, segments: wheelSegments(params.risk, edge) } };
+    }
     if (r.game === 'twodice') {
       return { ...base, twoDice: { bet: params.bet as TwoDiceBet, sum: (params.sum ?? null) as number | null, dice: state.dice as [number, number], payoutMultiplier: twoDiceMultiplier(params.bet, edge, params.sum) } };
     }

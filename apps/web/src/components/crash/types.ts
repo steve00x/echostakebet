@@ -11,9 +11,9 @@ export interface MyBet {
   status: 'active' | 'cashed_out' | 'lost';
 }
 
-export interface Player { player: string; stake: number; cashoutAt: number | null; payout: number; status: string }
+export interface Player { player: string; avatar?: string; stake: number; cashoutAt: number | null; payout: number; status: string }
 export interface HistoryItem { roundId: number; crashPoint: number; serverSeed: string; seedHash: string }
-export interface TopItem { roundId: number; player: string; stake: number; cashoutAt: number; payout: number; crashPoint: number | null; at: number }
+export interface TopItem { roundId: number; player: string; avatar?: string; stake: number; cashoutAt: number; payout: number; crashPoint: number | null; at: number }
 export interface MyHistoryItem { roundId: number; slot: Slot; stake: number; autoCashout: number | null; cashoutAt: number | null; payout: number; status: MyBet['status']; crashPoint: number | null; at: number }
 export interface RoundInfo {
   roundId: number; seedHash: string; serverSeed: string | null; crashPoint: number | null;

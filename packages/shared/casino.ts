@@ -73,3 +73,24 @@ export function twoDiceMultiplier(bet: TwoDiceBet, edge: number, sum?: number): 
   const ways = twoDiceWays(bet, sum);
   return ways ? Math.floor((1 - edge) * (36 / ways) * 100) / 100 : 0;
 }
+
+// ---- Spin & Win (a 20-segment wheel) ----
+// Each layout's base multipliers add up to exactly 20, so the wheel pays back
+// the stake on average before the house edge. The edge is then taken off every
+// segment (rounded down), the same way as the other games. Nothing is weighted:
+// every segment is equally likely, so what the player sees is the real chance.
+export type WheelRisk = 'low' | 'medium' | 'high';
+export const WHEEL_SEGMENTS = 20;
+export const WHEEL_BASE: Record<WheelRisk, number[]> = {
+  low: [1.2, 1.4, 1.2, 0, 1.2, 1.2, 1.4, 1.2, 0, 1.2, 1.2, 1.4, 1.2, 0, 1.2, 1.2, 1.4, 1.2, 0, 1.2],
+  medium: [0, 1.5, 0, 2, 0, 1.5, 0, 4.5, 0, 1.5, 0, 2, 0, 1.5, 0, 2, 0, 1.5, 0, 2],
+  high: [0, 0, 0, 2.5, 0, 0, 0, 0, 5, 0, 0, 0, 0, 2.5, 0, 0, 0, 0, 10, 0],
+};
+
+/** The wheel's segments after the house edge, to 2 decimals (rounded down). */
+export function wheelSegments(risk: WheelRisk, edge: number): number[] {
+  return WHEEL_BASE[risk].map((m) => Math.floor((1 - edge) * m * 100 + 1e-9) / 100);
+}
+
+/** Which segment the pointer stops on, from the first float. */
+export const wheelIndex = (f: number) => Math.floor(f * WHEEL_SEGMENTS);
