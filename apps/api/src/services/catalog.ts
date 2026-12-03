@@ -170,6 +170,9 @@ export const leagueRank = (key: string | null | undefined, featured: boolean) =>
 };
 
 const NAIROBI_OFFSET_MS = 3 * 3600 * 1000;
+/** Unfinished this long after kick-off: waiting for a result, so kept out of match lists. */
+export const AWAITING_RESULT_MS = 4 * 3600 * 1000;
+const NOT_STALE = 'm.start_time >= ?';
 
 export function listMatches(
   db: DB,
@@ -181,6 +184,7 @@ export function listMatches(
   if (q.sport) { where.push('s.slug = ?'); params.push(q.sport); }
   if (q.competition) { where.push('c.slug = ?'); params.push(q.competition); }
   let order = 'm.start_time ASC, m.id ASC';
+  if (q.tab !== 'results') { where.push(NOT_STALE); params.push(now - AWAITING_RESULT_MS); }
   switch (q.tab) {
     case 'live':
       where.push("m.status = 'live'");
@@ -230,10 +234,10 @@ export function searchMatches(db: DB, term: string, now: number): MatchDTO[] {
   const like = `%${term.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const rows = all(
     db,
-    `${MATCH_SELECT} WHERE m.status IN ('upcoming','live') AND s.active = 1 AND c.active = 1
+    `${MATCH_SELECT} WHERE m.status IN ('upcoming','live') AND ${NOT_STALE} AND s.active = 1 AND c.active = 1
        AND (m.home LIKE ? ESCAPE '\\' OR m.away LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')
      ORDER BY m.start_time LIMIT 40`,
-    like, like, like,
+    now - AWAITING_RESULT_MS, like, like, like,
   );
   return withMainMarkets(db, rows, now);
 }
@@ -264,19 +268,22 @@ export function searchEntities(db: DB, term: string) {
   };
 }
 
-export function sportsTree(db: DB) {
+export function sportsTree(db: DB, now = Date.now()) {
+  const since = now - AWAITING_RESULT_MS;
   const sports = all(
     db,
     `SELECT s.id, s.slug, s.name,
-       (SELECT COUNT(*) FROM matches m WHERE m.sport_id = s.id AND m.status = 'live') AS live_count,
-       (SELECT COUNT(*) FROM matches m WHERE m.sport_id = s.id AND m.status = 'upcoming') AS upcoming_count
+       (SELECT COUNT(*) FROM matches m WHERE m.sport_id = s.id AND m.status = 'live' AND m.start_time >= ?) AS live_count,
+       (SELECT COUNT(*) FROM matches m WHERE m.sport_id = s.id AND m.status = 'upcoming' AND m.start_time >= ?) AS upcoming_count
      FROM sports s WHERE s.active = 1 ORDER BY s.sort`,
+    since, since,
   );
   const comps = all(
     db,
     `SELECT c.sport_id, c.slug, c.name, c.featured, c.external_key, cat.name AS category,
-       (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status IN ('upcoming','live')) AS count
+       (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status IN ('upcoming','live') AND m.start_time >= ?) AS count
      FROM competitions c JOIN categories cat ON cat.id = c.category_id WHERE c.active = 1 ORDER BY cat.name, c.name`,
+    since,
   );
   // Sports without any active competition (e.g. not covered by the real feed) are hidden.
   return sports.filter((s) => comps.some((c) => c.sport_id === s.id)).map((s) => {

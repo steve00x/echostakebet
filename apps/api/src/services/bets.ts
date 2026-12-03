@@ -29,7 +29,7 @@ export interface PlaceBetInput {
 const SELECTION_SELECT = `
   SELECT o.id AS outcome_id, o.odds, o.status AS outcome_status, o.label, o.code AS outcome_code,
          mk.name AS market_name, mk.code AS market_code,
-         m.id AS match_id, m.home, m.away, m.status AS match_status, m.start_time, m.suspended_until,
+         m.id AS match_id, m.home, m.away, m.status AS match_status, m.start_time, m.suspended_until, m.source AS match_source,
          m.home_score, m.away_score, m.clock
   FROM outcomes o JOIN markets mk ON mk.id = o.market_id JOIN matches m ON m.id = o.match_id`;
 
@@ -61,7 +61,10 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
   }
 
   const unavailable = rows.filter(
-    (r) => r.outcome_status !== 'active' || r.match_status === 'finished' || r.suspended_until > now,
+    // A real match still marked upcoming after kick-off (e.g. the feed fell behind) is closed too.
+    (r) =>
+      r.outcome_status !== 'active' || r.match_status === 'finished' || r.suspended_until > now ||
+      (r.match_source === 'oddsapi' && r.match_status === 'upcoming' && r.start_time <= now),
   );
   if (unavailable.length) {
     throw conflict('SELECTION_UNAVAILABLE', 'Some selections are suspended or closed', {

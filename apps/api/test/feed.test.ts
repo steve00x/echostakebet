@@ -258,8 +258,27 @@ describe('fixtures & odds', () => {
     expect(win.every((o) => o.status === 'void')).toBe(true);
 
     applyOddsEvents(db, nhl, [{ ...event('h2', 60_000, [book('a', 1.8, null, 2.1, 5.5)]), sport_key: 'icehockey_nhl' }], Date.now());
+    localTick(db, Date.now() + 2 * HOUR);
     localTick(db, Date.now() + 20 * HOUR);
+    expect(one(db, "SELECT status FROM matches WHERE external_id = 'h2'")!.status).toBe('live'); // results are chased for 3 days
+    localTick(db, Date.now() + 73 * HOUR);
     expect(one(db, "SELECT status, voided FROM matches WHERE external_id = 'h2'")).toMatchObject({ status: 'finished', voided: 1 });
+  });
+
+  it('a match the feed fell behind on (still upcoming long after kick-off) closes for bets, goes live and is settled from scores', () => {
+    const { db, epl } = world();
+    const uid = user(db, 100);
+    // Kicked off 18 hours ago, never moved on (e.g. the server clock jumped).
+    applyOddsEvents(db, epl, [event('late', -18 * HOUR, [book('a', 2, 3.4, 3.9)])], Date.now() - 20 * HOUR);
+    const m = one(db, "SELECT * FROM matches WHERE external_id = 'late'")!;
+    run(db, "UPDATE matches SET status = 'upcoming' WHERE id = ?", m.id);
+    const o = one(db, "SELECT o.id, o.odds FROM outcomes o JOIN markets mk ON mk.id = o.market_id WHERE mk.code = '1X2' AND o.match_id = ? AND o.status = 'active'", m.id)!;
+    expect(() => placeBet(db, uid, { selections: [{ outcomeId: o.id, odds: o.odds }], stake: 50, acceptOddsChanges: true, idempotencyKey: 'late-1' })).toThrow(/suspended or closed/);
+
+    localTick(db, Date.now());
+    expect(one(db, 'SELECT status, voided FROM matches WHERE id = ?', m.id)).toMatchObject({ status: 'live', voided: 0 });
+    applyScores(db, [{ id: 'late', sport_key: 'soccer_epl', commence_time: '', home_team: 'Home FC', away_team: 'Away FC', completed: true, last_update: null, scores: [{ name: 'Home FC', score: '1' }, { name: 'Away FC', score: '1' }] }], Date.now());
+    expect(one(db, 'SELECT status, home_score, away_score FROM matches WHERE id = ?', m.id)).toMatchObject({ status: 'finished', home_score: 1, away_score: 1 });
   });
 });
 

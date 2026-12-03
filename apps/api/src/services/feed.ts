@@ -64,9 +64,11 @@ const EXTRA_BUDGET_SHARE = 0.4; // extras may use at most this share of the dail
 const LEAGUE_SCOPE = new Set(['1X2', 'WIN', 'DC', 'DNB', 'OU', 'TOTAL', 'AH']);
 // Model-derived markets (feed extras feed into BTTS / OUA prices).
 const DERIVED_SCOPE = new Set(['BTTS', 'OUA', 'AHA', 'TTH', 'TTA', 'EXG', 'OE', 'CSH', 'CSA', 'WM', 'RBTTS', 'CS']);
-const SCORES_COST = 2; // with daysFrom=1 so completed games are included
+const SCORES_COST = 2; // with daysFrom (1-3) so completed games are included
 const QUOTA_RESERVE = 50; // never spend the provider balance below this
-const STALE_MS = 14 * HOUR; // unfinished long after kick-off => postponed/abandoned
+// Unfinished this long after kick-off => postponed/abandoned. The scores feed looks back
+// at most 3 days, so results are chased that long before giving up.
+const STALE_MS = 3 * 24 * HOUR;
 const SCORES_EVERY = 10 * MIN; // score checks while a league has matches in play
 
 export const leaguesFor = (keys: string[]) => (keys.length ? FEED_LEAGUES.filter((l) => keys.includes(l.key)) : FEED_LEAGUES);
@@ -462,20 +464,26 @@ export function approxClock(sportSlug: string, elapsedMin: number): number {
   return Math.min(sportBySlug(sportSlug)?.duration ?? 60, elapsedMin / 2.4);
 }
 
+const staleLogged = new Set<number>();
+
 /** Credit-free housekeeping: kick-offs, clocks, in-play suspension, stale fixtures. */
 export function localTick(db: DB, now: number) {
   const odds: OddsUpdate[] = [];
   const matches: MatchUpdate[] = [];
   const s = getSettings(db);
   for (const m of all(db, "SELECT m.*, sp.slug AS sport_slug FROM matches m JOIN sports sp ON sp.id = m.sport_id WHERE m.source = 'oddsapi' AND m.status IN ('upcoming','live') AND m.start_time <= ?", now)) {
-    if (now - m.start_time > STALE_MS) {
+    // Only matches that went live (so scores were asked for) can be voided as stale.
+    if (m.status === 'live' && now - m.start_time > STALE_MS) {
       try {
         voidMatch(db, m.id, now);
         audit(db, null, 'feed_match_voided', { matchId: m.id, reason: 'No final score from feed' }, null, now);
         matches.push({ id: m.id, status: 'finished', minute: 0, homeScore: m.home_score, awayScore: m.away_score, suspended: false });
       } catch (e) {
-        // e.g. part of an open jackpot: leave it for an admin to resolve.
-        audit(db, null, 'feed_match_stale', { matchId: m.id, error: e instanceof Error ? e.message : String(e) }, null, now);
+        // e.g. part of an open jackpot: left for an admin to resolve. Logged once, not every tick.
+        if (!staleLogged.has(m.id)) {
+          staleLogged.add(m.id);
+          audit(db, null, 'feed_match_stale', { matchId: m.id, error: e instanceof Error ? e.message : String(e) }, null, now);
+        }
       }
       continue;
     }
@@ -637,10 +645,13 @@ export class Feed {
         const comp = this.comps.get(l.key);
         const st = this.state.get(l.key);
         if (!comp || !st) continue;
-        const pending = Number(one(this.db, "SELECT COUNT(*) AS n FROM matches WHERE competition_id = ? AND status = 'live'", comp.id)!.n);
+        const p = one(this.db, "SELECT COUNT(*) AS n, MIN(start_time) AS oldest FROM matches WHERE competition_id = ? AND status = 'live'", comp.id)!;
+        const pending = Number(p.n);
         if (pending && now - st.lastScores >= SCORES_EVERY && this.canSpend(SCORES_COST, now, true)) {
+          // Look back far enough to reach the oldest unsettled match (the feed allows 1-3 days).
+          const daysFrom = Math.min(3, Math.max(1, Math.ceil((now - Number(p.oldest)) / (24 * HOUR))));
           await this.call(l, st, now, SCORES_COST, async () => {
-            const updates = applyScores(this.db, await this.client.scores(l.key, 1), now);
+            const updates = applyScores(this.db, await this.client.scores(l.key, daysFrom), now);
             this.publish([], updates);
             st.lastScores = now;
           });
