@@ -1,24 +1,30 @@
 <script setup lang="ts">
 // One chat: messages arrive live; tap a message for Report / Delete / Block.
 // A warning shows on messages that ask for money or a PIN.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
+import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
-import { ApiError, del, get, post, put } from '@/api/client';
+import { ApiError, del, get, patch, post, put } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { useChat, type ChatMessage } from '@/stores/chat';
 import { t } from '@/i18n';
 
 interface Member { id: number; username: string | null; avatar: string; role: string; blockedByMe: boolean }
+type Who = 'all' | 'admins';
+interface GroupSettings { editInfo: Who; send: Who; add: Who; approve: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; role: 'owner' | 'admin' | 'member' | null; members: number;
   inviteCode: string | null; other: { id: number; blocked: boolean; onChat: boolean } | null; memberList: Member[];
+  description: string | null; photoAt: number | null; settings: GroupSettings | null; pending: number;
+  can: { editInfo: boolean; send: boolean; add: boolean; settings: boolean; approve: boolean };
 }
+interface JoinRequest { userId: number; username: string | null; avatar: string; addedBy: string | null; at: number }
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 const route = useRoute();
@@ -260,11 +266,73 @@ async function unblock(userId: number) {
 
 // ---- Group info ----
 const infoOpen = ref(false);
+const editName = ref('');
+const editDesc = ref('');
+const editing = ref(false);
+const requests = ref<JoinRequest[]>([]);
+const groupPhotoInput = ref<HTMLInputElement | null>(null);
+watch(infoOpen, async (o) => {
+  if (!o || !conv.value) return;
+  editName.value = conv.value.name;
+  editDesc.value = conv.value.description ?? '';
+  editing.value = false;
+  requests.value = conv.value.can.approve && conv.value.pending ? (await get<{ requests: JoinRequest[] }>(`/chat/${id.value}/requests`)).requests : [];
+});
+async function saveInfo() {
+  try {
+    await patch(`/chat/${id.value}/info`, { name: editName.value, description: editDesc.value });
+    editing.value = false;
+    ui.toast(t('Group info saved'), 'success');
+    await load();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
+async function pickGroupPhoto(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
+  if (!file) return;
+  try {
+    const p = await shrinkPhoto(file, 512, 250 * 1024);
+    await put(`/chat/${id.value}/photo`, { data: p.data });
+    await load();
+  } catch (err) {
+    ui.toast(err instanceof ApiError ? err.message : t('That photo could not be used. Try another one.'), 'error');
+  }
+}
+async function removeGroupPhoto() {
+  await del(`/chat/${id.value}/photo`);
+  await load();
+}
+async function setSetting(patchBody: Partial<GroupSettings>) {
+  try {
+    await put(`/chat/${id.value}/settings`, patchBody);
+    await load();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
+async function decide(r: JoinRequest, approve: boolean) {
+  try {
+    await post(`/chat/${id.value}/requests/${r.userId}`, { approve });
+    requests.value = requests.value.filter((x) => x.userId !== r.userId);
+    await load();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
+const SETTINGS: { key: 'editInfo' | 'send' | 'add'; label: string; hint: string }[] = [
+  { key: 'editInfo', label: 'Edit group info', hint: 'Name, photo and description' },
+  { key: 'send', label: 'Send messages', hint: 'Only admins: an announcement group' },
+  { key: 'add', label: 'Add members', hint: 'Add players and share the invite code' },
+];
 const addName = ref('');
 async function addMember() {
   try {
-    const r = await post<{ added: string[]; skipped: string[] }>(`/chat/${id.value}/members`, { usernames: [addName.value] });
-    ui.toast(r.added.length ? t('{n} added', { n: r.added.join(', ') }) : t('Could not add {n}', { n: addName.value }), r.added.length ? 'success' : 'error');
+    const r = await post<{ added: string[]; requested: string[]; skipped: string[] }>(`/chat/${id.value}/members`, { usernames: [addName.value] });
+    if (r.added.length) ui.toast(t('{n} added', { n: r.added.join(', ') }), 'success');
+    else if (r.requested.length) ui.toast(t('{n} will join once a group admin approves', { n: r.requested.join(', ') }), 'success');
+    else ui.toast(t('Could not add {n}', { n: addName.value }), 'error');
     addName.value = '';
     await load();
   } catch (e) {
@@ -317,7 +385,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
       <RouterLink to="/chat" class="back" :aria-label="$t('Back to chats')"><AppIcon name="chevron-left" :size="22" /></RouterLink>
       <template v-if="conv">
         <PlayerAvatar v-if="conv.kind === 'dm'" :avatar="conv.avatar" :size="38" />
-        <span v-else class="gav"><AppIcon name="users" :size="18" /></span>
+        <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
         <span class="title">
           <strong>{{ conv.name }}</strong>
           <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
@@ -351,7 +419,10 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         <p v-if="!msgs.length && conv" class="small muted hello">{{ conv.kind === 'group' ? $t('Say hello to the group!') : $t('Say hello!') }}</p>
       </div>
 
-      <div v-if="otherBlocked" class="card card-pad blockedbar small">
+      <div v-if="conv?.kind === 'group' && !conv.can.send" class="card card-pad blockedbar small">
+        <span><AppIcon name="megaphone" :size="14" /> {{ $t('Only admins can send messages in this group.') }}</span>
+      </div>
+      <div v-else-if="otherBlocked" class="card card-pad blockedbar small">
         {{ $t('You blocked this player.') }}
         <button class="btn btn-ghost btn-sm" @click="unblock(conv!.other!.id)">{{ $t('Unblock') }}</button>
       </div>
@@ -409,13 +480,59 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
     <BottomSheet v-model:open="infoOpen" :title="conv?.kind === 'group' ? $t('Group') : $t('Private chat')">
       <div v-if="conv" class="menu">
         <template v-if="conv.kind === 'group'">
+          <div class="gprof">
+            <div class="gpic">
+              <GroupAvatar :id="conv.id" :photo-at="conv.photoAt" :size="96" />
+              <template v-if="conv.can.editInfo">
+                <input ref="groupPhotoInput" type="file" accept="image/*" class="sr-only" @change="pickGroupPhoto" />
+                <button type="button" class="cam" :aria-label="$t('Change group photo')" @click="groupPhotoInput?.click()"><AppIcon name="edit" :size="14" /></button>
+              </template>
+            </div>
+            <button v-if="conv.can.editInfo && conv.photoAt" type="button" class="linkish small" @click="removeGroupPhoto">{{ $t('Remove photo') }}</button>
+            <template v-if="!editing">
+              <h2 class="gname">{{ conv.name }}</h2>
+              <p class="gdesc small" :class="{ muted: !conv.description }">{{ conv.description || (conv.can.editInfo ? $t('Add a group description') : '') }}</p>
+              <button v-if="conv.can.editInfo" type="button" class="btn btn-ghost btn-sm" @click="editing = true"><AppIcon name="edit" :size="14" /> {{ $t('Edit name and description') }}</button>
+            </template>
+            <form v-else class="gedit" @submit.prevent="saveInfo">
+              <input v-model="editName" class="input" maxlength="40" :aria-label="$t('Group name')" />
+              <textarea v-model="editDesc" class="input" rows="3" maxlength="300" :placeholder="$t('What is this group about? Rules, kick-off times...')" />
+              <span class="gbtns"><button type="button" class="btn btn-ghost btn-sm" @click="editing = false">{{ $t('Cancel') }}</button><button class="btn btn-primary btn-sm" type="submit" :disabled="editName.trim().length < 3">{{ $t('Save') }}</button></span>
+            </form>
+          </div>
+
+          <div v-if="requests.length" class="reqs">
+            <h3>{{ $t('Waiting to join') }}</h3>
+            <div v-for="r in requests" :key="r.userId" class="mem">
+              <PlayerAvatar :avatar="r.avatar" :size="34" />
+              <span class="mn"><strong>{{ r.username }}</strong><span v-if="r.addedBy" class="small muted"> · {{ $t('added by {n}', { n: r.addedBy }) }}</span></span>
+              <button class="btn btn-primary btn-sm" @click="decide(r, true)">{{ $t('Let in') }}</button>
+              <button class="btn btn-ghost btn-sm" @click="decide(r, false)">{{ $t('Decline') }}</button>
+            </div>
+          </div>
+
+          <div v-if="conv.can.settings && conv.settings" class="gsets">
+            <h3>{{ $t('Group settings') }}</h3>
+            <div v-for="st in SETTINGS" :key="st.key" class="gset">
+              <span><strong>{{ $t(st.label) }}</strong><span class="small muted">{{ $t(st.hint) }}</span></span>
+              <span class="seg small-seg">
+                <button type="button" class="seg-btn" :class="{ active: conv.settings[st.key] === 'all' }" @click="setSetting({ [st.key]: 'all' })">{{ $t('All members') }}</button>
+                <button type="button" class="seg-btn" :class="{ active: conv.settings[st.key] === 'admins' }" @click="setSetting({ [st.key]: 'admins' })">{{ $t('Only admins') }}</button>
+              </span>
+            </div>
+            <label class="gset tog">
+              <span><strong>{{ $t('Approve new members') }}</strong><span class="small muted">{{ $t('People joining with the invite code, or added by members, wait for an admin') }}</span></span>
+              <input type="checkbox" :checked="conv.settings.approve" @change="setSetting({ approve: ($event.target as HTMLInputElement).checked })" />
+            </label>
+          </div>
+
           <div v-if="conv.inviteCode" class="code">
             <span class="small muted">{{ $t('Invite code: anyone with it can join') }}</span>
             <span class="row-c"><strong class="num">{{ conv.inviteCode }}</strong>
               <button class="btn btn-ghost btn-sm" @click="copyCode"><AppIcon name="copy" :size="14" /> {{ $t('Copy') }}</button>
-              <button class="btn btn-ghost btn-sm" @click="newCode">{{ $t('New code') }}</button></span>
+              <button v-if="canModerate" class="btn btn-ghost btn-sm" @click="newCode">{{ $t('New code') }}</button></span>
           </div>
-          <form v-if="canModerate" class="add" @submit.prevent="addMember">
+          <form v-if="conv.can.add" class="add" @submit.prevent="addMember">
             <input v-model="addName" class="input" :placeholder="$t('Add a player by username')" autocomplete="off" autocapitalize="off" />
             <button class="btn btn-primary btn-sm" type="submit" :disabled="addName.trim().length < 3">{{ $t('Add') }}</button>
           </form>
@@ -655,6 +772,83 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+}
+.gprof {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.gpic {
+  position: relative;
+}
+.cam {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--coral-ink);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.gname {
+  margin: 4px 0 0;
+}
+.gdesc {
+  margin: 0;
+  max-width: 420px;
+  white-space: pre-wrap;
+}
+.gedit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.gbtns {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.gsets,
+.reqs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gset > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.gset.tog {
+  cursor: pointer;
+}
+.gset.tog input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--coral);
+  font-weight: 700;
 }
 .blockedbar {
   display: flex;

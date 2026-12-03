@@ -67,11 +67,35 @@ const blocked = (db: DB, a: number, b: number) =>
   !!one(db, 'SELECT 1 AS x FROM chat_blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', a, b, b, a);
 
 function member(db: DB, convId: number, userId: number): Row {
-  const m = one(db, 'SELECT m.*, c.kind, c.name FROM chat_members m JOIN chat_conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND m.user_id = ?', convId, userId);
+  const m = one(db, 'SELECT m.*, c.kind, c.name, c.set_edit_info, c.set_send, c.set_add, c.set_approve, c.photo_media_id FROM chat_members m JOIN chat_conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND m.user_id = ?', convId, userId);
   if (!m) throw notFound('Chat not found');
   return m;
 }
 const canModerate = (m: Row) => m.kind === 'group' && (m.role === 'owner' || m.role === 'admin');
+
+// ---------- group settings ----------
+// Each says who may do it: 'all' members or only 'admins' (the owner counts as an admin).
+export type Who = 'all' | 'admins';
+export interface GroupSettings { editInfo: Who; send: Who; add: Who; approve: boolean }
+const settingsOf = (c: Row): GroupSettings => ({
+  editInfo: c.set_edit_info === 'all' ? 'all' : 'admins',
+  send: c.set_send === 'admins' ? 'admins' : 'all',
+  add: c.set_add === 'all' ? 'all' : 'admins',
+  approve: !!c.set_approve,
+});
+/** What this member may do in the group under its settings. */
+function powers(c: Row, role: string | null) {
+  const admin = role === 'owner' || role === 'admin';
+  const st = settingsOf(c);
+  return {
+    editInfo: admin || st.editInfo === 'all',
+    send: admin || st.send === 'all',
+    add: admin || st.add === 'all',
+    settings: admin,
+    approve: admin,
+  };
+}
+const admins = (db: DB, convId: number) => all(db, "SELECT user_id FROM chat_members WHERE conversation_id = ? AND role IN ('owner', 'admin')", convId).map((r) => r.user_id as number);
 const memberIds = (db: DB, convId: number) => all(db, 'SELECT user_id FROM chat_members WHERE conversation_id = ?', convId).map((r) => r.user_id as number);
 
 function playerByUsername(db: DB, username: string): Row {
@@ -174,7 +198,15 @@ function conversationDTO(db: DB, c: Row, me: number) {
     other,
     role: (c.role ?? null) as 'owner' | 'admin' | 'member' | null,
     members: Number(one(db, 'SELECT COUNT(*) AS n FROM chat_members WHERE conversation_id = ?', c.id)!.n),
-    inviteCode: c.kind === 'group' && (c.role === 'owner' || c.role === 'admin') ? ((c.invite_code ?? null) as string | null) : null,
+    // The invite code goes to whoever may add members.
+    inviteCode: c.kind === 'group' && powers(c, c.role ?? null).add ? ((c.invite_code ?? null) as string | null) : null,
+    description: c.kind === 'group' ? ((c.description ?? null) as string | null) : null,
+    photoAt: c.kind === 'group' && c.photo_media_id ? ((c.photo_at ?? c.created_at) as number) : null,
+    settings: c.kind === 'group' ? settingsOf(c) : null,
+    can: c.kind === 'group' ? powers(c, c.role ?? null) : { editInfo: false, send: true, add: false, settings: false, approve: false },
+    pending: c.kind === 'group' && (c.role === 'owner' || c.role === 'admin')
+      ? Number(one(db, 'SELECT COUNT(*) AS n FROM chat_join_requests WHERE conversation_id = ?', c.id)!.n)
+      : 0,
     unread,
     lastAt: (c.last_message_at ?? c.created_at) as number,
     last: last ? { body: last.deleted_at ? null : (last.body as string), media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | null), from: last.username as string | null, mine: last.user_id === me } : null,
@@ -257,13 +289,23 @@ export function createGroup(db: DB, userId: number, input: { name: string; usern
 export function addMembers(db: DB, userId: number, convId: number, usernames: string[], now = Date.now()) {
   chatUser(db, userId, now);
   const me = member(db, convId, userId);
-  if (!canModerate(me)) throw forbidden('NOT_GROUP_ADMIN', 'Only the group owner or admins can add people');
+  if (me.kind !== 'group') throw badRequest('NOT_GROUP', 'Add people to a group');
+  const p = powers(me, me.role);
+  if (!p.add) throw forbidden('NOT_ALLOWED', 'Only group admins can add people to this group');
+  const viaRequest = !!me.set_approve && !p.approve;
   const added: string[] = [];
+  const requested: string[] = [];
   const skipped: string[] = [];
   for (const raw of [...new Set(usernames.map((u) => u.trim()).filter(Boolean))].slice(0, 50)) {
     const u = one(db, 'SELECT id, username, chat_accepted_at FROM users WHERE username = ? COLLATE NOCASE AND deleted_at IS NULL AND suspended_at IS NULL', raw);
     if (!u || !u.chat_accepted_at || blocked(db, userId, u.id)) {
       skipped.push(raw);
+      continue;
+    }
+    if (one(db, 'SELECT 1 AS x FROM chat_members WHERE conversation_id = ? AND user_id = ?', convId, u.id)) continue;
+    if (viaRequest) {
+      const q = run(db, 'INSERT OR IGNORE INTO chat_join_requests (conversation_id, user_id, added_by, created_at) VALUES (?, ?, ?, ?)', convId, u.id, userId, now);
+      if (q.changes) requested.push(u.username);
       continue;
     }
     const count = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_members WHERE conversation_id = ?', convId)!.n);
@@ -274,20 +316,30 @@ export function addMembers(db: DB, userId: number, convId: number, usernames: st
       notify(db, u.id, { kind: 'system', title: `You were added to ${me.name}`, body: 'Open Chat to say hello. You can leave the group any time.', link: `/chat/${convId}` }, now);
     }
   }
-  return { added, skipped };
+  if (requested.length) tellAdmins(db, convId, me.name, `${requested.length === 1 ? requested[0] : `${requested.length} players`} waiting to join`, now);
+  return { added, requested, skipped };
 }
 
-export function joinByCode(db: DB, userId: number, code: string, now = Date.now()) {
+function tellAdmins(db: DB, convId: number, group: string, what: string, now: number) {
+  for (const a of admins(db, convId)) notify(db, a, { kind: 'system', title: `${group}: ${what}`, body: 'Open the group info to let them in or decline.', link: `/chat/${convId}` }, now);
+}
+
+export function joinByCode(db: DB, userId: number, code: string, now = Date.now()): { id: number; pending: boolean } {
   chatUser(db, userId, now);
   const c = one(db, "SELECT * FROM chat_conversations WHERE kind = 'group' AND invite_code = ?", code.trim().toUpperCase());
   if (!c) throw notFound('That invite code is not valid');
-  if (one(db, 'SELECT 1 AS x FROM chat_members WHERE conversation_id = ? AND user_id = ?', c.id, userId)) return c.id as number;
+  if (one(db, 'SELECT 1 AS x FROM chat_members WHERE conversation_id = ? AND user_id = ?', c.id, userId)) return { id: c.id as number, pending: false };
   const owner = one(db, "SELECT user_id FROM chat_members WHERE conversation_id = ? AND role = 'owner'", c.id);
   if (owner && blocked(db, userId, owner.user_id)) throw forbidden('BLOCKED', "You can't join this group");
   const count = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_members WHERE conversation_id = ?', c.id)!.n);
   if (count >= CHAT_LIMITS.groupMembers) throw conflict('GROUP_FULL', 'This group is full');
+  if (c.set_approve) {
+    const q = run(db, 'INSERT OR IGNORE INTO chat_join_requests (conversation_id, user_id, added_by, created_at) VALUES (?, ?, NULL, ?)', c.id, userId, now);
+    if (q.changes) tellAdmins(db, c.id, c.name, `${chatUser(db, userId, now).username} asked to join`, now);
+    return { id: c.id as number, pending: true };
+  }
   run(db, "INSERT INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", c.id, userId, now);
-  return c.id as number;
+  return { id: c.id as number, pending: false };
 }
 
 export function newInviteCode(db: DB, userId: number, convId: number) {
@@ -325,6 +377,104 @@ export function setMemberRole(db: DB, userId: number, convId: number, targetId: 
   const t = member(db, convId, targetId);
   if (t.role === 'owner') throw badRequest('OWNER', 'The owner is always in charge');
   run(db, 'UPDATE chat_members SET role = ? WHERE conversation_id = ? AND user_id = ?', role, convId, targetId);
+}
+
+/** Name and description, by whoever the group's "edit info" setting allows. */
+export function updateGroupInfo(db: DB, userId: number, convId: number, input: { name?: string; description?: string | null }, ip: string | null, now = Date.now()) {
+  chatUser(db, userId, now);
+  const me = member(db, convId, userId);
+  if (me.kind !== 'group') throw badRequest('NOT_GROUP', 'Only groups have a name and description');
+  if (!powers(me, me.role).editInfo) throw forbidden('NOT_ALLOWED', 'Only group admins can change the group info');
+  if (input.name !== undefined) {
+    const name = input.name.trim().replace(/\s+/g, ' ');
+    if (name.length < 3 || name.length > CHAT_LIMITS.groupName) throw badRequest('INVALID_NAME', `Group name: 3 to ${CHAT_LIMITS.groupName} characters`);
+    run(db, 'UPDATE chat_conversations SET name = ? WHERE id = ?', name, convId);
+  }
+  if (input.description !== undefined) {
+    const d = (input.description ?? '').trim().replace(/\n{3,}/g, '\n\n');
+    if (d.length > 300) throw badRequest('TOO_LONG', 'Description: up to 300 characters');
+    run(db, 'UPDATE chat_conversations SET description = ? WHERE id = ?', d || null, convId);
+  }
+  audit(db, userId, 'chat_group_info', { conversationId: convId, name: input.name, description: input.description !== undefined }, ip, now);
+}
+
+export const GROUP_PHOTO_BYTES = 300 * 1024;
+
+/** The group photo (a small square, resized on the phone). Replaces the old one. */
+export function setGroupPhoto(db: DB, userId: number, convId: number, data: string | null, ip: string | null, now = Date.now()) {
+  chatUser(db, userId, now);
+  const me = member(db, convId, userId);
+  if (me.kind !== 'group') throw badRequest('NOT_GROUP', 'Only groups have a photo');
+  if (!powers(me, me.role).editInfo) throw forbidden('NOT_ALLOWED', 'Only group admins can change the group photo');
+  let mediaId: number | null = null;
+  if (data) {
+    const bytes = Buffer.from(data.replace(/^data:image\/[a-z+]+;base64,/i, ''), 'base64');
+    const real = sniffMedia(bytes);
+    if (!real || real.kind !== 'image') throw badRequest('INVALID_FILE', 'Use a JPG, PNG or WebP photo');
+    if (bytes.length > GROUP_PHOTO_BYTES) throw badRequest('TOO_BIG', 'That photo is too big');
+    mediaId = run(db, 'INSERT INTO chat_media (conversation_id, uploader_id, kind, mime, data, size, created_at) VALUES (?, ?, \'image\', ?, ?, ?, ?)', convId, userId, real.mime, bytes, bytes.length, now).id;
+  }
+  tx(db, () => {
+    if (me.photo_media_id) run(db, 'DELETE FROM chat_media WHERE id = ? AND id NOT IN (SELECT media_id FROM chat_messages WHERE media_id IS NOT NULL)', me.photo_media_id);
+    run(db, 'UPDATE chat_conversations SET photo_media_id = ?, photo_at = ? WHERE id = ?', mediaId, mediaId ? now : null, convId);
+  });
+  audit(db, userId, data ? 'chat_group_photo' : 'chat_group_photo_removed', { conversationId: convId }, ip, now);
+}
+
+/** The group photo, for members. */
+export function groupPhoto(db: DB, userId: number, convId: number) {
+  const me = member(db, convId, userId);
+  if (!me.photo_media_id) throw notFound('No photo');
+  return staffMedia(db, me.photo_media_id);
+}
+
+/** Group settings: admins (and the owner) only. */
+export function updateGroupSettings(db: DB, userId: number, convId: number, patch: Partial<GroupSettings>, ip: string | null, now = Date.now()) {
+  chatUser(db, userId, now);
+  const me = member(db, convId, userId);
+  if (me.kind !== 'group') throw badRequest('NOT_GROUP', 'Only groups have settings');
+  if (!powers(me, me.role).settings) throw forbidden('NOT_GROUP_ADMIN', 'Only group admins can change the settings');
+  const cols: [string, string | number][] = [];
+  if (patch.editInfo) cols.push(['set_edit_info', patch.editInfo]);
+  if (patch.send) cols.push(['set_send', patch.send]);
+  if (patch.add) cols.push(['set_add', patch.add]);
+  if (patch.approve !== undefined) cols.push(['set_approve', patch.approve ? 1 : 0]);
+  for (const [col, v] of cols) run(db, `UPDATE chat_conversations SET ${col} = ? WHERE id = ?`, v, convId);
+  // Turning approval off lets everyone who was waiting in.
+  if (patch.approve === false) {
+    for (const r of all(db, 'SELECT user_id FROM chat_join_requests WHERE conversation_id = ?', convId)) decideRequest(db, userId, convId, r.user_id, true, now);
+  }
+  audit(db, userId, 'chat_group_settings', { conversationId: convId, ...patch }, ip, now);
+  return settingsOf(one(db, 'SELECT * FROM chat_conversations WHERE id = ?', convId)!);
+}
+
+/** Players waiting to join (for admins). */
+export function joinRequests(db: DB, userId: number, convId: number) {
+  const me = member(db, convId, userId);
+  if (!powers(me, me.role).approve) throw forbidden('NOT_GROUP_ADMIN', 'Only group admins can see join requests');
+  return all(
+    db,
+    'SELECT r.user_id, r.created_at, u.username, u.avatar, a.username AS added_by FROM chat_join_requests r JOIN users u ON u.id = r.user_id LEFT JOIN users a ON a.id = r.added_by WHERE r.conversation_id = ? ORDER BY r.created_at',
+    convId,
+  ).map((r) => ({ userId: r.user_id as number, username: r.username as string | null, avatar: avatarOf(r.user_id, r.avatar), addedBy: (r.added_by ?? null) as string | null, at: r.created_at as number }));
+}
+
+export function decideRequest(db: DB, userId: number, convId: number, targetId: number, approve: boolean, now = Date.now()) {
+  const me = member(db, convId, userId);
+  if (!powers(me, me.role).approve) throw forbidden('NOT_GROUP_ADMIN', 'Only group admins can let people in');
+  const r = one(db, 'SELECT * FROM chat_join_requests WHERE conversation_id = ? AND user_id = ?', convId, targetId);
+  if (!r) throw notFound('No request from this player');
+  tx(db, () => {
+    run(db, 'DELETE FROM chat_join_requests WHERE conversation_id = ? AND user_id = ?', convId, targetId);
+    if (approve) {
+      const count = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_members WHERE conversation_id = ?', convId)!.n);
+      if (count >= CHAT_LIMITS.groupMembers) throw conflict('GROUP_FULL', 'This group is full');
+      run(db, "INSERT OR IGNORE INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", convId, targetId, now);
+    }
+  });
+  notify(db, targetId, approve
+    ? { kind: 'system', title: `You joined ${me.name}`, body: 'An admin let you in. Say hello!', link: `/chat/${convId}` }
+    : { kind: 'system', title: `${me.name}`, body: 'Your request to join was declined.', link: '/chat' }, now);
 }
 
 // ---------- messages ----------
@@ -378,6 +528,7 @@ function checkSend(db: DB, userId: number, convId: number, body: string, now: nu
   if (body.length > CHAT_LIMITS.body) throw badRequest('TOO_LONG', `Messages can be up to ${CHAT_LIMITS.body} characters`);
   const recent = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE user_id = ? AND created_at > ?', userId, now - 60_000)!.n);
   if (recent >= CHAT_LIMITS.perMinute) throw tooMany('You are sending messages too fast. Wait a moment.');
+  if (m.kind === 'group' && !powers(m, m.role).send) throw forbidden('ADMINS_ONLY', 'Only admins can send messages in this group');
   if (m.kind === 'dm') {
     const other = one(db, 'SELECT user_id FROM chat_members WHERE conversation_id = ? AND user_id != ?', convId, userId);
     if (other && blocked(db, userId, other.user_id)) throw forbidden('BLOCKED', "You can't message this player");
@@ -540,7 +691,10 @@ export function staffReadConversation(db: DB, adminId: number, convId: number, i
     .map((u) => ({ id: u.id as number, username: u.username as string | null, role: u.role as string, joinedAt: u.joined_at as number }));
   const msgs = all(db, `${MSG_SELECT} WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 300`, convId).reverse().map((m) => messageDTO(m, true));
   const reported = new Set(all(db, "SELECT message_id FROM chat_reports WHERE conversation_id = ? AND status = 'open'", convId).map((r) => r.message_id as number));
-  return { id: c.id as number, kind: c.kind as string, name: c.name as string | null, members, messages: msgs.map((m) => ({ ...m, reported: reported.has(m.id) })) };
+  return {
+    id: c.id as number, kind: c.kind as string, name: c.name as string | null, description: (c.description ?? null) as string | null, photoMediaId: (c.photo_media_id ?? null) as number | null,
+    members, messages: msgs.map((m) => ({ ...m, reported: reported.has(m.id) })),
+  };
 }
 
 export function staffReports(db: DB, status: 'open' | 'closed') {

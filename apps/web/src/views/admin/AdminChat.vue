@@ -11,7 +11,7 @@ import { useUi } from '@/stores/ui';
 interface Report { id: number; messageId: number; conversationId: number; reason: string; body: string; deleted: boolean; authorId: number; author: string | null; reporter: string | null; where: string; createdAt: number; outcome: string | null }
 interface ConvRow { id: number; kind: string; name: string | null; members: string[]; memberCount: number; messages: number; openReports: number; lastAt: number }
 interface Msg { id: number; userId: number; username: string | null; body: string; deleted: boolean; reported: boolean; createdAt: number; media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null } | null }
-interface Conv { id: number; kind: string; name: string | null; members: { id: number; username: string | null; role: string }[]; messages: Msg[] }
+interface Conv { id: number; kind: string; name: string | null; description: string | null; photoMediaId: number | null; members: { id: number; username: string | null; role: string }[]; messages: Msg[] }
 
 const ui = useUi();
 const tab = ref<'reports' | 'closed' | 'chats'>('reports');
@@ -125,6 +125,10 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
           <strong>{{ open.kind === 'group' ? open.name : 'Private chat' }}</strong>
           <button class="btn btn-ghost btn-sm" @click="open = null"><AppIcon name="close" :size="14" /></button>
         </header>
+        <div v-if="open.kind === 'group' && (open.photoMediaId || open.description)" class="gp">
+          <ChatMedia v-if="open.photoMediaId" :media="{ id: open.photoMediaId, kind: 'image', durationMs: null, width: 1, height: 1 }" base="/admin/chat/media" class="gpic" />
+          <p v-if="open.description" class="small">{{ open.description }}</p>
+        </div>
         <p class="small muted mems">
           <template v-for="(m, i) in open.members" :key="m.id">{{ i ? ', ' : '' }}<RouterLink :to="`/admin/users/${m.id}`">{{ m.username ?? `#${m.id}` }}</RouterLink><template v-if="m.role !== 'member'"> ({{ m.role }})</template></template>
         </p>
@@ -147,6 +151,20 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
 </template>
 
 <style scoped>
+.gp {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px 0;
+}
+.gp :deep(.ph) {
+  width: 64px;
+  border-radius: 50%;
+}
+.gp p {
+  margin: 0;
+  white-space: pre-wrap;
+}
 .achat {
   display: flex;
   flex-direction: column;

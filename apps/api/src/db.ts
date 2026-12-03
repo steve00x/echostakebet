@@ -389,6 +389,21 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL
   )`);
   addColumn('chat_messages', 'media_id', 'INTEGER');
+  // Group profile and settings (who may edit info, send, add members; approve new members).
+  addColumn('chat_conversations', 'description', 'TEXT');
+  addColumn('chat_conversations', 'photo_media_id', 'INTEGER');
+  addColumn('chat_conversations', 'photo_at', 'INTEGER');
+  addColumn('chat_conversations', 'set_edit_info', "TEXT NOT NULL DEFAULT 'admins'");
+  addColumn('chat_conversations', 'set_send', "TEXT NOT NULL DEFAULT 'all'");
+  addColumn('chat_conversations', 'set_add', "TEXT NOT NULL DEFAULT 'admins'");
+  addColumn('chat_conversations', 'set_approve', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    added_by INTEGER REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, user_id)
+  )`);
   addColumn('users', 'chat_banned_until', 'INTEGER');
   addColumn('users', 'chat_ban_reason', 'TEXT');
   addColumn('users', 'chat_accepted_at', 'INTEGER');

@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import UsernameSheet from '@/components/UsernameSheet.vue';
 import { ApiError, get, post, put } from '@/api/client';
 import { useAuth } from '@/stores/auth';
@@ -16,7 +17,7 @@ import { t } from '@/i18n';
 
 interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean }
 interface Conv {
-  id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; members: number; unread: number; lastAt: number;
+  id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; photoAt?: number | null; members: number; unread: number; lastAt: number;
   other: { blocked: boolean } | null; last: { body: string | null; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
 }
 /** A search result: `name` is the username, or a masked number for someone without one. */
@@ -135,10 +136,11 @@ const code = ref('');
 async function join() {
   busy.value = true;
   try {
-    const { id } = await post<{ id: number }>('/chat/join', { code: code.value });
+    const { id, pending } = await post<{ id: number; pending: boolean }>('/chat/join', { code: code.value });
     joinOpen.value = false;
     code.value = '';
-    router.push(`/chat/${id}`);
+    if (pending) ui.toast(t('Request sent. A group admin will let you in.'), 'success');
+    else router.push(`/chat/${id}`);
   } catch (e) {
     ui.toast(e instanceof ApiError ? e.message : t('That invite code is not valid'), 'error');
   } finally {
@@ -228,7 +230,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
       <div v-else class="card">
         <RouterLink v-for="c in list" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
           <PlayerAvatar v-if="c.kind === 'dm'" :avatar="c.avatar" :size="46" />
-          <span v-else class="gav"><AppIcon name="users" :size="22" /></span>
+          <GroupAvatar v-else :id="c.id" :photo-at="c.photoAt" :size="46" />
           <span class="mid">
             <span class="top"><strong>{{ c.name }}</strong><span class="small muted">{{ timeAgo(c.lastAt) }}</span></span>
             <span class="small prev" :class="{ muted: !c.unread }">{{ c.other?.blocked ? $t('Blocked') : preview(c) }}</span>

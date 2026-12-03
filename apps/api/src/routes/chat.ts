@@ -7,7 +7,7 @@ import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
 import {
   acceptChatTerms, addMembers, setFindByPhone, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
-  getMedia, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
+  decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
   staffBan, staffCloseReport, staffConversations, staffDeleteMessage, staffReadConversation, staffReports, unblockPlayer, unreadTotal,
 } from '../services/chat.ts';
 
@@ -43,7 +43,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     const b = parse(z.object({ name: z.string().max(60), usernames: usernames.default([]) }), req.body);
     return { id: createGroup(db, await me(req), b, req.ip) };
   });
-  app.post('/chat/join', limited(20), async (req) => ({ id: joinByCode(db, await me(req), parse(z.object({ code: z.string().trim().min(4).max(16) }), req.body).code) }));
+  app.post('/chat/join', limited(20), async (req) => joinByCode(db, await me(req), parse(z.object({ code: z.string().trim().min(4).max(16) }), req.body).code));
   app.get('/chat/blocks', async (req) => ({ blocks: myBlocks(db, await me(req)) }));
   app.post('/chat/blocks/:id', async (req) => {
     blockPlayer(db, await me(req), parse(id, req.params).id, req.ip);
@@ -106,6 +106,36 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   app.post('/chat/:id/leave', async (req) => {
     leaveGroup(db, await me(req), parse(id, req.params).id);
+    return { ok: true };
+  });
+  // ---- Group profile and settings ----
+  app.patch('/chat/:id/info', async (req) => {
+    const b = parse(z.object({ name: z.string().max(80).optional(), description: z.string().max(600).nullable().optional() }), req.body);
+    updateGroupInfo(db, await me(req), parse(id, req.params).id, b, req.ip);
+    return { ok: true };
+  });
+  app.put('/chat/:id/photo', { bodyLimit: 500_000, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    setGroupPhoto(db, await me(req), parse(id, req.params).id, parse(z.object({ data: z.string().min(16).max(450_000) }), req.body).data, req.ip);
+    return { ok: true };
+  });
+  app.delete('/chat/:id/photo', async (req) => {
+    setGroupPhoto(db, await me(req), parse(id, req.params).id, null, req.ip);
+    return { ok: true };
+  });
+  app.get('/chat/:id/photo', async (req, reply) => {
+    const f = groupPhoto(db, await me(req), parse(id, req.params).id);
+    reply.header('cache-control', 'private, max-age=86400').header('x-content-type-options', 'nosniff').type(f.mime);
+    return reply.send(Buffer.from(f.data));
+  });
+  app.put('/chat/:id/settings', async (req) => {
+    const who = z.enum(['all', 'admins']);
+    const b = parse(z.object({ editInfo: who.optional(), send: who.optional(), add: who.optional(), approve: z.boolean().optional() }), req.body);
+    return { settings: updateGroupSettings(db, await me(req), parse(id, req.params).id, b, req.ip) };
+  });
+  app.get('/chat/:id/requests', async (req) => ({ requests: joinRequests(db, await me(req), parse(id, req.params).id) }));
+  app.post('/chat/:id/requests/:userId', async (req) => {
+    const p = parse(member, req.params);
+    decideRequest(db, await me(req), p.id, p.userId, parse(z.object({ approve: z.boolean() }), req.body).approve);
     return { ok: true };
   });
   app.post('/chat/:id/invite-code', async (req) => ({ code: newInviteCode(db, await me(req), parse(id, req.params).id) }));
