@@ -1136,4 +1136,9 @@ export const SW: Record<string, string> = {
   '(they see your username, never your number)': '(wanaona jina lako la mtumiaji, si nambari yako)',
   'Choose a chat on the left, or start a new one.': 'Chagua gumzo upande wa kushoto, au anzisha jipya.',
   '{n} unread': '{n} haujasomwa',
+  'Not on chat yet. They will see your message when they join.': 'Bado hayupo kwenye gumzo. Ataona ujumbe wako akijiunga.',
+  'Not on chat yet: they will see your messages when they join': 'Bado hayupo kwenye gumzo: ataona ujumbe wako akijiunga',
+  'Privacy': 'Faragha',
+  'They only see your username (or a hidden number like 072****002), never your full number. Turn this off to be found by username only.': 'Wanaona jina lako la mtumiaji pekee (au nambari iliyofichwa kama 072****002), si nambari yako kamili. Zima hii ili upatikane kwa jina la mtumiaji tu.',
+  '(they see your username, never your full number)': '(wanaona jina lako la mtumiaji, si nambari yako kamili)',
 };

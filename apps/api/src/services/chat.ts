@@ -14,7 +14,7 @@ import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.ts';
 import { bus } from '../lib/events.ts';
 import { avatarOf } from '../../../../packages/shared/avatars.ts';
-import { normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 import { getSettings } from './settings.ts';
 import { audit, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
@@ -95,6 +95,31 @@ function countLookup(db: DB, userId: number, now: number) {
   m.set(userId, recent);
 }
 
+/** Players you found by their number in the last hour: only they can be messaged without a username. */
+const foundByNumber = new WeakMap<DB, Map<number, Map<number, number>>>();
+function rememberFound(db: DB, searcher: number, target: number, now: number) {
+  let m = foundByNumber.get(db);
+  if (!m) foundByNumber.set(db, (m = new Map()));
+  const mine = m.get(searcher) ?? new Map<number, number>();
+  mine.set(target, now);
+  m.set(searcher, mine);
+}
+const wasFound = (db: DB, searcher: number, target: number, now: number) => {
+  const at = foundByNumber.get(db)?.get(searcher)?.get(target);
+  return at != null && now - at < 3600_000;
+};
+
+/** A search result: the username, or the masked number for someone without one. Never the full number. */
+function playerResult(u: Row) {
+  return {
+    id: u.id as number,
+    username: (u.username ?? null) as string | null,
+    name: (u.username as string | null) ?? maskPhone(u.phone),
+    avatar: avatarOf(u.id, u.avatar),
+    onChat: !!u.username && !!u.chat_accepted_at,
+  };
+}
+
 /**
  * Find players to chat with: by the start of a username, or by a full phone
  * number (exact match only, never part of one). A number only finds players who
@@ -105,26 +130,30 @@ export function findPlayers(db: DB, userId: number, q: string, now = Date.now())
   const phone = /^[+\d\s()-]{9,}$/.test(q.trim()) ? normalizeKenyanPhone(q) : null;
   if (phone) {
     countLookup(db, userId, now);
-    return all(
+    // Anyone with that number who allows it, even without a username or chat yet:
+    // they show as their masked number (the searcher typed the full one anyway).
+    const rows = all(
       db,
-      `SELECT id, username, avatar FROM users
-        WHERE phone = ? AND id != ? AND deleted_at IS NULL AND suspended_at IS NULL AND chat_accepted_at IS NOT NULL
-          AND username IS NOT NULL AND COALESCE(chat_findable_by_phone, 1) = 1
+      `SELECT id, username, avatar, phone, chat_accepted_at FROM users
+        WHERE phone = ? AND id != ? AND deleted_at IS NULL AND suspended_at IS NULL
+          AND COALESCE(chat_findable_by_phone, 1) = 1
           AND id NOT IN (SELECT user_id FROM chat_blocks WHERE blocked_id = ?)`,
       phone, userId, userId,
-    ).map((u) => ({ id: u.id as number, username: u.username as string, avatar: avatarOf(u.id, u.avatar) }));
+    );
+    for (const u of rows) rememberFound(db, userId, u.id, now);
+    return rows.map((u) => playerResult(u));
   }
   if (/^[+\d\s()-]+$/.test(q.trim())) return []; // part of a number: never searched
   const term = q.trim().replace(/[%_\\]/g, (c) => '\\' + c);
   if (term.length < 2) return [];
   return all(
     db,
-    `SELECT id, username, avatar FROM users
+    `SELECT id, username, avatar, phone, chat_accepted_at FROM users
       WHERE username LIKE ? ESCAPE '\\' AND id != ? AND deleted_at IS NULL AND suspended_at IS NULL AND chat_accepted_at IS NOT NULL
         AND id NOT IN (SELECT user_id FROM chat_blocks WHERE blocked_id = ?)
       ORDER BY length(username), username LIMIT 10`,
     `${term}%`, userId, userId,
-  ).map((u) => ({ id: u.id as number, username: u.username as string, avatar: avatarOf(u.id, u.avatar) }));
+  ).map((u) => playerResult(u));
 }
 
 // ---------- conversations ----------
@@ -132,15 +161,15 @@ export function findPlayers(db: DB, userId: number, q: string, now = Date.now())
 function conversationDTO(db: DB, c: Row, me: number) {
   const last = one(db, 'SELECT m.id, m.body, m.user_id, m.created_at, m.deleted_at, u.username, md.kind AS media_kind FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1', c.id);
   const unread = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL', c.id, c.last_read_id ?? 0, me)!.n);
-  let other: { id: number; username: string | null; avatar: string; blocked: boolean } | null = null;
+  let other: { id: number; username: string | null; name: string; onChat: boolean; avatar: string; blocked: boolean } | null = null;
   if (c.kind === 'dm') {
-    const o = one(db, 'SELECT u.id, u.username, u.avatar FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? AND m.user_id != ?', c.id, me);
-    if (o) other = { id: o.id, username: o.username ?? null, avatar: avatarOf(o.id, o.avatar), blocked: blocked(db, me, o.id) };
+    const o = one(db, 'SELECT u.id, u.username, u.avatar, u.phone, u.chat_accepted_at FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? AND m.user_id != ?', c.id, me);
+    if (o) other = { id: o.id, username: o.username ?? null, name: (o.username as string | null) ?? maskPhone(o.phone), onChat: !!o.username && !!o.chat_accepted_at, avatar: avatarOf(o.id, o.avatar), blocked: blocked(db, me, o.id) };
   }
   return {
     id: c.id as number,
     kind: c.kind as 'dm' | 'group',
-    name: c.kind === 'group' ? (c.name as string) : (other?.username ?? 'Player'),
+    name: c.kind === 'group' ? (c.name as string) : (other?.name ?? 'Player'),
     avatar: other?.avatar ?? null,
     other,
     role: (c.role ?? null) as 'owner' | 'admin' | 'member' | null,
@@ -175,21 +204,35 @@ export function conversation(db: DB, userId: number, convId: number) {
 }
 
 /** Opens (or reuses) the private chat with another player. */
-export function openDm(db: DB, userId: number, username: string, now = Date.now()) {
-  chatUser(db, userId, now);
-  const other = playerByUsername(db, username);
+/**
+ * Opens (or reuses) a private chat: with a player by username, or by account id
+ * with someone you found by their phone number in the last hour (who may not have
+ * a username or chat yet: your messages wait for them, and they are told).
+ */
+export function openDm(db: DB, userId: number, to: { username?: string; userId?: number }, now = Date.now()) {
+  const me = chatUser(db, userId, now);
+  let other: Row | undefined;
+  if (to.username) other = playerByUsername(db, to.username);
+  else if (to.userId && wasFound(db, userId, to.userId, now)) {
+    other = one(db, 'SELECT id, username, avatar FROM users WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL', to.userId);
+  }
+  if (!other) throw notFound('Search for the player by their username or phone number first');
   if (other.id === userId) throw badRequest('SELF', "You can't message yourself");
-  const o = one(db, 'SELECT chat_accepted_at FROM users WHERE id = ?', other.id)!;
-  if (!o.chat_accepted_at) throw conflict('NOT_ON_CHAT', `${other.username} hasn't joined chat yet`);
   if (blocked(db, userId, other.id)) throw forbidden('BLOCKED', "You can't message this player");
   const key = [userId, other.id].sort((a, b) => a - b).join(':');
-  return tx(db, () => {
+  const created = tx(db, () => {
     const found = one(db, 'SELECT id FROM chat_conversations WHERE dm_key = ?', key);
-    if (found) return found.id as number;
+    if (found) return { id: found.id as number, isNew: false };
     const { id } = run(db, "INSERT INTO chat_conversations (kind, dm_key, created_by, created_at) VALUES ('dm', ?, ?, ?)", key, userId, now);
-    run(db, 'INSERT INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)', id, userId, 'member', now, id, other.id, 'member', now);
-    return id;
+    run(db, 'INSERT INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)', id, userId, 'member', now, id, other!.id, 'member', now);
+    return { id, isNew: true };
   });
+  // Not on chat yet: tell them someone wants to talk (once, when the chat starts).
+  const o = one(db, 'SELECT username, chat_accepted_at FROM users WHERE id = ?', other.id)!;
+  if (created.isNew && (!o.username || !o.chat_accepted_at)) {
+    notify(db, other.id, { kind: 'system', title: `${me.username} wants to chat with you`, body: o.username ? 'Open Chat to read and reply.' : 'Choose a username in Chat to read and reply.', link: '/chat' }, now);
+  }
+  return created.id;
 }
 
 const newCode = () => randomBytes(6).toString('base64url').replace(/[-_]/g, 'x').slice(0, 8).toUpperCase();

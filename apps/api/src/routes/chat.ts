@@ -35,7 +35,10 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
   app.get('/chat/players', limited(60), async (req) => ({ players: findPlayers(db, await me(req), parse(z.object({ q: z.string().max(20) }), req.query).q) }));
   app.get('/chat', async (req) => ({ conversations: listConversations(db, await me(req)) }));
-  app.post('/chat/dm', limited(20), async (req) => ({ id: openDm(db, await me(req), parse(z.object({ username: z.string().trim().min(1).max(20) }), req.body).username) }));
+  app.post('/chat/dm', limited(20), async (req) => {
+    const b = parse(z.object({ username: z.string().trim().min(1).max(20).optional(), userId: z.number().int().positive().optional() }).refine((x) => x.username || x.userId, 'Choose who to message'), req.body);
+    return { id: openDm(db, await me(req), b) };
+  });
   app.post('/chat/groups', limited(10), async (req) => {
     const b = parse(z.object({ name: z.string().max(60), usernames: usernames.default([]) }), req.body);
     return { id: createGroup(db, await me(req), b, req.ip) };

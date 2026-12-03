@@ -72,7 +72,7 @@ describe('player chat', () => {
     const b = await player('0722000002', 'Baraka');
     const find = async (q: string) => (await req(a.token, 'GET', `/chat/players?q=${encodeURIComponent(q)}`)).json();
     for (const q of ['0722000002', '+254722000002', '254 722 000 002', '722000002']) {
-      expect((await find(q)).players, q).toEqual([{ id: b.userId, username: 'Baraka', avatar: expect.any(String) }]);
+      expect((await find(q)).players, q).toEqual([{ id: b.userId, username: 'Baraka', name: 'Baraka', onChat: true, avatar: expect.any(String) }]);
     }
     expect(JSON.stringify(await find('0722000002'))).not.toContain('0722'); // the number is never sent back
     // Part of a number finds nobody.
@@ -90,6 +90,33 @@ describe('player chat', () => {
     const codes: number[] = [];
     for (let i = 0; i < 25; i++) codes.push((await req(a.token, 'GET', `/chat/players?q=07330000${String(i).padStart(2, '0')}`)).statusCode);
     expect(codes).toContain(429);
+  });
+
+  it('someone without a username is found by their number, shown masked, and can be messaged; they are told and read it once they join', async () => {
+    const { t, req, player } = await setup();
+    const a = await player('0711000001', 'Amina');
+    const c = await player('0733000003', 'Chebet');
+    const newbie = await registerUser(t, '0722000009'); // no username, never opened chat
+    const res = (await req(a.token, 'GET', '/chat/players?q=0722000009')).json().players;
+    expect(res).toEqual([{ id: newbie.userId, username: null, name: '072****009', onChat: false, avatar: expect.any(String) }]);
+    // Not by username search, and not messageable by someone who didn't look up the number.
+    expect((await req(c.token, 'POST', '/chat/dm', { userId: newbie.userId })).statusCode).toBe(404);
+    const { id } = (await req(a.token, 'POST', '/chat/dm', { userId: newbie.userId })).json();
+    expect((await req(a.token, 'POST', `/chat/${id}/messages`, { body: "Hi, it's Amina from work" })).statusCode).toBe(200);
+    expect((await req(a.token, 'GET', '/chat')).json().conversations[0]).toMatchObject({ name: '072****009', other: { onChat: false } });
+    // They are told, once; their number was never shown in full.
+    const notes = (await req(newbie.token, 'GET', '/notifications')).json();
+    expect(JSON.stringify(notes)).toContain('Amina wants to chat with you');
+    // They can't read it until they choose a username and accept how chat works; then it's there.
+    expect((await req(newbie.token, 'GET', '/chat')).json().error.code).toBe('USERNAME_REQUIRED');
+    await t.app.inject({ method: 'PUT', url: '/api/v1/me/username', headers: auth(newbie.token), payload: { username: 'Newbie' } });
+    await req(newbie.token, 'POST', '/chat/accept');
+    const mine = (await req(newbie.token, 'GET', '/chat')).json().conversations;
+    expect(mine[0]).toMatchObject({ name: 'Amina', unread: 1 });
+    // Opting out (works without chat set up) hides them from number search.
+    const other = await registerUser(t, '0722000010');
+    expect((await req(other.token, 'PUT', '/chat/privacy', { findByPhone: false })).statusCode).toBe(200);
+    expect((await req(a.token, 'GET', '/chat/players?q=0722000010')).json().players).toEqual([]);
   });
 
   it('groups: owner adds people, invite code joins, admins remove, the owner hands over on leaving', async () => {

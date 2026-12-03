@@ -19,7 +19,8 @@ interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; members: number; unread: number; lastAt: number;
   other: { blocked: boolean } | null; last: { body: string | null; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
 }
-interface Found { id: number; username: string; avatar: string }
+/** A search result: `name` is the username, or a masked number for someone without one. */
+interface Found { id: number; username: string | null; name: string; avatar: string; onChat: boolean }
 
 const props = withDefaults(defineProps<{ embedded?: boolean; activeId?: number | null }>(), { embedded: false, activeId: null });
 const emit = defineEmits<{ ready: [boolean] }>();
@@ -80,9 +81,9 @@ watch(q, (v) => {
     }
   }, 250);
 });
-async function startDm(username: string) {
+async function startDm(p: Found) {
   try {
-    const { id } = await post<{ id: number }>('/chat/dm', { username });
+    const { id } = await post<{ id: number }>('/chat/dm', p.username ? { username: p.username } : { userId: p.id });
     dmOpen.value = false;
     router.push(`/chat/${id}`);
   } catch (e) {
@@ -102,7 +103,7 @@ watch(gq, (v) => {
   if (v.trim().length < 2) return (gFound.value = []);
   gTimer = setTimeout(async () => {
     try {
-      gFound.value = (await get<{ players: Found[] }>(`/chat/players?q=${encodeURIComponent(v.trim())}`)).players.filter((p) => !picked.value.some((x) => x.id === p.id));
+      gFound.value = (await get<{ players: Found[] }>(`/chat/players?q=${encodeURIComponent(v.trim())}`)).players.filter((p) => p.onChat && p.username && !picked.value.some((x) => x.id === p.id)); // groups: players on chat only
     } catch {
       gFound.value = [];
     }
@@ -217,7 +218,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
       <p class="small muted note"><AppIcon name="shield" :size="14" /> {{ $t('Chats are moderated to keep everyone safe.') }}</p>
       <label class="privacy small">
         <input type="checkbox" :checked="status.findByPhone" @change="setFindByPhone(($event.target as HTMLInputElement).checked)" />
-        <span>{{ $t('Let people who have my phone number find me in chat') }} <span class="muted">{{ $t('(they see your username, never your number)') }}</span></span>
+        <span>{{ $t('Let people who have my phone number find me in chat') }} <span class="muted">{{ $t('(they see your username, never your full number)') }}</span></span>
       </label>
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card empty">
@@ -244,7 +245,11 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         <input v-model="q" class="input" :placeholder="$t('Username or phone number')" inputmode="text" autocomplete="off" autocapitalize="off" />
         <p class="small muted">{{ $t('Type a username, or a full phone number like 0712 345 678.') }}</p>
         <p v-if="q.trim().length >= 2 && !found.length" class="small muted">{{ looksLikeNumber(q) ? $t('No player found with that number, or they keep it private.') : $t('No player found with that username.') }}</p>
-        <button v-for="p in found" :key="p.id" class="pick" @click="startDm(p.username)"><PlayerAvatar :avatar="p.avatar" :size="36" /><strong>{{ p.username }}</strong><AppIcon name="chevron-right" :size="16" /></button>
+        <button v-for="p in found" :key="p.id" class="pick" @click="startDm(p)">
+          <PlayerAvatar :avatar="p.avatar" :size="36" />
+          <span class="pn"><strong class="num">{{ p.name }}</strong><span v-if="!p.onChat" class="small muted">{{ $t('Not on chat yet. They will see your message when they join.') }}</span></span>
+          <AppIcon name="chevron-right" :size="16" />
+        </button>
       </div>
     </BottomSheet>
 
@@ -439,6 +444,12 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
 }
 .pick strong {
   flex: 1;
+}
+.pn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .chips {
   display: flex;

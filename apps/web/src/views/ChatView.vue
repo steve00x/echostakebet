@@ -17,7 +17,7 @@ import { t } from '@/i18n';
 interface Member { id: number; username: string | null; avatar: string; role: string; blockedByMe: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; role: 'owner' | 'admin' | 'member' | null; members: number;
-  inviteCode: string | null; other: { id: number; blocked: boolean } | null; memberList: Member[];
+  inviteCode: string | null; other: { id: number; blocked: boolean; onChat: boolean } | null; memberList: Member[];
 }
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
@@ -320,7 +320,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         <span v-else class="gav"><AppIcon name="users" :size="18" /></span>
         <span class="title">
           <strong>{{ conv.name }}</strong>
-          <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members', { n: conv.members }) : $t('Private chat') }}</span>
+          <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
         </span>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
       </template>

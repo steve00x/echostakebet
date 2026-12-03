@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { post, setAccessToken } from '@/api/client';
+import { ApiError, get, post, put, setAccessToken } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import TwoStepSetup from '@/components/TwoStepSetup.vue';
+import { t } from '@/i18n';
 
 const auth = useAuth();
 const ui = useUi();
@@ -16,6 +17,24 @@ const delConfirm = ref('');
 const busy = ref(false);
 const error = ref<string | null>(null);
 const delError = ref<string | null>(null);
+
+// Privacy: can players who already have your number find you in chat?
+const findByPhone = ref<boolean | null>(null);
+onMounted(async () => {
+  try {
+    findByPhone.value = (await get<{ findByPhone: boolean }>('/chat/status')).findByPhone;
+  } catch {
+    findByPhone.value = null;
+  }
+});
+async function setFindByPhone(on: boolean) {
+  try {
+    findByPhone.value = (await put<{ findByPhone: boolean }>('/chat/privacy', { findByPhone: on })).findByPhone;
+    ui.toast(on ? t('Players who have your number can find you') : t('Only your username can be searched now'), 'success');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
 
 async function change() {
   busy.value = true;
@@ -61,6 +80,17 @@ async function remove() {
       </form>
     </section>
     <TwoStepSetup />
+    <section v-if="findByPhone !== null" class="card card-pad">
+      <h2>{{ $t('Privacy') }}</h2>
+      <label class="priv">
+        <input type="checkbox" :checked="findByPhone" @change="setFindByPhone(($event.target as HTMLInputElement).checked)" />
+        <span>
+          <strong>{{ $t('Let people who have my phone number find me in chat') }}</strong>
+          <span class="small muted">{{ $t('They only see your username (or a hidden number like 072****002), never your full number. Turn this off to be found by username only.') }}</span>
+        </span>
+      </label>
+    </section>
+
     <section class="card card-pad danger-zone">
       <h2>{{ $t('Delete account') }}</h2>
       <p class="muted small">{{ $t('Withdraw your balance first. Deleting your account is permanent and signs you out everywhere.') }}</p>
@@ -75,6 +105,23 @@ async function remove() {
 </template>
 
 <style scoped>
+.priv {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.priv input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex: none;
+}
+.priv span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
 .narrow {
   max-width: 640px;
   margin: 0 auto;
