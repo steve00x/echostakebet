@@ -114,6 +114,10 @@ export const settingsSchema = z.object({
   adminAlertsSms: z.boolean(),
   /** Warn admins when the business balance drops below this (KES, 0 = off). */
   lowFloatKes: z.number().int().min(0).max(10_000_000),
+  /** Warn when the forwarder phone has sent nothing for this many hours during payout hours (0 = off). */
+  forwarderQuietHours: z.number().int().min(0).max(48),
+  /** Warn when the Odds API credits left drop below this (0 = off). */
+  oddsCreditsAlert: z.number().int().min(0).max(10_000_000),
   /** Crash house edge for new rounds (0.06 = 6%). */
   crashHouseEdge: z.number().min(0.01).max(0.15),
   /** Most one Crash bet can win; it cashes out by itself at this amount (KES, 0 = no limit). */
@@ -194,6 +198,8 @@ const defaults = (): PlatformSettings => ({
   lineDailyLimitKes: 0,
   adminAlertsSms: false,
   lowFloatKes: 2_000,
+  forwarderQuietHours: 3,
+  oddsCreditsAlert: 2_000,
   crashHouseEdge: 0.06,
   crashMaxWinKes: 50_000,
   crashMaxRoundPayoutKes: 200_000,

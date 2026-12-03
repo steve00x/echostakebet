@@ -17,6 +17,9 @@ interface FeedStatus {
   configured?: boolean;
   quota?: { remaining: number | null; used: number | null; last: number | null; at: number | null };
   spentToday?: number;
+  /** Credits left (remembered across restarts), usual spend per day, and how long that lasts. */
+  credits?: { remaining: number | null; at: number | null; perDay: number; daysLeft: number | null };
+  creditsAlert?: number;
   extraSpentToday?: number;
   dailyBudget?: number;
   inPlay?: boolean;
@@ -30,11 +33,9 @@ const { data, loading, reload } = useAsync(() => get<FeedStatus>('/admin/feed'),
 const syncing = ref<string | null>(null);
 
 const budgetPct = computed(() => (data.value?.dailyBudget ? Math.min(100, ((data.value.spentToday ?? 0) / data.value.dailyBudget) * 100) : 0));
-const daysLeft = computed(() => {
-  const q = data.value?.quota?.remaining;
-  const b = data.value?.dailyBudget;
-  return q != null && b ? Math.floor(q / b) : null;
-});
+const remaining = computed(() => data.value?.credits?.remaining ?? data.value?.quota?.remaining ?? null);
+const daysLeft = computed(() => data.value?.credits?.daysLeft ?? null);
+const low = computed(() => remaining.value != null && !!data.value?.creditsAlert && remaining.value < data.value.creditsAlert);
 
 function every(min: number | null) {
   if (min == null) return 'Idle (no fixtures)';
@@ -66,8 +67,12 @@ async function sync(key: string) {
     <section class="tiles">
       <div class="stat">
         <div class="stat-label">Provider credits left</div>
-        <div class="stat-value">{{ data.quota?.remaining?.toLocaleString() ?? '—' }}</div>
-        <div class="stat-sub">{{ data.quota?.used?.toLocaleString() ?? '—' }} used<template v-if="daysLeft != null"> · ~{{ daysLeft }} days at this budget</template></div>
+        <div class="stat-value" :class="{ warn: low }">{{ remaining?.toLocaleString() ?? '—' }}</div>
+        <div class="stat-sub">
+          <template v-if="daysLeft != null">About {{ daysLeft }} day{{ daysLeft === 1 ? '' : 's' }} left at {{ data.credits?.perDay }} a day</template>
+          <template v-else>{{ data.quota?.used?.toLocaleString() ?? '—' }} used</template>
+          <template v-if="data.creditsAlert"> · warning below {{ data.creditsAlert.toLocaleString() }}</template>
+        </div>
       </div>
       <div class="stat">
         <div class="stat-label">Spent today</div>
@@ -173,5 +178,8 @@ async function sync(key: string) {
   .tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.stat-value.warn {
+  color: var(--danger);
 }
 </style>

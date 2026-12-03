@@ -12,7 +12,9 @@ import { requireUser } from '../lib/http.ts';
 import { safeEqual } from './private.ts';
 import { config } from '../config.ts';
 import { notFound } from '../lib/errors.ts';
-import { getActiveUser } from '../services/users.ts';
+import { adminRoleOf, getActiveUser } from '../services/users.ts';
+import { forwarderHealth, type HealthItem } from '../services/admin-alerts.ts';
+import { can } from '../../../../packages/shared/roles.ts';
 import { handleCheckResult, latestBalance, reconciliation, requestBalance, requestStatus, type CheckResult } from '../services/mpesa-checks.ts';
 import { addNote, allTags, linkedAccounts, listNotes, setTags, tagsOf, timeline } from '../services/players.ts';
 import { createTicket, getTicket, inbox, myTickets, playerReply, setTicketStatus, staffReply, SUPPORT_TOPICS, unreadReplies } from '../services/support.ts';
@@ -100,6 +102,13 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { ok: true, ...r };
   });
   app.get('/admin/sms-deposits', async () => ({ ...recentSms(db), configured: config.smsWebhookSecret.length >= 16 }));
+
+  // Banners at the top of Admin: things quietly broken that this admin's role can fix.
+  app.get('/admin/health', async (req) => {
+    const role = adminRoleOf(getActiveUser(db, await me(req)));
+    const items: HealthItem[] = [forwarderHealth(db), ctx.feed?.creditsHealth() ?? null].filter((x): x is HealthItem => !!x && can(role, x.need));
+    return { items };
+  });
   app.post('/admin/sms-deposits', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     const b = parse(z.object({ text: z.string().trim().min(20, 'Paste the whole M-PESA message').max(2000) }), req.body);
     return ingestPastedSms(db, await me(req), b.text, req.ip);

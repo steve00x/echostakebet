@@ -47,6 +47,8 @@ export function ingestSms(
   now = Date.now(),
 ): SmsResult {
   const s = getSettings(db);
+  // Any message from the phone (even one we drop) proves the forwarder is alive.
+  if (input.source === 'phone') markForwarderHeard(db, now);
   if (input.source === 'phone' && !s.smsDepositsEnabled) return { status: 'off', message: 'SMS deposits are turned off in Settings' };
   // From the phone, only the configured sender is read. Pasted by an admin, the admin vouches for it.
   if (input.source === 'phone' && !senderAllowed(input.sender, s.smsSenderIds)) return { status: 'ignored', message: 'Not from an allowed sender: dropped' };
@@ -209,6 +211,18 @@ export function creditHeldByClaim(db: DB, code: string, now = Date.now()): boole
   if (!creditUnmatchedTo(db, kept.id, target.id, now)) return false;
   run(db, "UPDATE sms_inbox SET status = 'credited', user_id = ?, note = ? WHERE id = ?", target.id, 'Credited: the player entered this M-PESA code', sms.id);
   return true;
+}
+
+const HEARD_KEY = 'sms.lastHeard';
+function markForwarderHeard(db: DB, now: number) {
+  run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', HEARD_KEY, String(now));
+}
+/** When the forwarder phone last sent us anything (null: never). */
+export function forwarderLastHeard(db: DB): number | null {
+  const a = one(db, 'SELECT value FROM settings WHERE key = ?', HEARD_KEY);
+  const b = one(db, "SELECT MAX(created_at) AS t FROM sms_inbox WHERE source = 'phone'");
+  const t = Math.max(a ? Number(a.value) || 0 : 0, b?.t ? Number(b.t) : 0);
+  return t || null;
 }
 
 /** How long a hidden-number deposit waits for a claim before we ask the player. */

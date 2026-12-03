@@ -148,13 +148,32 @@ export function withMainMarkets(db: DB, rows: Row[], now: number): MatchDTO[] {
   return rows.map((r) => toDTO(r, now, markets.get(r.id)?.[0] ?? null));
 }
 
-export type Tab = 'highlights' | 'today' | 'upcoming' | 'live' | 'results';
+export type Tab = 'highlights' | 'today' | 'next24' | 'upcoming' | 'live' | 'results';
+
+/**
+ * Football leagues by how much our players follow them (Kenya): first = most popular.
+ * Leagues not listed come after, featured ones first. Used for "Top football" and the league chips.
+ */
+export const POPULAR_LEAGUES = [
+  'soccer_epl', 'soccer_uefa_champs_league', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
+  'soccer_france_ligue_one', 'soccer_uefa_europa_league', 'soccer_fa_cup', 'soccer_spain_copa_del_rey', 'soccer_italy_coppa_italia',
+  'soccer_england_efl_cup', 'soccer_uefa_europa_conference_league', 'soccer_efl_champ', 'soccer_saudi_arabia_pro_league',
+  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'soccer_turkey_super_league', 'soccer_spl', 'soccer_usa_mls',
+  'soccer_italy_serie_b', 'soccer_spain_segunda_division', 'soccer_germany_bundesliga2', 'soccer_france_ligue_two',
+  'soccer_belgium_first_div', 'soccer_greece_super_league', 'soccer_england_league1', 'soccer_england_league2',
+];
+/** SQL rank of a competition row aliased `c` (lower = more popular). */
+const RANK_SQL = `CASE c.external_key ${POPULAR_LEAGUES.map((k, i) => `WHEN '${k}' THEN ${i}`).join(' ')} ELSE CASE WHEN c.featured = 1 THEN 100 ELSE 200 END END`;
+export const leagueRank = (key: string | null | undefined, featured: boolean) => {
+  const i = key ? POPULAR_LEAGUES.indexOf(key) : -1;
+  return i >= 0 ? i : featured ? 100 : 200;
+};
 
 const NAIROBI_OFFSET_MS = 3 * 3600 * 1000;
 
 export function listMatches(
   db: DB,
-  q: { sport?: string; competition?: string; tab: Tab; page: number; limit: number },
+  q: { sport?: string; competition?: string; tab: Tab; page: number; limit: number; sort?: 'time' | 'popular' },
   now: number,
 ): { matches: MatchDTO[]; total: number } {
   const where: string[] = ['s.active = 1', 'c.active = 1'];
@@ -176,6 +195,12 @@ export function listMatches(
       params.push(localMidnight + 86_400_000);
       break;
     }
+    case 'next24':
+      // Live now and starting within a day: "Top football" on the home page.
+      where.push("(m.status = 'live' OR (m.status = 'upcoming' AND m.start_time < ?))");
+      params.push(now + 86_400_000);
+      order = "CASE m.status WHEN 'live' THEN 0 ELSE 1 END, m.start_time ASC, m.id ASC";
+      break;
     case 'highlights':
       where.push("m.status IN ('upcoming','live')");
       if (!q.competition) where.push('c.featured = 1');
@@ -184,6 +209,8 @@ export function listMatches(
     default:
       where.push("m.status = 'upcoming'");
   }
+  // Popular first: live games, then the biggest leagues, then kick-off time.
+  if (q.sort === 'popular') order = `CASE m.status WHEN 'live' THEN 0 ELSE 1 END, ${RANK_SQL}, m.start_time ASC, m.id ASC`;
   const whereSql = `WHERE ${where.join(' AND ')}`;
   const total = Number(
     one(db, `SELECT COUNT(*) AS n FROM matches m JOIN sports s ON s.id = m.sport_id JOIN competitions c ON c.id = m.competition_id ${whereSql}`, ...params)?.n ?? 0,
@@ -247,7 +274,7 @@ export function sportsTree(db: DB) {
   );
   const comps = all(
     db,
-    `SELECT c.sport_id, c.slug, c.name, c.featured, cat.name AS category,
+    `SELECT c.sport_id, c.slug, c.name, c.featured, c.external_key, cat.name AS category,
        (SELECT COUNT(*) FROM matches m WHERE m.competition_id = c.id AND m.status IN ('upcoming','live')) AS count
      FROM competitions c JOIN categories cat ON cat.id = c.category_id WHERE c.active = 1 ORDER BY cat.name, c.name`,
   );
@@ -264,6 +291,12 @@ export function sportsTree(db: DB) {
       liveCount: s.live_count,
       upcomingCount: s.upcoming_count,
       topCompetitions: mine.filter((c) => c.featured).map((c) => ({ slug: c.slug, name: c.name, count: c.count })),
+      /** Leagues with games, most popular first (home page chips). */
+      popularCompetitions: mine
+        .filter((c) => Number(c.count) > 0)
+        .sort((a, b) => leagueRank(a.external_key, !!a.featured) - leagueRank(b.external_key, !!b.featured) || Number(b.count) - Number(a.count))
+        .slice(0, 14)
+        .map((c) => ({ slug: c.slug, name: c.name, count: c.count })),
       categories,
     };
   });

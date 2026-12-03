@@ -4,7 +4,7 @@ import { config } from '../src/config.ts';
 import { balance } from '../src/services/wallet.ts';
 import { updateSettings } from '../src/services/settings.ts';
 import { reviewStaleClaims } from '../src/services/deposit-claims.ts';
-import { checkPayoutAlerts } from '../src/services/admin-alerts.ts';
+import { checkPayoutAlerts, forwarderHealth } from '../src/services/admin-alerts.ts';
 import { parseStatementCsv } from '../src/services/statement-import.ts';
 import { remindUnclaimedDeposits } from '../src/services/sms-deposits.ts';
 import { fund, makeApp, registerUser } from './helpers.ts';
@@ -113,6 +113,30 @@ describe('"I\'ve paid" claims', () => {
     expect((await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QCN0000003' })).json().claim.status).toBe('review');
     expect(balance(t.db, player.userId)).toBe(0);
     expect(balance(t.db, other.userId)).toBe(0);
+  });
+
+  it('notices when the forwarder phone goes quiet, and when players say they paid but no SMS came', async () => {
+    const { t, admin, player, hook, req } = await setup();
+    // Payout hours cover the moment checked below (4 hours from now, Nairobi time).
+    const h = new Date(Date.now() + 7 * 3600_000).getUTCHours();
+    updateSettings(t.db, { payoutHoursStart: h, payoutHoursEnd: (h + 1) % 24, forwarderQuietHours: 3 });
+    expect(forwarderHealth(t.db)).toBeNull(); // never set up: no nagging
+    await hook('Your data bundle balance is 1GB'); // dropped, but proves the phone is alive
+    expect(forwarderHealth(t.db)).toBeNull();
+    expect(forwarderHealth(t.db, Date.now() + 4 * 3600_000)).toMatchObject({ level: 'warn', title: 'Forwarder phone is quiet' });
+    // A player says they paid, 10+ minutes pass, nothing arrives: louder.
+    await req(player.token, 'POST', '/wallet/deposits/claim', { code: 'QFW0000001' });
+    const f = forwarderHealth(t.db, Date.now() + 11 * 60_000)!;
+    expect(f).toMatchObject({ level: 'bad', title: 'Deposits may not be arriving' });
+    expect(f.text).toMatch(/1 player says they paid/);
+    // The banner in Admin shows it to payments admins.
+    run(t.db, "UPDATE settings SET value = ? WHERE key = 'sms.lastHeard'", String(Date.now() - 20 * 60_000));
+    run(t.db, "UPDATE sms_inbox SET created_at = ? WHERE source = 'phone'", Date.now() - 20 * 60_000);
+    run(t.db, "UPDATE deposit_claims SET created_at = ? WHERE code = 'QFW0000001'", Date.now() - 11 * 60_000);
+    expect((await req(admin.token, 'GET', '/admin/health')).json().items).toEqual([expect.objectContaining({ kind: 'forwarder', level: 'bad' })]);
+    // The SMS turns up: all clear.
+    await hook(RECEIVED('QFW0000001', '100.00', '254712345678 JOHN'));
+    expect(forwarderHealth(t.db)).toBeNull();
   });
 
   it('admins reject a claim that never arrived, and the player is told why', async () => {

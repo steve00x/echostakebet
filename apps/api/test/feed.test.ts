@@ -339,4 +339,21 @@ describe('feed scheduler', () => {
     await feed.tick(kickoff + 30 * 60_000);
     expect(log[0]).toBe('soccer_epl/scores');
   });
+  it('warns when Odds API credits run low, with days left at the usual daily spend', async () => {
+    const { db } = world();
+    const feed = new Feed(db, fakeClient([], { n: 1500 }), [EPL]);
+    feed.init();
+    expect(feed.creditsHealth()).toBeNull(); // nothing known before the first call
+    run(db, "INSERT INTO settings (key, value) VALUES ('feed.spendHistory', ?)", JSON.stringify([{ day: '2026-11-30', credits: 300 }, { day: '2026-12-01', credits: 500 }]));
+    await feed.tick(Date.now());
+    const h = feed.creditsHealth()!;
+    expect(h).toMatchObject({ kind: 'odds_credits', level: 'warn', need: 'trading', link: '/admin/feed' });
+    expect(feed.credits()).toMatchObject({ perDay: 400, daysLeft: 3 });
+    expect(h.text).toMatch(/about 3 days at 400 a day/);
+    expect(one(db, "SELECT 1 AS x FROM admin_alerts WHERE kind = 'odds_credits'")).toBeTruthy();
+    // Remembered across a restart (a new Feed that hasn't called the API yet).
+    expect(new Feed(db, fakeClient([], { n: 9 }), [EPL]).credits().remaining).toBeLessThan(1500);
+    updateSettings(db, { oddsCreditsAlert: 1000 });
+    expect(feed.creditsHealth()).toBeNull();
+  });
 });

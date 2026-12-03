@@ -31,7 +31,9 @@ const tab = ref('upcoming');
 // League chips: the most popular football leagues, one tap away.
 const ui = useUi();
 const league = ref<string | null>(null);
-const leagues = computed(() => (ui.sports.find((sp) => sp.slug === 'soccer')?.topCompetitions ?? []).filter((c) => c.count > 0).slice(0, 8));
+// Every league with games (not just the featured ones), most popular first.
+const football = computed(() => ui.sports.find((sp) => sp.slug === 'soccer'));
+const leagues = computed(() => (football.value?.popularCompetitions ?? football.value?.topCompetitions ?? []).filter((c) => c.count > 0).slice(0, 14));
 const leagueName = computed(() => leagues.value.find((c) => c.slug === league.value)?.name ?? null);
 watch(league, (l) => {
   if (l && tab.value === 'highlights') tab.value = 'upcoming';
@@ -48,6 +50,16 @@ const heading = computed(() => (leagueName.value ? tr('{league} games', { league
     <HomeGames />
 
     <LiveSpotlight />
+
+    <!-- Top football: live and the next 24 hours, biggest leagues first. -->
+    <section v-if="football" class="top-football">
+      <div class="section-head">
+        <h2><AppIcon name="soccer" :size="18" /> {{ $t('Top football') }}</h2>
+        <RouterLink to="/s/soccer" class="section-link">{{ $t('All football →') }}</RouterLink>
+      </div>
+      <p class="muted small sub">{{ $t('Live now and kicking off in the next 24 hours, biggest leagues first.') }}</p>
+      <MatchList tab="next24" sport="soccer" sort="popular" :limit="10" empty-text="No football in the next 24 hours." />
+    </section>
 
     <section>
       <div class="section-head">
@@ -96,6 +108,14 @@ const heading = computed(() => (leagueName.value ? tr('{league} games', { league
 <style scoped>
 .home {
   gap: 26px;
+}
+.top-football h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.top-football .sub {
+  margin: -6px 0 10px;
 }
 .leagues {
   display: flex;

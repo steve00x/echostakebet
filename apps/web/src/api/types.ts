@@ -21,6 +21,8 @@ export interface SportNode {
   liveCount: number;
   upcomingCount: number;
   topCompetitions: { slug: string; name: string; count: number }[];
+  /** Leagues with games, most popular first. */
+  popularCompetitions?: { slug: string; name: string; count: number }[];
   categories: { name: string; competitions: { slug: string; name: string; count: number }[] }[];
 }
 

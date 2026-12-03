@@ -23,7 +23,7 @@ interface Settings {
   smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
   darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
   payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
-  smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number;
+  smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number; forwarderQuietHours: number; oddsCreditsAlert: number;
   crashHouseEdge: number; crashMaxWinKes: number; crashMaxRoundPayoutKes: number;
 }
 
@@ -113,6 +113,7 @@ function reset() {
         <div class="field"><label for="s-margin">Odds margin (0–0.25)</label><input id="s-margin" v-model.number="form.oddsMargin" class="input" type="number" step="0.005" min="0" max="0.25" /></div>
         <div class="field"><label for="s-dmargin">Extra margin on derived markets</label><input id="s-dmargin" v-model.number="form.derivedExtraMargin" class="input" type="number" step="0.005" min="0" max="0.25" /></div>
         <div class="field"><label for="s-budget">Daily credit budget</label><input id="s-budget" v-model.number="form.feedDailyBudget" class="input" type="number" min="0" step="10" /></div>
+        <div class="field"><label for="s-credits">Warn when credits left drop below (0 = off)</label><input id="s-credits" v-model.number="form.oddsCreditsAlert" class="input" type="number" min="0" step="100" /></div>
       </div>
       <label class="tg">
         <span><strong>In-play betting on real matches</strong><span class="muted small">Keeps markets open during play and refreshes odds every 10 minutes per league (much higher credit use). Off: markets close at kick-off.</span></span>
@@ -220,6 +221,7 @@ function reset() {
       <h3 class="sub-h">Alerts to the payments team</h3>
       <div class="grid">
         <div class="field"><label for="s-lowf">Warn when a line's balance is below (KES, 0 = off)</label><input id="s-lowf" v-model.number="form.lowFloatKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-quiet">Warn when the forwarder phone is quiet for (hours, during payout hours, 0 = off)</label><input id="s-quiet" v-model.number="form.forwarderQuietHours" class="input" type="number" min="0" max="48" step="1" /></div>
       </div>
       <label class="tg">
         <span><strong>Also text admins</strong><span class="muted small">Payments to assign, claims to check, late payouts, low balance. Always shown in the app and as a push notification.</span></span>

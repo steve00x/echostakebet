@@ -12,6 +12,7 @@ import { settleMatch, voidMatch } from './bets.ts';
 import { ensureTeam } from './world.ts';
 import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
+import { alertAdmins, type HealthItem } from './admin-alerts.ts';
 import type { MatchUpdate, OddsUpdate } from '../../../../packages/shared/types.ts';
 
 export interface FeedLeague { key: string; sport: string; category: string; name: string; featured: boolean }
@@ -542,8 +543,56 @@ export class Feed {
 
   private spend(credits: number, now: number) {
     if (!credits) return;
+    // A new day: keep yesterday's total (last 14 days) to forecast how long the credits last.
+    const prev = one(this.db, "SELECT value FROM settings WHERE key = 'feed.spend'");
+    const p = prev ? (JSON.parse(prev.value) as { day: string; credits: number }) : null;
+    if (p && p.day !== dayOf(now)) {
+      const hist = this.spendHistory().filter((h) => h.day !== p.day);
+      hist.push(p);
+      run(this.db, "INSERT INTO settings (key, value) VALUES ('feed.spendHistory', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(hist.slice(-14)));
+    }
     const value = JSON.stringify({ day: dayOf(now), credits: this.spentToday(now) + credits });
     run(this.db, "INSERT INTO settings (key, value) VALUES ('feed.spend', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", value);
+  }
+
+  spendHistory(): { day: string; credits: number }[] {
+    const r = one(this.db, "SELECT value FROM settings WHERE key = 'feed.spendHistory'");
+    try {
+      return r ? (JSON.parse(r.value) as { day: string; credits: number }[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Credits left at the provider (remembered across restarts), the usual daily spend, and how many days that lasts. */
+  credits(now = Date.now()) {
+    let remaining = this.client.quota.remaining;
+    let at = this.client.quota.at;
+    if (remaining != null) {
+      run(this.db, "INSERT INTO settings (key, value) VALUES ('feed.quota', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify({ remaining, at }));
+    } else {
+      const saved = one(this.db, "SELECT value FROM settings WHERE key = 'feed.quota'");
+      if (saved) ({ remaining, at } = JSON.parse(saved.value) as { remaining: number; at: number });
+    }
+    const hist = this.spendHistory().slice(-7);
+    // No history yet: assume the daily budget gets used.
+    const perDay = hist.length ? Math.round(hist.reduce((s, h) => s + h.credits, 0) / hist.length) : Math.max(this.spentToday(now), getSettings(this.db).feedDailyBudget);
+    return { remaining: remaining ?? null, at: at ?? null, perDay, daysLeft: remaining != null && perDay > 0 ? Math.floor(remaining / perDay) : null };
+  }
+
+  /** Warns admins (trading) when credits run low: without them odds go stale and results stop settling bets. */
+  creditsHealth(now = Date.now()): HealthItem | null {
+    const s = getSettings(this.db);
+    const c = this.credits(now);
+    if (c.remaining == null || s.oddsCreditsAlert <= 0 || c.remaining >= s.oddsCreditsAlert) return null;
+    const out = c.remaining <= QUOTA_RESERVE;
+    return {
+      kind: 'odds_credits', level: out ? 'bad' : 'warn', need: 'trading', link: '/admin/feed',
+      title: out ? 'Odds API credits are used up' : 'Odds API credits running low',
+      text: out
+        ? 'Odds have stopped updating and new results may not settle bets. Top up the Odds API plan.'
+        : `${c.remaining.toLocaleString('en-KE')} credits left${c.daysLeft != null ? `, about ${c.daysLeft} day${c.daysLeft === 1 ? '' : 's'} at ${c.perDay} a day` : ''}. When they run out, odds stop updating and results stop settling bets. Top up the plan or lower the daily credit budget in Settings.`,
+    };
   }
 
   private canSpend(credits: number, now: number, critical = false): boolean {
@@ -618,7 +667,9 @@ export class Feed {
           return { l, comp, st, every, dueAt: st && every != null ? st.lastOdds + every : Infinity };
         })
         .filter((x) => x.comp && x.st && x.every != null && x.dueAt <= now)
-        .sort((a, b) => a.every! - b.every! || a.dueAt - b.dueAt);
+        // Soonest kick-offs first; at the same urgency the big (featured) leagues go first,
+        // so when credits are short it's the smaller leagues that wait.
+        .sort((a, b) => a.every! - b.every! || Number(b.l.featured) - Number(a.l.featured) || a.dueAt - b.dueAt);
       for (const d of due) {
         d.st!.nextOddsAt = d.dueAt;
         if (!this.canSpend(ODDS_COST, now)) {
@@ -634,6 +685,9 @@ export class Feed {
 
       // 4) Per-match extras (BTTS, alternative goal lines) for featured leagues, last and capped.
       await this.extras(now);
+
+      const low = this.creditsHealth(now);
+      if (low) alertAdmins(this.db, 'odds_credits', low.title, low.text, low.link, now, low.need);
     } finally {
       this.running = false;
     }
@@ -724,6 +778,8 @@ export class Feed {
       configured: this.client.configured,
       quota: this.client.quota,
       spentToday: this.spentToday(now),
+      credits: this.credits(now),
+      creditsAlert: s.oddsCreditsAlert,
       extraSpentToday: this.extraSpentToday(now),
       dailyBudget: s.feedDailyBudget,
       inPlay: s.feedInPlay,

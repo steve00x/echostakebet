@@ -69,7 +69,8 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       z.object({
         sport: z.string().max(40).optional(),
         competition: z.string().max(80).optional(),
-        tab: z.enum(['highlights', 'today', 'upcoming', 'live', 'results']).default('highlights'),
+        tab: z.enum(['highlights', 'today', 'next24', 'upcoming', 'live', 'results']).default('highlights'),
+        sort: z.enum(['time', 'popular']).default('time'),
         page: z.coerce.number().int().min(1).max(500).default(1),
         limit: z.coerce.number().int().min(1).max(100).default(30),
       }),

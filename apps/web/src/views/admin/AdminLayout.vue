@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { get } from '@/api/client';
 import AppIcon from '@/components/AppIcon.vue';
 import TwoStepSetup from '@/components/TwoStepSetup.vue';
 import { useAuth } from '@/stores/auth';
@@ -32,6 +33,23 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
 ];
 // Only show the sections this admin's role may use (the server enforces it too).
 const nav = computed(() => all.filter((n) => auth.user?.permissions?.includes(n.need) ?? true));
+// Things quietly broken (forwarder phone silent, odds credits low) that this admin can fix.
+interface HealthItem { kind: string; level: 'warn' | 'bad'; title: string; text: string; link: string }
+const health = ref<HealthItem[]>([]);
+async function loadHealth() {
+  if (locked.value) return;
+  try {
+    health.value = (await get<{ items: HealthItem[] }>('/admin/health')).items;
+  } catch {
+    /* banners are a bonus: never block the admin area */
+  }
+}
+let healthTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  void loadHealth();
+  healthTimer = setInterval(loadHealth, 60_000);
+});
+onBeforeUnmount(() => clearInterval(healthTimer));
 const roleName = computed(() => (auth.user?.adminRole ? ROLE_NAMES[auth.user.adminRole] : 'Admin'));
 </script>
 
@@ -51,6 +69,12 @@ const roleName = computed(() => (auth.user?.adminRole ? ROLE_NAMES[auth.user.adm
       </div>
       <TwoStepSetup />
     </section>
+    <div v-if="!locked && health.length" class="health">
+      <RouterLink v-for="h in health" :key="h.kind" :to="h.link" class="alert small" :class="h.level === 'bad' ? 'alert-error' : 'alert-warn'" role="alert">
+        <AppIcon :name="h.level === 'bad' ? 'fire' : 'info'" :size="16" />
+        <span><strong>{{ h.title }}.</strong> {{ h.text }}</span>
+      </RouterLink>
+    </div>
     <nav v-if="!locked" class="tabs" aria-label="Admin sections">
       <RouterLink
         v-for="n in nav"
@@ -81,6 +105,16 @@ const roleName = computed(() => (auth.user?.adminRole ? ROLE_NAMES[auth.user.adm
 }
 .bar h1 {
   font-size: var(--fs-2xl);
+}
+.health {
+  display: grid;
+  gap: 8px;
+}
+.health .alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: inherit;
 }
 .lock {
   display: flex;

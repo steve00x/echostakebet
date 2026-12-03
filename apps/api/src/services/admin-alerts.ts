@@ -7,12 +7,12 @@ import { bus } from '../lib/events.ts';
 import { notify } from './notifications.ts';
 import { getSettings } from './settings.ts';
 import { adminRoleOf } from './users.ts';
-import { can } from '../../../../packages/shared/roles.ts';
+import { can, type Permission } from '../../../../packages/shared/roles.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
 import { reviewStaleClaims } from './deposit-claims.ts';
-import { remindUnclaimedDeposits } from './sms-deposits.ts';
+import { forwarderLastHeard, remindUnclaimedDeposits } from './sms-deposits.ts';
 
-export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit';
+export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit' | 'forwarder_quiet' | 'odds_credits';
 const THROTTLE: Record<AlertKind, number> = {
   to_assign: 10 * 60_000,
   claim_review: 10 * 60_000,
@@ -20,18 +20,21 @@ const THROTTLE: Record<AlertKind, number> = {
   late_payouts: 30 * 60_000,
   low_float: 60 * 60_000,
   line_limit: 60 * 60_000,
+  forwarder_quiet: 60 * 60_000,
+  odds_credits: 12 * 60 * 60_000,
 };
 
-/** Admins who handle payments (CEO, Director, Finance). */
-export function paymentsTeam(db: DB) {
-  return all(db, "SELECT id, phone, role, admin_role FROM users WHERE role = 'admin' AND deleted_at IS NULL AND suspended_at IS NULL").filter((u) => can(adminRoleOf(u), 'payments'));
+/** Admins with a permission (payments: CEO, Director, Finance; trading: CEO, Director, Trader). */
+export function teamWith(db: DB, need: Permission) {
+  return all(db, "SELECT id, phone, role, admin_role FROM users WHERE role = 'admin' AND deleted_at IS NULL AND suspended_at IS NULL").filter((u) => can(adminRoleOf(u), need));
 }
+export const paymentsTeam = (db: DB) => teamWith(db, 'payments');
 
-export function alertAdmins(db: DB, kind: AlertKind, title: string, body: string, link = '/admin/payments', now = Date.now()): boolean {
+export function alertAdmins(db: DB, kind: AlertKind, title: string, body: string, link = '/admin/payments', now = Date.now(), need: Permission = 'payments'): boolean {
   const last = one(db, 'SELECT last_at FROM admin_alerts WHERE kind = ?', kind);
   if (last && now - Number(last.last_at) < THROTTLE[kind]) return false;
   run(db, 'INSERT INTO admin_alerts (kind, last_at) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET last_at = excluded.last_at', kind, now);
-  const team = paymentsTeam(db);
+  const team = teamWith(db, need);
   for (const a of team) notify(db, a.id, { kind: 'system', title, body, link, event: 'admin_alert' }, now);
   if (getSettings(db).adminAlertsSms && team.length) bus.publish('admin:sms', { db, phones: team.map((a) => a.phone as string), text: `EchoStake admin: ${title}. ${body}` });
   return true;
@@ -46,6 +49,49 @@ export function checkPayoutAlerts(db: DB, now = Date.now()) {
     now - s.payoutLateMinutes * 60_000,
   )!;
   if (Number(late.n) > 0) alertAdmins(db, 'late_payouts', `${late.n} late withdrawal${Number(late.n) === 1 ? '' : 's'}`, `Waiting more than ${s.payoutLateMinutes} minutes in Payouts to send.`, '/admin/payments', now);
+}
+
+// ---- Things quietly broken: shown as banners in Admin and sent as alerts ----
+export interface HealthItem { kind: 'forwarder' | 'odds_credits'; level: 'warn' | 'bad'; title: string; text: string; link: string; need: Permission }
+
+const EAT = 3 * 3600_000;
+const hourEAT = (now: number) => new Date(now + EAT).getUTCHours();
+const agoText = (ms: number) => (ms < 3600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : `${Math.round(ms / 360_000) / 10} h`);
+
+/**
+ * Is the forwarder phone still sending us M-PESA messages? Two signs it isn't:
+ * players say they paid (claims) after the last message we heard, or nothing at
+ * all for a long time during the day. Silent until the phone has sent once.
+ */
+export function forwarderHealth(db: DB, now = Date.now()): HealthItem | null {
+  const s = getSettings(db);
+  if (!s.smsDepositsEnabled) return null;
+  const last = forwarderLastHeard(db);
+  if (!last) return null;
+  const since = now - last;
+  const claims = Number(one(db, "SELECT COUNT(*) AS n FROM deposit_claims WHERE status IN ('waiting', 'review') AND created_at > ? AND created_at < ?", last, now - 10 * 60_000)!.n);
+  if (claims > 0) {
+    return {
+      kind: 'forwarder', level: 'bad', need: 'payments', link: '/admin/payments',
+      title: 'Deposits may not be arriving',
+      text: `${claims} player${claims === 1 ? ' says they' : 's say they'} paid, but the forwarder phone has sent nothing for ${agoText(since)}. Check the phone: on, mobile data, forwarder app running.`,
+    };
+  }
+  const h = hourEAT(now);
+  const daytime = s.payoutHoursStart <= s.payoutHoursEnd ? h >= s.payoutHoursStart && h < s.payoutHoursEnd : h >= s.payoutHoursStart || h < s.payoutHoursEnd;
+  if (s.forwarderQuietHours > 0 && daytime && since > s.forwarderQuietHours * 3600_000) {
+    return {
+      kind: 'forwarder', level: 'warn', need: 'payments', link: '/admin/payments',
+      title: 'Forwarder phone is quiet',
+      text: `No M-PESA message from the forwarder phone for ${agoText(since)}. If players have paid, check the phone: on, mobile data, forwarder app running.`,
+    };
+  }
+  return null;
+}
+
+export function checkForwarderAlert(db: DB, now = Date.now()) {
+  const f = forwarderHealth(db, now);
+  if (f) alertAdmins(db, 'forwarder_quiet', f.title, f.text, f.link, now, f.need);
 }
 
 /** Called whenever a new business balance arrives from an SMS. */
@@ -73,6 +119,7 @@ export function followAdminAlerts(db: DB, sms: { send(phone: string, message: st
     try {
       checkPayoutAlerts(db);
       reviewStaleClaims(db);
+      checkForwarderAlert(db);
     } catch (e) {
       console.error('[alerts] payout check failed', e);
     }

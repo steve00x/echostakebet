@@ -7,7 +7,7 @@ import type { MatchDTO } from '@/api/types';
 import { useLive } from '@/stores/live';
 
 const props = withDefaults(
-  defineProps<{ sport?: string; competition?: string; tab: string; limit?: number; grouped?: boolean; emptyText?: string }>(),
+  defineProps<{ sport?: string; competition?: string; tab: string; limit?: number; grouped?: boolean; emptyText?: string; sort?: 'time' | 'popular' }>(),
   { limit: 25, grouped: true, emptyText: 'No matches available right now.' },
 );
 
@@ -22,6 +22,7 @@ const query = (p: number, limit = props.limit) => {
   const q = new URLSearchParams({ tab: props.tab, page: String(p), limit: String(limit) });
   if (props.sport) q.set('sport', props.sport);
   if (props.competition) q.set('competition', props.competition);
+  if (props.sort) q.set('sort', props.sort);
   return `/matches?${q}`;
 };
 
@@ -85,7 +86,7 @@ onMounted(() => {
   timer = setInterval(refresh, props.tab === 'live' ? 15_000 : 45_000);
 });
 onBeforeUnmount(() => clearInterval(timer));
-watch(() => [props.sport, props.competition, props.tab], () => load());
+watch(() => [props.sport, props.competition, props.tab, props.sort], () => load());
 </script>
 
 <template>

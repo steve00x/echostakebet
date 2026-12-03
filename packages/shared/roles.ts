@@ -59,7 +59,7 @@ export function canManageRole(actor: AdminRole, target: AdminRole): boolean {
 export function permissionFor(method: string, path: string): Permission {
   const p = path.split('?')[0]!;
   const w = method !== 'GET';
-  if (p.startsWith('/admin/overview')) return 'overview';
+  if (p.startsWith('/admin/overview') || p === '/admin/health') return 'overview';
   if (/^\/admin\/(finance|reconciliation|mpesa\/balance)/.test(p)) return 'finance';
   if (/^\/admin\/users\/\d+\/(suspend|adjust|free-bets|tags)/.test(p)) return 'players.manage';
   if (p.startsWith('/admin/users')) return 'players';

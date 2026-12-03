@@ -936,5 +936,9 @@ export const SW: Record<string, string> = {
   '{amount} free bet added': 'Bet ya bure ya {amount} imeongezwa',
   'Could not use the code': 'Imeshindwa kutumia msimbo',
   'Keep me logged in': 'Nibaki nimeingia',
+  'Top football': 'Soka bora',
+  'All football →': 'Soka yote →',
+  'Live now and kicking off in the next 24 hours, biggest leagues first.': 'Mechi zinazoendelea sasa na zitakazoanza ndani ya saa 24, ligi kubwa kwanza.',
+  'No football in the next 24 hours.': 'Hakuna mechi za soka ndani ya saa 24 zijazo.',
   'You will be logged out when you close the browser. Good for shared phones.': 'Utatolewa ukifunga kivinjari. Inafaa kwa simu za kushiriki.',
 };
