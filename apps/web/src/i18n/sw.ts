@@ -1134,4 +1134,6 @@ export const SW: Record<string, string> = {
   'Only your username can be searched now': 'Sasa ni jina lako la mtumiaji pekee linaloweza kutafutwa',
   'Let people who have my phone number find me in chat': 'Ruhusu wenye nambari yangu ya simu wanipate kwenye gumzo',
   '(they see your username, never your number)': '(wanaona jina lako la mtumiaji, si nambari yako)',
+  'Choose a chat on the left, or start a new one.': 'Chagua gumzo upande wa kushoto, au anzisha jipya.',
+  '{n} unread': '{n} haujasomwa',
 };

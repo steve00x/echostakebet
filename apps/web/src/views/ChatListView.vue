@@ -21,6 +21,8 @@ interface Conv {
 }
 interface Found { id: number; username: string; avatar: string }
 
+const props = withDefaults(defineProps<{ embedded?: boolean; activeId?: number | null }>(), { embedded: false, activeId: null });
+const emit = defineEmits<{ ready: [boolean] }>();
 const auth = useAuth();
 const ui = useUi();
 const chat = useChat();
@@ -156,6 +158,11 @@ async function setFindByPhone(on: boolean) {
 }
 
 const ready = computed(() => !!status.value && status.value.enabled && status.value.hasUsername && status.value.accepted && !status.value.bannedUntil);
+watch(ready, (r) => emit('ready', r), { immediate: true });
+// Opening a chat clears its unread count: refresh the list a moment later.
+watch(() => props.activeId, () => {
+  if (ready.value) setTimeout(() => get<{ conversations: Conv[] }>('/chat').then((r) => (list.value = r.conversations)).catch(() => undefined), 600);
+});
 const preview = (c: Conv) => {
   if (!c.last) return t('No messages yet');
   if (c.last.body === null) return t('Message deleted');
@@ -167,7 +174,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
 </script>
 
 <template>
-  <div class="page chats">
+  <div class="chats" :class="{ page: !embedded, embedded }">
     <header class="ch">
       <h1><AppIcon name="chat" :size="24" /> {{ $t('Chat') }}</h1>
       <div v-if="ready" class="acts">
@@ -218,7 +225,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         <p>{{ $t('No chats yet. Start one with a player, or create a group for your friends.') }}</p>
       </div>
       <div v-else class="card">
-        <RouterLink v-for="c in list" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread }">
+        <RouterLink v-for="c in list" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
           <PlayerAvatar v-if="c.kind === 'dm'" :avatar="c.avatar" :size="46" />
           <span v-else class="gav"><AppIcon name="users" :size="22" /></span>
           <span class="mid">
@@ -270,6 +277,13 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
   gap: 12px;
   max-width: 760px;
   margin: 0 auto;
+}
+.chats.embedded {
+  max-width: none;
+}
+.row.on {
+  background: color-mix(in srgb, var(--coral) 12%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--coral);
 }
 .ch {
   display: flex;

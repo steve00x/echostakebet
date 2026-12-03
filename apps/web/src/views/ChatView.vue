@@ -20,6 +20,7 @@ interface Conv {
   inviteCode: string | null; other: { id: number; blocked: boolean } | null; memberList: Member[];
 }
 
+withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 const route = useRoute();
 const router = useRouter();
 const auth = useAuth();
@@ -311,7 +312,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
 </script>
 
 <template>
-  <div class="page chat">
+  <div class="chat" :class="{ page: !embedded, embedded }">
     <header class="bar card">
       <RouterLink to="/chat" class="back" :aria-label="$t('Back to chats')"><AppIcon name="chevron-left" :size="22" /></RouterLink>
       <template v-if="conv">
@@ -449,6 +450,16 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
   max-width: 760px;
   margin: 0 auto;
   height: calc(100dvh - var(--topbar-h) - 40px);
+}
+/* In the desktop two-pane layout the chat fills its pane; no back button needed. */
+@media (min-width: 1023px) {
+  .chat.embedded {
+    max-width: none;
+    height: 100%;
+  }
+  .chat.embedded .back {
+    display: none;
+  }
 }
 @media (max-width: 1022px) {
   .chat {

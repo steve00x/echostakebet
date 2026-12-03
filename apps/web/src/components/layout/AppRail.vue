@@ -6,10 +6,12 @@ import AppIcon from '../AppIcon.vue';
 import PlayerAvatar from '../ui/PlayerAvatar.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
+import { useChat } from '@/stores/chat';
 import { t } from '@/i18n';
 
 const auth = useAuth();
 const ui = useUi();
+const chat = useChat();
 const route = useRoute();
 
 const themeName = computed(() => (ui.themePref === 'auto' ? t('Auto') : ui.themePref === 'light' ? t('Light') : t('Dark')));
@@ -36,6 +38,7 @@ const items = [
         <span class="ico">
           <AppIcon :name="i.icon" :size="21" />
           <span v-if="i.to === '/live' && liveCount" class="dot num">{{ liveCount }}</span>
+          <span v-if="i.to === '/chat' && chat.unread" class="dot num" :aria-label="$t('{n} unread', { n: chat.unread })">{{ chat.unread > 99 ? '99+' : chat.unread }}</span>
         </span>
         <span class="lbl">{{ $t(i.label) }}</span>
       </RouterLink>

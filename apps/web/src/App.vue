@@ -97,7 +97,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
         <main id="main" class="main">
           <RouterView v-slot="{ Component }">
             <Transition name="fade" mode="out-in">
-              <component :is="Component" :key="isAdmin ? 'admin' : route.fullPath.split('?')[0]" />
+              <component :is="Component" :key="isAdmin ? 'admin' : route.path.startsWith('/chat') ? 'chat' : route.fullPath.split('?')[0]" />
             </Transition>
           </RouterView>
           <AppFooter v-if="!isAdmin" />
