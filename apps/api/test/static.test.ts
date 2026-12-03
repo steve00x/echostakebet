@@ -37,6 +37,10 @@ describe('serving the web app', () => {
       expect(r.headers['content-type']).toContain('text/html');
       expect(r.body).toContain('id="app"');
     }
+    // The page may show files the app loaded itself (chat photos, voice notes, your own photo).
+    const csp = String((await t.app.inject({ url: '/' })).headers['content-security-policy']);
+    expect(csp).toMatch(/img-src [^;]*blob:/);
+    expect(csp).toMatch(/media-src [^;]*blob:/);
     // The API is unaffected.
     expect((await t.app.inject({ url: '/api/v1/config' })).statusCode).toBe(200);
     expect((await t.app.inject({ url: '/api/v1/nope' })).statusCode).toBe(404);

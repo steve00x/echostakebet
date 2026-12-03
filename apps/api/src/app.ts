@@ -47,7 +47,10 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:'],
+        // blob: = files the app fetched with the login token (chat photos, your own
+        // profile photo) and shows from memory; without it the browser blocks them.
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        mediaSrc: ["'self'", 'blob:'], // chat voice notes
         fontSrc: ["'self'", 'data:'],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         frameAncestors: ["'none'"],
