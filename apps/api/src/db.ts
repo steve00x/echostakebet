@@ -397,6 +397,35 @@ function migrate(db: DB): void {
   addColumn('chat_conversations', 'set_send', "TEXT NOT NULL DEFAULT 'all'");
   addColumn('chat_conversations', 'set_add', "TEXT NOT NULL DEFAULT 'admins'");
   addColumn('chat_conversations', 'set_approve', 'INTEGER NOT NULL DEFAULT 0');
+  // Replies, group notices ("Bea added Dee"), edits (moderators keep every version),
+  // reactions (one per person per message) and messages flagged automatically.
+  addColumn('chat_messages', 'reply_to', 'INTEGER');
+  addColumn('chat_messages', 'event', 'TEXT'); // JSON for group notices; null for normal messages
+  addColumn('chat_messages', 'edited_at', 'INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_message_edits (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL REFERENCES chat_messages(id),
+    body TEXT NOT NULL,
+    edited_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_reactions (
+    message_id INTEGER NOT NULL REFERENCES chat_messages(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    emoji TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_flags (
+    message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id),
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    reasons TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    outcome TEXT,
+    created_at INTEGER NOT NULL,
+    resolved_by INTEGER,
+    resolved_at INTEGER
+  )`);
+  addColumn('users', 'chat_read_receipts', 'INTEGER NOT NULL DEFAULT 1');
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

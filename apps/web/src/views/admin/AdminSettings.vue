@@ -23,7 +23,7 @@ interface Settings {
   smsDepositsEnabled: boolean; smsSenderIds: string; smsDepositFeeKes: number; smsAutoCreditMaxKes: number;
   darajaEnabled: boolean; manualPayType: 'phone' | 'till' | 'paybill'; manualPayNumber: string; manualPayName: string;
   payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
-  smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number; forwarderQuietHours: number; oddsCreditsAlert: number;
+  smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number; forwarderQuietHours: number; oddsCreditsAlert: number; chatNewAccountMinutes: number;
   crashHouseEdge: number; crashMaxWinKes: number; crashMaxRoundPayoutKes: number;
 }
 
@@ -222,6 +222,7 @@ function reset() {
       <h3 class="sub-h">Alerts to the payments team</h3>
       <div class="grid">
         <div class="field"><label for="s-lowf">Warn when a line's balance is below (KES, 0 = off)</label><input id="s-lowf" v-model.number="form.lowFloatKes" class="input" type="number" min="0" step="1000" /></div>
+        <div class="field"><label for="s-newchat">New chat accounts: no photos, voice notes or links, and 5 messages a minute, for their first (minutes, 0 = off)</label><input id="s-newchat" v-model.number="form.chatNewAccountMinutes" class="input" type="number" min="0" max="10080" step="5" /></div>
         <div class="field"><label for="s-quiet">Warn when the forwarder phone is quiet for (hours, during payout hours, 0 = off)</label><input id="s-quiet" v-model.number="form.forwarderQuietHours" class="input" type="number" min="0" max="48" step="1" /></div>
       </div>
       <label class="tg">

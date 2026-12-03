@@ -3,20 +3,39 @@ import { ref } from 'vue';
 import { get } from '@/api/client';
 import { useLive } from './live';
 
+export type ChatEvent =
+  | { type: 'created' | 'joined' | 'left' | 'photo' | 'photo_removed' | 'description' }
+  | { type: 'added'; names: string[] }
+  | { type: 'removed' | 'promoted' | 'demoted' | 'admitted' | 'owner'; name: string }
+  | { type: 'renamed'; name: string }
+  | { type: 'settings'; changes: string[] };
+
+export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
   id: number; conversationId: number; userId: number; username: string | null; avatar: string;
-  body: string | null; deleted: boolean; createdAt: number; hidden?: boolean;
+  body: string | null; deleted: boolean; createdAt: number; hidden?: boolean; edited?: boolean;
   media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null } | null;
+  /** A group notice ("Bea added Dee") instead of a message. */
+  event?: ChatEvent | null;
+  reply?: { id: number; username: string | null; body: string | null; media: 'image' | 'audio' | null; deleted: boolean } | null;
+  reactions?: Reaction[];
 }
 
-/** Chat badge and live messages. The open chat screen subscribes with `onMessage`. */
+/** What the open chat listens to (all optional). */
+export interface ChatHandlers {
+  message?: (m: ChatMessage) => void;
+  deleted?: (d: { id: number; conversationId: number }) => void;
+  edited?: (d: { id: number; conversationId: number; body: string }) => void;
+  reaction?: (d: { id: number; conversationId: number; reactions: Reaction[] }) => void;
+  read?: (d: { conversationId: number; userId: number; lastReadId: number }) => void;
+  typing?: (d: { conversationId: number; userId: number; username: string }) => void;
+}
+
+/** Chat badge and live updates. The open chat screen subscribes with `on`. */
 export const useChat = defineStore('chat', () => {
   const unread = ref(0);
   const openId = ref<number | null>(null);
-  type Fn = (m: ChatMessage) => void;
-  type Del = (d: { id: number; conversationId: number }) => void;
-  const listeners = new Set<Fn>();
-  const deleters = new Set<Del>();
+  const subs = new Set<ChatHandlers>();
   let wired = false;
 
   async function refresh() {
@@ -32,26 +51,61 @@ export const useChat = defineStore('chat', () => {
     wired = true;
     const s = useLive().connect();
     s.on('chat:message', (m: ChatMessage) => {
-      listeners.forEach((f) => f(m));
-      // Not looking at that chat right now: it counts as unread.
-      if (m.conversationId !== openId.value) void refresh();
+      subs.forEach((h) => h.message?.(m));
+      // Not looking at that chat right now: it counts as unread (notices don't).
+      if (m.conversationId !== openId.value && !m.event) void refresh();
     });
-    s.on('chat:deleted', (d: { id: number; conversationId: number }) => deleters.forEach((f) => f(d)));
+    s.on('chat:deleted', (d) => subs.forEach((h) => h.deleted?.(d)));
+    s.on('chat:edited', (d) => subs.forEach((h) => h.edited?.(d)));
+    s.on('chat:reaction', (d) => subs.forEach((h) => h.reaction?.(d)));
+    s.on('chat:read', (d) => subs.forEach((h) => h.read?.(d)));
+    s.on('chat:typing', (d) => subs.forEach((h) => h.typing?.(d)));
   }
 
-  function onMessage(f: Fn, del?: Del) {
+  /** Subscribe to live chat updates; returns the unsubscribe function. */
+  function on(h: ChatHandlers) {
     wire();
-    listeners.add(f);
-    if (del) deleters.add(del);
-    return () => {
-      listeners.delete(f);
-      if (del) deleters.delete(del);
-    };
+    subs.add(h);
+    return () => subs.delete(h);
+  }
+  /** Older screens: messages and deletions only. */
+  function onMessage(message: (m: ChatMessage) => void, deleted?: (d: { id: number; conversationId: number }) => void) {
+    return on({ message, deleted });
+  }
+
+  /** Tell the others in this chat you're typing (the server limits how often). */
+  let lastTyping = 0;
+  function typing(conversationId: number) {
+    const now = Date.now();
+    if (now - lastTyping < 2500) return;
+    lastTyping = now;
+    useLive().connect().emit('chat:typing', conversationId);
   }
 
   function clear() {
     unread.value = 0;
   }
 
-  return { unread, openId, refresh, wire, onMessage, clear };
+  return { unread, openId, refresh, wire, on, onMessage, typing, clear };
 });
+
+/** A group notice in words (the same wording the server uses, translated). */
+export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?: Record<string, string | number>) => string): string {
+  const a = actor ?? t('Someone');
+  switch (e.type) {
+    case 'created': return t('{a} created the group', { a });
+    case 'joined': return t('{a} joined', { a });
+    case 'left': return t('{a} left', { a });
+    case 'added': return t('{a} added {b}', { a, b: e.names.join(', ') });
+    case 'removed': return t('{a} removed {b}', { a, b: e.name });
+    case 'promoted': return t('{a} made {b} an admin', { a, b: e.name });
+    case 'demoted': return t('{a} removed {b} as admin', { a, b: e.name });
+    case 'admitted': return t('{a} let {b} in', { a, b: e.name });
+    case 'owner': return t('{b} is now the group owner', { b: e.name });
+    case 'renamed': return t('{a} renamed the group to "{b}"', { a, b: e.name });
+    case 'description': return t('{a} changed the group description', { a });
+    case 'photo': return t('{a} changed the group photo', { a });
+    case 'photo_removed': return t('{a} removed the group photo', { a });
+    case 'settings': return t('{a} changed the settings: {b}', { a, b: e.changes.map((c) => t(c)).join(', ') });
+  }
+}

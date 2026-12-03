@@ -20,13 +20,23 @@ const delError = ref<string | null>(null);
 
 // Privacy: can players who already have your number find you in chat?
 const findByPhone = ref<boolean | null>(null);
+const readReceipts = ref(true);
 onMounted(async () => {
   try {
-    findByPhone.value = (await get<{ findByPhone: boolean }>('/chat/status')).findByPhone;
+    const st = await get<{ findByPhone: boolean; readReceipts: boolean }>('/chat/status');
+    findByPhone.value = st.findByPhone;
+    readReceipts.value = st.readReceipts;
   } catch {
     findByPhone.value = null;
   }
 });
+async function setReceipts(on: boolean) {
+  try {
+    readReceipts.value = (await put<{ readReceipts: boolean }>('/chat/privacy', { readReceipts: on })).readReceipts;
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
 async function setFindByPhone(on: boolean) {
   try {
     findByPhone.value = (await put<{ findByPhone: boolean }>('/chat/privacy', { findByPhone: on })).findByPhone;
@@ -87,6 +97,13 @@ async function remove() {
         <span>
           <strong>{{ $t('Let people who have my phone number find me in chat') }}</strong>
           <span class="small muted">{{ $t('They only see your username (or a hidden number like 072****002), never your full number. Turn this off to be found by username only.') }}</span>
+        </span>
+      </label>
+      <label class="priv">
+        <input type="checkbox" :checked="readReceipts" @change="setReceipts(($event.target as HTMLInputElement).checked)" />
+        <span>
+          <strong>{{ $t('Read receipts in chat') }}</strong>
+          <span class="small muted">{{ $t('Others see ✓✓ when you have read their private message. Turn it off and you will not see theirs either.') }}</span>
         </span>
       </label>
     </section>

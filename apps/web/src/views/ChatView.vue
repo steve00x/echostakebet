@@ -12,7 +12,7 @@ import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
 import { ApiError, del, get, patch, post, put } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
-import { useChat, type ChatMessage } from '@/stores/chat';
+import { eventText, useChat, type ChatMessage, type Reaction } from '@/stores/chat';
 import { t } from '@/i18n';
 
 interface Member { id: number; username: string | null; avatar: string; role: string; blockedByMe: boolean }
@@ -23,6 +23,8 @@ interface Conv {
   inviteCode: string | null; other: { id: number; blocked: boolean; onChat: boolean } | null; memberList: Member[];
   description: string | null; photoAt: number | null; settings: GroupSettings | null; pending: number;
   can: { editInfo: boolean; send: boolean; add: boolean; settings: boolean; approve: boolean };
+  /** Private chats: the other person has read up to this message (null: read receipts off). */
+  readUpTo?: number | null;
 }
 interface JoinRequest { userId: number; username: string | null; avatar: string; addedBy: string | null; at: number }
 
@@ -78,36 +80,80 @@ async function older() {
 }
 
 let off: (() => void) | undefined;
+let typingTick: ReturnType<typeof setInterval> | undefined;
+/** Who is typing here right now (they stop showing a few seconds after the last signal). */
+const typers = ref(new Map<number, { name: string; until: number }>());
+const typingLine = computed(() => {
+  const names = [...typers.value.values()].map((v) => v.name);
+  if (!names.length) return '';
+  if (conv.value?.kind === 'dm') return t('typing…');
+  return names.length === 1 ? t('{a} is typing…', { a: names[0]! }) : t('{n} people are typing…', { n: names.length });
+});
 onMounted(() => {
   chat.openId = id.value;
   load();
-  off = chat.onMessage(
-    async (m) => {
+  off = chat.on({
+    message: async (m) => {
       if (m.conversationId !== id.value || msgs.value.some((x) => x.id === m.id)) return;
       const stick = atBottom() || m.userId === auth.user?.id;
       msgs.value.push(m);
+      typers.value.delete(m.userId);
       if (stick) await toBottom(true);
       void post(`/chat/${id.value}/read`).catch(() => undefined);
     },
-    (d) => {
+    deleted: (d) => {
       const m = msgs.value.find((x) => x.id === d.id);
-      if (m) Object.assign(m, { deleted: true, body: null });
+      if (m) Object.assign(m, { deleted: true, body: null, media: null });
     },
-  );
+    edited: (d) => {
+      const m = msgs.value.find((x) => x.id === d.id);
+      if (m) Object.assign(m, { body: d.body, edited: true });
+    },
+    reaction: (d) => {
+      const m = msgs.value.find((x) => x.id === d.id);
+      if (m) m.reactions = d.reactions;
+    },
+    read: (d) => {
+      if (d.conversationId === id.value && conv.value?.kind === 'dm' && d.userId !== auth.user?.id && conv.value.readUpTo != null) conv.value.readUpTo = Math.max(conv.value.readUpTo, d.lastReadId);
+    },
+    typing: (d) => {
+      if (d.conversationId !== id.value || d.userId === auth.user?.id) return;
+      typers.value.set(d.userId, { name: d.username, until: Date.now() + 4500 });
+      typers.value = new Map(typers.value);
+    },
+  });
+  typingTick = setInterval(() => {
+    const now = Date.now();
+    let changed = false;
+    for (const [k, v] of typers.value) if (v.until < now) { typers.value.delete(k); changed = true; }
+    if (changed) typers.value = new Map(typers.value);
+  }, 1000);
 });
 onBeforeUnmount(() => {
   off?.();
+  clearInterval(typingTick);
   chat.openId = null;
 });
 
+/** Replying to, or editing, a message (shown above the message box). */
+const replyTo = ref<ChatMessage | null>(null);
+const editingMsg = ref<ChatMessage | null>(null);
 async function send() {
   const body = text.value.trim();
   if (!body || sending.value) return;
   sending.value = true;
   try {
-    const { message } = await post<{ message: ChatMessage }>(`/chat/${id.value}/messages`, { body });
+    if (editingMsg.value) {
+      await patch(`/chat/messages/${editingMsg.value.id}`, { body });
+      Object.assign(editingMsg.value, { body, edited: true });
+      editingMsg.value = null;
+      text.value = '';
+      return;
+    }
+    const { message } = await post<{ message: ChatMessage }>(`/chat/${id.value}/messages`, { body, replyTo: replyTo.value?.id ?? null });
     if (!msgs.value.some((x) => x.id === message.id)) msgs.value.push(message);
     text.value = '';
+    replyTo.value = null;
     await toBottom(true);
   } catch (e) {
     ui.toast(e instanceof ApiError ? e.message : t('Message not sent'), 'error');
@@ -148,7 +194,8 @@ async function upload(payload: object) {
 }
 async function sendPhoto() {
   if (!photo.value) return;
-  const ok = await upload({ kind: 'image', data: photo.value.data, width: photo.value.width, height: photo.value.height, caption: caption.value.trim() || undefined });
+  const ok = await upload({ kind: 'image', data: photo.value.data, width: photo.value.width, height: photo.value.height, caption: caption.value.trim() || undefined, replyTo: replyTo.value?.id ?? null });
+  if (ok) replyTo.value = null;
   if (ok) {
     if (caption.value.trim() === text.value.trim()) text.value = '';
     photo.value = null;
@@ -205,7 +252,7 @@ async function finishRecording() {
   if (ms < 700) return ui.toast(t('Hold on a little longer to record a voice note.'));
   const data = await blobToDataUrl(new Blob(chunks, { type }));
   chunks = [];
-  await upload({ kind: 'audio', data, durationMs: ms });
+  if (await upload({ kind: 'audio', data, durationMs: ms, replyTo: replyTo.value?.id ?? null })) replyTo.value = null;
 }
 onBeforeUnmount(() => {
   keep = false;
@@ -231,6 +278,56 @@ const picked = ref<ChatMessage | null>(null);
 const reportOpen = ref(false);
 const reason = ref('');
 const mine = (m: ChatMessage) => m.userId === auth.user?.id;
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '⚽', '🙏'];
+const EDIT_MS = 15 * 60_000;
+const canEdit = (m: ChatMessage) => mine(m) && !m.deleted && !m.event && Date.now() - m.createdAt < EDIT_MS && (!!m.body || !!m.media);
+async function react(m: ChatMessage, emoji: string) {
+  picked.value = null;
+  try {
+    m.reactions = (await post<{ reactions: Reaction[] }>(`/chat/messages/${m.id}/react`, { emoji })).reactions;
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not react'), 'error');
+  }
+}
+const myReaction = (m: ChatMessage) => m.reactions?.find((r) => r.users.includes(auth.user?.id ?? -1))?.emoji ?? null;
+function startReply(m: ChatMessage) {
+  replyTo.value = m;
+  editingMsg.value = null;
+  picked.value = null;
+  void nextTick(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+}
+function startEdit(m: ChatMessage) {
+  editingMsg.value = m;
+  replyTo.value = null;
+  text.value = m.body ?? '';
+  picked.value = null;
+  void nextTick(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus());
+}
+function cancelCompose() {
+  if (editingMsg.value) text.value = '';
+  editingMsg.value = null;
+  replyTo.value = null;
+}
+async function copyText(m: ChatMessage) {
+  picked.value = null;
+  try {
+    await navigator.clipboard.writeText(m.body ?? '');
+    ui.toast(t('Copied'), 'success');
+  } catch {
+    /* not allowed here */
+  }
+}
+/** Tap a quote: jump to the message it answers. */
+function jumpTo(msgId: number) {
+  const el = document.getElementById(`m${msgId}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1200);
+}
+/** ✓ sent, ✓✓ read (private chats with read receipts on both sides). */
+const ticks = (m: ChatMessage) => (conv.value?.kind !== 'dm' || !mine(m) ? '' : conv.value.readUpTo != null && conv.value.readUpTo >= m.id ? 'read' : 'sent');
+const quoteText = (r: NonNullable<ChatMessage['reply']>) => (r.deleted ? t('Message deleted') : r.body || (r.media === 'image' ? t('Photo') : r.media === 'audio' ? t('Voice note') : ''));
 async function removeMsg(m: ChatMessage) {
   try {
     await del(`/chat/messages/${m.id}`);
@@ -403,7 +500,8 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
           <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
           <span class="title">
             <strong>{{ conv.name }}</strong>
-            <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
+            <span v-if="typingLine" class="small typing">{{ typingLine }}</span>
+            <span v-else class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
           </span>
         </button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
@@ -417,18 +515,32 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         <button v-if="more" class="btn btn-ghost btn-sm older" @click="older">{{ $t('Older messages') }}</button>
         <template v-for="r in rows" :key="r.m.id">
           <div v-if="r.newDay" class="day small muted">{{ day(r.m.createdAt) }}</div>
-          <div class="msg" :class="{ me: mine(r.m) }">
+          <p v-if="r.m.event" class="notice small">{{ eventText(r.m.event, r.m.username, t) }}</p>
+          <div v-else :id="`m${r.m.id}`" class="msg" :class="{ me: mine(r.m) }">
             <PlayerAvatar v-if="conv?.kind === 'group' && !mine(r.m)" :avatar="r.m.avatar" :size="28" class="mav" :class="{ ghost: !r.showName }" />
+            <span class="bcol">
             <button class="bubble" :class="{ del: r.m.deleted, hid: r.m.hidden }" @click="!r.m.deleted && (picked = r.m)">
               <span v-if="r.showName" class="who">{{ r.m.username }}</span>
+              <span v-if="r.m.reply && !r.m.deleted && !r.m.hidden" class="quoted" role="link" @click.stop="jumpTo(r.m.reply.id)">
+                <strong>{{ r.m.reply.username }}</strong><span>{{ quoteText(r.m.reply) }}</span>
+              </span>
               <span v-if="r.m.deleted" class="body muted">{{ $t('Message deleted') }}</span>
               <span v-else-if="r.m.hidden" class="body muted">{{ $t('Message from a player you blocked') }}</span>
               <template v-else>
                 <ChatMedia v-if="r.m.media" :media="r.m.media" :mine="mine(r.m)" />
                 <span v-if="r.m.body" class="body">{{ r.m.body }}</span>
               </template>
-              <span class="at">{{ time(r.m.createdAt) }}</span>
+              <span class="at">
+                <span v-if="r.m.edited && !r.m.deleted" class="ed">{{ $t('edited') }}</span>{{ time(r.m.createdAt) }}
+                <span v-if="ticks(r.m)" class="tk" :class="ticks(r.m)" :aria-label="ticks(r.m) === 'read' ? $t('Read') : $t('Sent')">{{ ticks(r.m) === 'read' ? '✓✓' : '✓' }}</span>
+              </span>
             </button>
+            <span v-if="r.m.reactions?.length && !r.m.deleted" class="reacts">
+              <button v-for="x in r.m.reactions" :key="x.emoji" type="button" class="react" :class="{ on: x.users.includes(auth.user?.id ?? -1) }" @click="react(r.m, x.emoji)">
+                {{ x.emoji }}<span v-if="x.users.length > 1" class="num">{{ x.users.length }}</span>
+              </button>
+            </span>
+            </span>
           </div>
           <p v-if="risky(r.m)" class="warn small"><AppIcon name="info" :size="14" /> {{ $t('Careful: never send money or share your M-PESA PIN with someone from chat.') }}</p>
         </template>
@@ -449,12 +561,20 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         <span class="small muted recmax">{{ $t('max {n}s', { n: 60 }) }}</span>
         <button type="button" class="btn btn-primary send" :aria-label="$t('Send voice note')" @click="stopRecording(true)"><AppIcon name="chevron-right" :size="22" /></button>
       </div>
-      <form v-else class="composer card" @submit.prevent="send">
+      <div v-if="(replyTo || editingMsg) && !rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="card composebar small">
+        <span class="cb-ico"><AppIcon :name="editingMsg ? 'edit' : 'chat'" :size="15" /></span>
+        <span class="cb-txt">
+          <strong>{{ editingMsg ? $t('Editing message') : $t('Replying to {n}', { n: replyTo?.username ?? '' }) }}</strong>
+          <span class="muted">{{ editingMsg ? editingMsg.body : replyTo?.body || (replyTo?.media?.kind === 'image' ? $t('Photo') : $t('Voice note')) }}</span>
+        </span>
+        <button type="button" class="icon" :aria-label="$t('Cancel')" @click="cancelCompose"><AppIcon name="close" :size="16" /></button>
+      </div>
+      <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send">
         <input ref="photoInput" type="file" accept="image/*" class="sr-only" @change="pickPhoto" />
         <button type="button" class="icon attach" :disabled="uploading" :aria-label="$t('Send a photo')" @click="photoInput?.click()">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3" /><circle cx="12" cy="12.5" r="3.5" /><path d="M8 5l1.5-2h5L16 5" /></svg>
         </button>
-        <textarea v-model="text" class="input" rows="1" maxlength="1000" :placeholder="$t('Write a message')" :aria-label="$t('Message')" @keydown="onKey" />
+        <textarea v-model="text" class="input" rows="1" maxlength="1000" :placeholder="$t('Write a message')" :aria-label="$t('Message')" @keydown="onKey" @input="!editingMsg && chat.typing(id)" />
         <button v-if="text.trim() || !canRecord" class="btn btn-primary send" type="submit" :disabled="sending || !text.trim()" :aria-label="$t('Send')"><AppIcon name="chevron-right" :size="22" /></button>
         <button v-else type="button" class="btn btn-primary send" :disabled="uploading" :aria-label="$t('Record a voice note')" @click="startRecording">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
@@ -474,7 +594,13 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
     <!-- Message menu -->
     <BottomSheet :open="!!picked && !reportOpen" :title="$t('Message')" @update:open="(o: boolean) => !o && (picked = null)">
       <div v-if="picked" class="menu">
-        <p class="quote small">{{ picked.body }}</p>
+        <div class="rrow" role="group" :aria-label="$t('React')">
+          <button v-for="e in REACTIONS" :key="e" type="button" class="remoji" :class="{ on: myReaction(picked) === e }" @click="react(picked, e)">{{ e }}</button>
+        </div>
+        <p v-if="picked.body" class="quote small">{{ picked.body }}</p>
+        <button class="li" @click="startReply(picked)"><AppIcon name="chat" :size="18" /> {{ $t('Reply') }}</button>
+        <button v-if="canEdit(picked)" class="li" @click="startEdit(picked)"><AppIcon name="edit" :size="18" /> {{ $t('Edit') }}</button>
+        <button v-if="picked.body" class="li" @click="copyText(picked)"><AppIcon name="copy" :size="18" /> {{ $t('Copy text') }}</button>
         <button v-if="!mine(picked)" class="li" @click="reportOpen = true"><AppIcon name="flag" :size="18" /> {{ $t('Report this message') }}</button>
         <button v-if="mine(picked) || canModerate" class="li danger" @click="removeMsg(picked)"><AppIcon name="trash" :size="18" /> {{ $t('Delete message') }}</button>
         <button v-if="!mine(picked)" class="li danger" @click="block(picked.userId, picked.username)"><AppIcon name="lock" :size="18" /> {{ $t('Block {name}', { name: picked.username ?? '' }) }}</button>
@@ -912,6 +1038,142 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
   border: 0;
   background: none;
   padding: 0;
+  color: var(--coral);
+  font-weight: 700;
+}
+.notice {
+  align-self: center;
+  max-width: 86%;
+  margin: 6px 0;
+  padding: 4px 12px;
+  border-radius: var(--pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  text-align: center;
+}
+.bcol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.me .bcol {
+  align-items: flex-end;
+}
+.quoted {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0 4px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--coral);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 260px;
+}
+.me .quoted {
+  border-left-color: #fff;
+  background: rgba(0, 0, 0, 0.18);
+}
+.quoted span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.msg.flash .bubble {
+  animation: flashmsg 1.2s ease-out;
+}
+@keyframes flashmsg {
+  0%, 40% { box-shadow: 0 0 0 3px var(--coral); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.at {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ed {
+  font-style: italic;
+}
+.tk {
+  font-size: 11px;
+  letter-spacing: -2px;
+}
+.tk.read {
+  color: #7dd3fc;
+  font-weight: 800;
+}
+.reacts {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: -4px 6px 2px;
+  position: relative;
+  z-index: 1;
+}
+.react {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--pill);
+  background: var(--surface);
+  font-size: 14px;
+}
+.react.on {
+  border-color: var(--coral);
+  background: color-mix(in srgb, var(--coral) 14%, var(--surface));
+}
+.react .num {
+  font-size: 11px;
+  font-weight: 700;
+}
+.rrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.remoji {
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  font-size: 22px;
+  transition: transform 0.12s var(--ease);
+}
+.remoji:hover {
+  transform: scale(1.15);
+}
+.remoji.on {
+  background: color-mix(in srgb, var(--coral) 25%, var(--surface-2));
+}
+.composebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-left: 3px solid var(--coral);
+}
+.cb-ico {
+  color: var(--coral);
+}
+.cb-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cb-txt span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.typing {
   color: var(--coral);
   font-weight: 700;
 }

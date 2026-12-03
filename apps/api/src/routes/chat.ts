@@ -6,7 +6,7 @@ import { parse } from '../lib/validate.ts';
 import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
 import {
-  acceptChatTerms, addMembers, setFindByPhone, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
+  acceptChatTerms, addMembers, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
   staffBan, staffCloseReport, staffConversations, staffDeleteMessage, staffReadConversation, staffReports, unblockPlayer, unreadTotal,
 } from '../services/chat.ts';
@@ -29,7 +29,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   app.put('/chat/privacy', async (req) => {
     const userId = await me(req);
-    setFindByPhone(db, userId, parse(z.object({ findByPhone: z.boolean() }), req.body).findByPhone, req.ip);
+    setChatPrivacy(db, userId, parse(z.object({ findByPhone: z.boolean().optional(), readReceipts: z.boolean().optional() }), req.body), req.ip);
     return chatStatus(db, userId);
   });
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
@@ -53,6 +53,13 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     unblockPlayer(db, await me(req), parse(id, req.params).id);
     return { ok: true };
   });
+  app.patch('/chat/messages/:id', limited(30), async (req) => {
+    editMessage(db, await me(req), parse(id, req.params).id, parse(z.object({ body: z.string().max(2000) }), req.body).body);
+    return { ok: true };
+  });
+  app.post('/chat/messages/:id/react', limited(60), async (req) => ({
+    reactions: reactToMessage(db, await me(req), parse(id, req.params).id, parse(z.object({ emoji: z.string().max(16).nullable() }), req.body).emoji),
+  }));
   app.delete('/chat/messages/:id', async (req) => {
     deleteMessage(db, await me(req), parse(id, req.params).id);
     return { ok: true };
@@ -66,9 +73,10 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     const q = parse(z.object({ before: z.coerce.number().int().positive().optional() }), req.query);
     return messages(db, await me(req), parse(id, req.params).id, q.before);
   });
-  app.post('/chat/:id/messages', limited(40), async (req) => ({
-    message: sendMessage(db, await me(req), parse(id, req.params).id, parse(z.object({ body: z.string().max(2000) }), req.body).body),
-  }));
+  app.post('/chat/:id/messages', limited(40), async (req) => {
+    const b = parse(z.object({ body: z.string().max(2000), replyTo: z.number().int().positive().nullable().optional() }), req.body);
+    return { message: sendMessage(db, await me(req), parse(id, req.params).id, b.body, Date.now(), b.replyTo) };
+  });
   // Photos and voice notes: the file travels as base64 in JSON (resized / recorded small on the phone).
   app.post('/chat/:id/media', { bodyLimit: 1_800_000, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const b = parse(
@@ -76,6 +84,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
         kind: z.enum(['image', 'audio']),
         data: z.string().min(16).max(1_700_000),
         caption: z.string().max(2000).optional(),
+        replyTo: z.number().int().positive().nullable().optional(),
         durationMs: z.number().int().min(0).max(120_000).optional(),
         width: z.number().int().min(1).max(10_000).optional(),
         height: z.number().int().min(1).max(10_000).optional(),
@@ -142,6 +151,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Staff: CEO and Directors (the 'chat' permission, enforced for all /admin routes) ----
   app.get('/admin/chat/reports', async (req) => ({ reports: staffReports(db, parse(z.object({ status: z.enum(['open', 'closed']).default('open') }), req.query).status) }));
+  app.get('/admin/chat/flags', async (req) => ({ flags: staffFlags(db, parse(z.object({ status: z.enum(['open', 'closed']).default('open') }), req.query).status) }));
+  app.post('/admin/chat/flags/:id/close', async (req) => {
+    staffCloseFlag(db, await me(req), parse(id, req.params).id, parse(z.object({ outcome: z.string().trim().min(3).max(200) }), req.body).outcome, req.ip);
+    return { ok: true };
+  });
   app.get('/admin/chat/conversations', async (req) => {
     const q = parse(z.object({ q: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }), req.query);
     return { conversations: staffConversations(db, q.q, q.page) };

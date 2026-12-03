@@ -11,7 +11,7 @@ export interface BusEvents {
   /** Admin alert texts (sent only when admin SMS alerts are on). */
   'admin:sms': { db: object; phones: string[]; text: string };
   /** A chat message (new, deleted) for these members' private rooms. */
-  chat: { userIds: number[]; event: 'chat:message' | 'chat:deleted'; payload: unknown };
+  chat: { userIds: number[]; event: 'chat:message' | 'chat:deleted' | 'chat:read' | 'chat:edited' | 'chat:reaction'; payload: unknown };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };
 }
 

@@ -30,7 +30,8 @@ export async function makeApp() {
   const crash = new CrashGame(db, { bettingMs: 5000 });
   // Withdrawal review checks are tested on their own; everywhere else new test
   // accounts withdraw straight away.
-  updateSettings(db, { withdrawReviewNewAccountHours: 0, withdrawReviewPlaythrough: false, withdrawReviewSharedIp: 0 });
+  // New test accounts behave like established ones; the new-account limits have their own tests.
+  updateSettings(db, { withdrawReviewNewAccountHours: 0, withdrawReviewPlaythrough: false, withdrawReviewSharedIp: 0, chatNewAccountMinutes: 0 });
   const virtuals = new VirtualLeague(db);
   const app = await buildApp({ db, sms, payments, crash, virtuals }, { rateLimit: false });
   return { app, db, sent, payments, crash, virtuals };

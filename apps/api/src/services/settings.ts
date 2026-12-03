@@ -72,6 +72,8 @@ export const settingsSchema = z.object({
 
   // ---- Player chat ----
   chatEnabled: z.boolean(),
+  /** New accounts' first N minutes: no photos, voice notes or links, and fewer messages a minute. 0 = off. */
+  chatNewAccountMinutes: z.number().int().min(0).max(10_080),
   // ---- Casino: dice and mines ----
   casinoEnabled: z.boolean(),
   /** House edge on dice and mines multipliers. */
@@ -181,6 +183,7 @@ const defaults = (): PlatformSettings => ({
   virtualsEnabled: true,
   virtualsMargin: 0.1,
   chatEnabled: true,
+  chatNewAccountMinutes: 60,
   casinoEnabled: true,
   casinoEdge: 0.03,
   ludoEnabled: true,

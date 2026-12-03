@@ -19,6 +19,7 @@ import { getSettings } from './settings.ts';
 import { audit, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
 import { alertAdmins } from './admin-alerts.ts';
+import { flagReasons, isNewAccount, LINK } from './chat-safety.ts';
 
 export const CHAT_LIMITS = { body: 1000, groupName: 40, groupMembers: 100, groupsOwned: 10, perMinute: 20, page: 50 };
 const DAY = 24 * 3600_000;
@@ -47,15 +48,19 @@ export function chatStatus(db: DB, userId: number, now = Date.now()) {
     bannedUntil: u.chat_banned_until && u.chat_banned_until > now ? (u.chat_banned_until as number) : null,
     banReason: u.chat_banned_until && u.chat_banned_until > now ? ((u.chat_ban_reason ?? null) as string | null) : null,
     findByPhone: (u.chat_findable_by_phone ?? 1) === 1,
+    readReceipts: (u.chat_read_receipts ?? 1) === 1,
   };
 }
 
-/** Whether other players can find you by typing your full phone number. */
-export function setFindByPhone(db: DB, userId: number, on: boolean, ip: string | null, now = Date.now()) {
+/** Chat privacy: being found by your full phone number, and read receipts (off: you neither send nor see them). */
+export function setChatPrivacy(db: DB, userId: number, p: { findByPhone?: boolean; readReceipts?: boolean }, ip: string | null, now = Date.now()) {
   getActiveUser(db, userId);
-  run(db, 'UPDATE users SET chat_findable_by_phone = ? WHERE id = ?', on ? 1 : 0, userId);
-  audit(db, userId, 'chat_privacy', { findByPhone: on }, ip, now);
+  if (p.findByPhone !== undefined) run(db, 'UPDATE users SET chat_findable_by_phone = ? WHERE id = ?', p.findByPhone ? 1 : 0, userId);
+  if (p.readReceipts !== undefined) run(db, 'UPDATE users SET chat_read_receipts = ? WHERE id = ?', p.readReceipts ? 1 : 0, userId);
+  audit(db, userId, 'chat_privacy', p, ip, now);
 }
+export const setFindByPhone = (db: DB, userId: number, on: boolean, ip: string | null, now = Date.now()) => setChatPrivacy(db, userId, { findByPhone: on }, ip, now);
+const receiptsOn = (db: DB, userId: number) => (one(db, 'SELECT chat_read_receipts AS r FROM users WHERE id = ?', userId)?.r ?? 1) === 1;
 
 export function acceptChatTerms(db: DB, userId: number, ip: string | null, now = Date.now()) {
   getActiveUser(db, userId);
@@ -183,8 +188,8 @@ export function findPlayers(db: DB, userId: number, q: string, now = Date.now())
 // ---------- conversations ----------
 
 function conversationDTO(db: DB, c: Row, me: number) {
-  const last = one(db, 'SELECT m.id, m.body, m.user_id, m.created_at, m.deleted_at, u.username, md.kind AS media_kind FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1', c.id);
-  const unread = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL', c.id, c.last_read_id ?? 0, me)!.n);
+  const last = one(db, 'SELECT m.id, m.body, m.user_id, m.created_at, m.deleted_at, m.event, u.username, md.kind AS media_kind FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1', c.id);
+  const unread = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL AND event IS NULL', c.id, c.last_read_id ?? 0, me)!.n);
   let other: { id: number; username: string | null; name: string; onChat: boolean; avatar: string; blocked: boolean } | null = null;
   if (c.kind === 'dm') {
     const o = one(db, 'SELECT u.id, u.username, u.avatar, u.phone, u.chat_accepted_at FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? AND m.user_id != ?', c.id, me);
@@ -209,7 +214,7 @@ function conversationDTO(db: DB, c: Row, me: number) {
       : 0,
     unread,
     lastAt: (c.last_message_at ?? c.created_at) as number,
-    last: last ? { body: last.deleted_at ? null : (last.body as string), media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | null), from: last.username as string | null, mine: last.user_id === me } : null,
+    last: last ? { body: last.deleted_at ? null : last.event ? eventText(JSON.parse(last.event), last.username) : (last.body as string), event: !!last.event, media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | null), from: last.username as string | null, mine: last.user_id === me } : null,
   };
 }
 
@@ -232,7 +237,24 @@ export function conversation(db: DB, userId: number, convId: number) {
     'SELECT u.id, u.username, u.avatar, m.role FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? ORDER BY CASE m.role WHEN \'owner\' THEN 0 WHEN \'admin\' THEN 1 ELSE 2 END, u.username',
     convId,
   ).map((u) => ({ id: u.id as number, username: u.username as string | null, avatar: avatarOf(u.id, u.avatar), role: u.role as string, blockedByMe: !!one(db, 'SELECT 1 AS x FROM chat_blocks WHERE user_id = ? AND blocked_id = ?', userId, u.id) }));
-  return { ...conversationDTO(db, c, userId), memberList: members };
+  // Private chats: how far the other person has read (only when both have read receipts on).
+  let readUpTo: number | null = null;
+  if (c.kind === 'dm') {
+    const o = one(db, 'SELECT m.user_id, m.last_read_id FROM chat_members m WHERE m.conversation_id = ? AND m.user_id != ?', convId, userId);
+    if (o && receiptsOn(db, userId) && receiptsOn(db, o.user_id)) readUpTo = o.last_read_id as number;
+  }
+  return { ...conversationDTO(db, c, userId), memberList: members, readUpTo };
+}
+
+/** Who should see "typing…" when this player types here (null: nobody / not allowed). */
+export function typingTargets(db: DB, userId: number, convId: number, now = Date.now()) {
+  const u = one(db, 'SELECT username, chat_accepted_at, chat_banned_until FROM users WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL', userId);
+  if (!u?.username || !u.chat_accepted_at || (u.chat_banned_until && u.chat_banned_until > now)) return null;
+  const m = one(db, 'SELECT m.role, c.kind, c.set_send FROM chat_members m JOIN chat_conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND m.user_id = ?', convId, userId);
+  if (!m) return null;
+  if (m.kind === 'group' && m.set_send === 'admins' && m.role === 'member') return null;
+  const others = memberIds(db, convId).filter((id) => id !== userId && !blocked(db, userId, id));
+  return others.length ? { userIds: others, username: u.username as string } : null;
 }
 
 /** Opens (or reuses) the private chat with another player. */
@@ -280,6 +302,7 @@ export function createGroup(db: DB, userId: number, input: { name: string; usern
     run(db, "INSERT INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", id, userId, now);
     return id;
   });
+  postEvent(db, id, userId, { type: 'created' }, now);
   if (input.usernames.length) addMembers(db, userId, id, input.usernames, now);
   audit(db, userId, 'chat_group_created', { conversationId: id, name }, ip, now);
   return id;
@@ -316,6 +339,7 @@ export function addMembers(db: DB, userId: number, convId: number, usernames: st
       notify(db, u.id, { kind: 'system', title: `You were added to ${me.name}`, body: 'Open Chat to say hello. You can leave the group any time.', link: `/chat/${convId}` }, now);
     }
   }
+  if (added.length) postEvent(db, convId, userId, { type: 'added', names: added }, now);
   if (requested.length) tellAdmins(db, convId, me.name, `${requested.length === 1 ? requested[0] : `${requested.length} players`} waiting to join`, now);
   return { added, requested, skipped };
 }
@@ -339,6 +363,7 @@ export function joinByCode(db: DB, userId: number, code: string, now = Date.now(
     return { id: c.id as number, pending: true };
   }
   run(db, "INSERT INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", c.id, userId, now);
+  postEvent(db, c.id, userId, { type: 'joined' }, now);
   return { id: c.id as number, pending: false };
 }
 
@@ -351,16 +376,22 @@ export function newInviteCode(db: DB, userId: number, convId: number) {
 }
 
 /** Leave a group (an owner hands the group to the longest-standing member). Private chats can't be left, only blocked. */
-export function leaveGroup(db: DB, userId: number, convId: number) {
+export function leaveGroup(db: DB, userId: number, convId: number, now = Date.now()) {
   const me = member(db, convId, userId);
   if (me.kind !== 'group') throw badRequest('NOT_GROUP', 'Block the player instead to stop a private chat');
+  let heir: number | null = null;
   tx(db, () => {
     run(db, 'DELETE FROM chat_members WHERE conversation_id = ? AND user_id = ?', convId, userId);
     if (me.role === 'owner') {
       const next = one(db, "SELECT user_id FROM chat_members WHERE conversation_id = ? ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, joined_at LIMIT 1", convId);
-      if (next) run(db, "UPDATE chat_members SET role = 'owner' WHERE conversation_id = ? AND user_id = ?", convId, next.user_id);
+      if (next) {
+        run(db, "UPDATE chat_members SET role = 'owner' WHERE conversation_id = ? AND user_id = ?", convId, next.user_id);
+        heir = next.user_id as number;
+      }
     }
   });
+  postEvent(db, convId, userId, { type: 'left' }, now);
+  if (heir) postEvent(db, convId, heir, { type: 'owner', name: nameOf(db, heir) }, now);
 }
 
 export function removeMember(db: DB, userId: number, convId: number, targetId: number) {
@@ -369,6 +400,7 @@ export function removeMember(db: DB, userId: number, convId: number, targetId: n
   const t = member(db, convId, targetId);
   if (t.role === 'owner' || (t.role === 'admin' && me.role !== 'owner')) throw forbidden('NOT_ALLOWED', "You can't remove this member");
   run(db, 'DELETE FROM chat_members WHERE conversation_id = ? AND user_id = ?', convId, targetId);
+  postEvent(db, convId, userId, { type: 'removed', name: nameOf(db, targetId) }, Date.now());
 }
 
 export function setMemberRole(db: DB, userId: number, convId: number, targetId: number, role: 'admin' | 'member') {
@@ -376,7 +408,9 @@ export function setMemberRole(db: DB, userId: number, convId: number, targetId: 
   if (me.kind !== 'group' || me.role !== 'owner') throw forbidden('NOT_OWNER', 'Only the group owner can choose admins');
   const t = member(db, convId, targetId);
   if (t.role === 'owner') throw badRequest('OWNER', 'The owner is always in charge');
+  if (t.role === role) return;
   run(db, 'UPDATE chat_members SET role = ? WHERE conversation_id = ? AND user_id = ?', role, convId, targetId);
+  postEvent(db, convId, userId, { type: role === 'admin' ? 'promoted' : 'demoted', name: nameOf(db, targetId) }, Date.now());
 }
 
 /** Name and description, by whoever the group's "edit info" setting allows. */
@@ -388,12 +422,19 @@ export function updateGroupInfo(db: DB, userId: number, convId: number, input: {
   if (input.name !== undefined) {
     const name = input.name.trim().replace(/\s+/g, ' ');
     if (name.length < 3 || name.length > CHAT_LIMITS.groupName) throw badRequest('INVALID_NAME', `Group name: 3 to ${CHAT_LIMITS.groupName} characters`);
-    run(db, 'UPDATE chat_conversations SET name = ? WHERE id = ?', name, convId);
+    if (name !== me.name) {
+      run(db, 'UPDATE chat_conversations SET name = ? WHERE id = ?', name, convId);
+      postEvent(db, convId, userId, { type: 'renamed', name }, now);
+    }
   }
   if (input.description !== undefined) {
     const d = (input.description ?? '').trim().replace(/\n{3,}/g, '\n\n');
     if (d.length > 300) throw badRequest('TOO_LONG', 'Description: up to 300 characters');
-    run(db, 'UPDATE chat_conversations SET description = ? WHERE id = ?', d || null, convId);
+    const before = one(db, 'SELECT description FROM chat_conversations WHERE id = ?', convId)?.description ?? null;
+    if ((before ?? '') !== d) {
+      run(db, 'UPDATE chat_conversations SET description = ? WHERE id = ?', d || null, convId);
+      postEvent(db, convId, userId, { type: 'description' }, now);
+    }
   }
   audit(db, userId, 'chat_group_info', { conversationId: convId, name: input.name, description: input.description !== undefined }, ip, now);
 }
@@ -418,6 +459,7 @@ export function setGroupPhoto(db: DB, userId: number, convId: number, data: stri
     if (me.photo_media_id) run(db, 'DELETE FROM chat_media WHERE id = ? AND id NOT IN (SELECT media_id FROM chat_messages WHERE media_id IS NOT NULL)', me.photo_media_id);
     run(db, 'UPDATE chat_conversations SET photo_media_id = ?, photo_at = ? WHERE id = ?', mediaId, mediaId ? now : null, convId);
   });
+  if (data || me.photo_media_id) postEvent(db, convId, userId, { type: data ? 'photo' : 'photo_removed' }, now);
   audit(db, userId, data ? 'chat_group_photo' : 'chat_group_photo_removed', { conversationId: convId }, ip, now);
 }
 
@@ -439,7 +481,15 @@ export function updateGroupSettings(db: DB, userId: number, convId: number, patc
   if (patch.send) cols.push(['set_send', patch.send]);
   if (patch.add) cols.push(['set_add', patch.add]);
   if (patch.approve !== undefined) cols.push(['set_approve', patch.approve ? 1 : 0]);
+  const was = settingsOf(me);
   for (const [col, v] of cols) run(db, `UPDATE chat_conversations SET ${col} = ? WHERE id = ?`, v, convId);
+  const who = (w: Who) => (w === 'all' ? 'all members' : 'only admins');
+  const changes: string[] = [];
+  if (patch.editInfo && patch.editInfo !== was.editInfo) changes.push(`${who(patch.editInfo)} can edit group info`);
+  if (patch.send && patch.send !== was.send) changes.push(`${who(patch.send)} can send messages`);
+  if (patch.add && patch.add !== was.add) changes.push(`${who(patch.add)} can add members`);
+  if (patch.approve !== undefined && patch.approve !== was.approve) changes.push(patch.approve ? 'new members need approval' : 'new members join straight away');
+  if (changes.length) postEvent(db, convId, userId, { type: 'settings', changes }, now);
   // Turning approval off lets everyone who was waiting in.
   if (patch.approve === false) {
     for (const r of all(db, 'SELECT user_id FROM chat_join_requests WHERE conversation_id = ?', convId)) decideRequest(db, userId, convId, r.user_id, true, now);
@@ -472,10 +522,49 @@ export function decideRequest(db: DB, userId: number, convId: number, targetId: 
       run(db, "INSERT OR IGNORE INTO chat_members (conversation_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", convId, targetId, now);
     }
   });
+  if (approve) postEvent(db, convId, userId, { type: 'admitted', name: nameOf(db, targetId) }, now);
   notify(db, targetId, approve
     ? { kind: 'system', title: `You joined ${me.name}`, body: 'An admin let you in. Say hello!', link: `/chat/${convId}` }
     : { kind: 'system', title: `${me.name}`, body: 'Your request to join was declined.', link: '/chat' }, now);
 }
+
+// ---------- group notices ("Bea added Dee") ----------
+export type ChatEvent =
+  | { type: 'created' | 'joined' | 'left' | 'photo' | 'photo_removed' | 'description' }
+  | { type: 'added'; names: string[] }
+  | { type: 'removed' | 'promoted' | 'demoted' | 'admitted' | 'owner'; name: string }
+  | { type: 'renamed'; name: string }
+  | { type: 'settings'; changes: string[] };
+
+/** The notice as text (the app shows the same wording, translated). */
+export function eventText(e: ChatEvent, actor: string | null): string {
+  const a = actor ?? 'Someone';
+  switch (e.type) {
+    case 'created': return `${a} created the group`;
+    case 'joined': return `${a} joined`;
+    case 'left': return `${a} left`;
+    case 'added': return `${a} added ${e.names.join(', ')}`;
+    case 'removed': return `${a} removed ${e.name}`;
+    case 'promoted': return `${a} made ${e.name} an admin`;
+    case 'demoted': return `${a} removed ${e.name} as admin`;
+    case 'admitted': return `${a} let ${e.name} in`;
+    case 'owner': return `${e.name} is now the group owner`;
+    case 'renamed': return `${a} renamed the group to "${e.name}"`;
+    case 'description': return `${a} changed the group description`;
+    case 'photo': return `${a} changed the group photo`;
+    case 'photo_removed': return `${a} removed the group photo`;
+    case 'settings': return `${a} changed the settings: ${e.changes.join(', ')}`;
+  }
+}
+
+function postEvent(db: DB, convId: number, actorId: number, e: ChatEvent, now: number) {
+  const { id } = run(db, "INSERT INTO chat_messages (conversation_id, user_id, body, event, created_at) VALUES (?, ?, '', ?, ?)", convId, actorId, JSON.stringify(e), now);
+  run(db, 'UPDATE chat_conversations SET last_message_at = ? WHERE id = ?', now, convId);
+  run(db, 'UPDATE chat_members SET last_read_id = MAX(last_read_id, ?) WHERE conversation_id = ? AND user_id = ?', id, convId, actorId);
+  const msg = messageDTO(one(db, `${MSG_SELECT} WHERE m.id = ?`, id)!);
+  bus.publish('chat', { userIds: memberIds(db, convId), event: 'chat:message', payload: { ...msg, reactions: [] } });
+}
+const nameOf = (db: DB, userId: number) => (one(db, 'SELECT username FROM users WHERE id = ?', userId)?.username ?? 'a player') as string;
 
 // ---------- messages ----------
 
@@ -491,6 +580,19 @@ function messageDTO(m: Row, staff = false) {
     body: deleted && !staff ? null : (m.body as string),
     deleted,
     createdAt: m.created_at as number,
+    edited: !!m.edited_at,
+    // A group notice instead of a message.
+    event: m.event ? (JSON.parse(m.event) as ChatEvent) : null,
+    // The message this one answers (a short quote).
+    reply: m.reply_to
+      ? {
+        id: m.reply_to as number,
+        username: (m.reply_username ?? null) as string | null,
+        body: m.reply_deleted ? null : String(m.reply_body ?? '').slice(0, 160),
+        media: m.reply_deleted ? null : ((m.reply_media ?? null) as 'image' | 'audio' | null),
+        deleted: !!m.reply_deleted,
+      }
+      : null,
     // A photo or voice note: its details only; the file itself is fetched separately by members.
     media:
       m.media_id && (!deleted || staff)
@@ -499,8 +601,26 @@ function messageDTO(m: Row, staff = false) {
   };
 }
 // Never selects the file bytes, only what the list needs.
-const MSG_SELECT = `SELECT m.*, u.username, u.avatar, md.kind AS media_kind, md.duration_ms AS media_duration, md.width AS media_w, md.height AS media_h
-  FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id`;
+const MSG_SELECT = `SELECT m.*, u.username, u.avatar, md.kind AS media_kind, md.duration_ms AS media_duration, md.width AS media_w, md.height AS media_h,
+    r.body AS reply_body, r.deleted_at AS reply_deleted, ru.username AS reply_username, rmd.kind AS reply_media
+  FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id
+  LEFT JOIN chat_messages r ON r.id = m.reply_to LEFT JOIN users ru ON ru.id = r.user_id LEFT JOIN chat_media rmd ON rmd.id = r.media_id`;
+
+// ---------- reactions ----------
+export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '⚽', '🙏'];
+/** Each message's reactions: which emoji, and who chose it. */
+function reactionsFor(db: DB, ids: number[]) {
+  const map = new Map<number, { emoji: string; users: number[] }[]>();
+  if (!ids.length) return map;
+  for (const r of all(db, `SELECT message_id, emoji, user_id FROM chat_reactions WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at`, ...ids)) {
+    const list = map.get(r.message_id) ?? [];
+    const e = list.find((x) => x.emoji === r.emoji);
+    if (e) e.users.push(r.user_id);
+    else list.push({ emoji: r.emoji as string, users: [r.user_id as number] });
+    map.set(r.message_id, list);
+  }
+  return map;
+}
 
 export function messages(db: DB, userId: number, convId: number, before?: number) {
   chatUser(db, userId);
@@ -508,26 +628,41 @@ export function messages(db: DB, userId: number, convId: number, before?: number
   const rows = all(db, `${MSG_SELECT} WHERE m.conversation_id = ? ${before ? 'AND m.id < ?' : ''} ORDER BY m.id DESC LIMIT ?`, ...(before ? [convId, before, CHAT_LIMITS.page] : [convId, CHAT_LIMITS.page]));
   // Messages from players you blocked are hidden in groups too.
   const mine = new Set(all(db, 'SELECT blocked_id FROM chat_blocks WHERE user_id = ?', userId).map((r) => r.blocked_id as number));
-  const list = rows.reverse().map((m) => ({ ...messageDTO(m), hidden: mine.has(m.user_id) }));
-  if (!before && list.length) run(db, 'UPDATE chat_members SET last_read_id = MAX(last_read_id, ?) WHERE conversation_id = ? AND user_id = ?', list.at(-1)!.id, convId, userId);
+  const reacts = reactionsFor(db, rows.map((m) => m.id as number));
+  const list = rows.reverse().map((m) => ({ ...messageDTO(m), hidden: mine.has(m.user_id), reactions: reacts.get(m.id as number) ?? [] }));
+  if (!before && list.length) readTo(db, userId, convId, list.at(-1)!.id);
   return { messages: list, more: rows.length === CHAT_LIMITS.page };
 }
 
 export function markRead(db: DB, userId: number, convId: number) {
   member(db, convId, userId);
   const last = one(db, 'SELECT MAX(id) AS id FROM chat_messages WHERE conversation_id = ?', convId);
-  if (last?.id) run(db, 'UPDATE chat_members SET last_read_id = MAX(last_read_id, ?) WHERE conversation_id = ? AND user_id = ?', last.id, convId, userId);
+  if (last?.id) readTo(db, userId, convId, last.id as number);
+}
+
+/** Marks read up to a message and tells the other members (✓✓), if this player shares read receipts. */
+function readTo(db: DB, userId: number, convId: number, lastId: number) {
+  const before = one(db, 'SELECT last_read_id FROM chat_members WHERE conversation_id = ? AND user_id = ?', convId, userId)?.last_read_id ?? 0;
+  if (lastId <= before) return;
+  run(db, 'UPDATE chat_members SET last_read_id = ? WHERE conversation_id = ? AND user_id = ?', lastId, convId, userId);
+  if (!receiptsOn(db, userId)) return;
+  const to = memberIds(db, convId).filter((id) => id !== userId && receiptsOn(db, id));
+  if (to.length) bus.publish('chat', { userIds: to, event: 'chat:read', payload: { conversationId: convId, userId, lastReadId: lastId } });
 }
 
 const cleanBody = (raw: string) => raw.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 /** Everything a message must pass before it is stored: chat allowed, a member, not too fast, not blocked. */
-function checkSend(db: DB, userId: number, convId: number, body: string, now: number) {
-  chatUser(db, userId, now);
+function checkSend(db: DB, userId: number, convId: number, body: string, now: number, media = false) {
+  const u = chatUser(db, userId, now);
   const m = member(db, convId, userId);
   if (body.length > CHAT_LIMITS.body) throw badRequest('TOO_LONG', `Messages can be up to ${CHAT_LIMITS.body} characters`);
-  const recent = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE user_id = ? AND created_at > ?', userId, now - 60_000)!.n);
-  if (recent >= CHAT_LIMITS.perMinute) throw tooMany('You are sending messages too fast. Wait a moment.');
+  // New accounts: no photos, voice notes or links at first, and fewer messages a minute.
+  const fresh = isNewAccount(u.created_at as number, getSettings(db).chatNewAccountMinutes, now);
+  if (fresh && media) throw forbidden('NEW_ACCOUNT', 'New accounts can send photos and voice notes after their first hour.');
+  if (fresh && LINK.test(body)) throw forbidden('NEW_ACCOUNT', 'New accounts can send links after their first hour.');
+  const recent = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE user_id = ? AND created_at > ? AND event IS NULL', userId, now - 60_000)!.n);
+  if (recent >= (fresh ? 5 : CHAT_LIMITS.perMinute)) throw tooMany('You are sending messages too fast. Wait a moment.');
   if (m.kind === 'group' && !powers(m, m.role).send) throw forbidden('ADMINS_ONLY', 'Only admins can send messages in this group');
   if (m.kind === 'dm') {
     const other = one(db, 'SELECT user_id FROM chat_members WHERE conversation_id = ? AND user_id != ?', convId, userId);
@@ -535,23 +670,40 @@ function checkSend(db: DB, userId: number, convId: number, body: string, now: nu
   }
 }
 
-function store(db: DB, userId: number, convId: number, body: string, mediaId: number | null, now: number) {
+/** A reply must answer a real message in the same chat (not a group notice). */
+function replyTarget(db: DB, convId: number, replyTo?: number | null) {
+  if (!replyTo) return null;
+  const r = one(db, 'SELECT id FROM chat_messages WHERE id = ? AND conversation_id = ? AND event IS NULL', replyTo, convId);
+  if (!r) throw badRequest('INVALID_REPLY', 'That message is not in this chat');
+  return r.id as number;
+}
+
+/** Puts a message in the moderators' queue when it looks like a threat, abuse or a scam. */
+function autoFlag(db: DB, messageId: number, convId: number, text: string, now: number) {
+  const reasons = flagReasons(text);
+  if (!reasons.length) return;
+  run(db, "INSERT INTO chat_flags (message_id, conversation_id, reasons, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET reasons = excluded.reasons, status = 'open'", messageId, convId, JSON.stringify(reasons), now);
+  alertAdmins(db, 'chat_report', 'A chat message was flagged automatically', reasons.join(', '), '/admin/chat', now, 'chat');
+}
+
+function store(db: DB, userId: number, convId: number, body: string, mediaId: number | null, now: number, replyTo: number | null = null) {
   const id = tx(db, () => {
-    const { id } = run(db, 'INSERT INTO chat_messages (conversation_id, user_id, body, media_id, created_at) VALUES (?, ?, ?, ?, ?)', convId, userId, body, mediaId, now);
+    const { id } = run(db, 'INSERT INTO chat_messages (conversation_id, user_id, body, media_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?)', convId, userId, body, mediaId, replyTo, now);
     run(db, 'UPDATE chat_conversations SET last_message_at = ? WHERE id = ?', now, convId);
     run(db, 'UPDATE chat_members SET last_read_id = ? WHERE conversation_id = ? AND user_id = ?', id, convId, userId);
     return id;
   });
-  const msg = messageDTO(one(db, `${MSG_SELECT} WHERE m.id = ?`, id)!);
+  if (body) autoFlag(db, id, convId, body, now);
+  const msg = { ...messageDTO(one(db, `${MSG_SELECT} WHERE m.id = ?`, id)!), reactions: [] as { emoji: string; users: number[] }[] };
   bus.publish('chat', { userIds: memberIds(db, convId), event: 'chat:message', payload: msg });
   return msg;
 }
 
-export function sendMessage(db: DB, userId: number, convId: number, raw: string, now = Date.now()) {
+export function sendMessage(db: DB, userId: number, convId: number, raw: string, now = Date.now(), replyTo?: number | null) {
   const body = cleanBody(raw);
   if (!body) throw badRequest('EMPTY', 'Write a message');
   checkSend(db, userId, convId, body, now);
-  return store(db, userId, convId, body, null, now);
+  return store(db, userId, convId, body, null, now, replyTarget(db, convId, replyTo));
 }
 
 // ---------- photos and voice notes ----------
@@ -571,11 +723,12 @@ export function sniffMedia(b: Buffer): { kind: 'image' | 'audio'; mime: string }
 
 export function sendMedia(
   db: DB, userId: number, convId: number,
-  input: { kind: 'image' | 'audio'; data: string; caption?: string; durationMs?: number; width?: number; height?: number },
+  input: { kind: 'image' | 'audio'; data: string; caption?: string; durationMs?: number; width?: number; height?: number; replyTo?: number | null },
   now = Date.now(),
 ) {
   const body = cleanBody(input.caption ?? '');
-  checkSend(db, userId, convId, body, now);
+  checkSend(db, userId, convId, body, now, true);
+  const replyTo = replyTarget(db, convId, input.replyTo);
   const today = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_media WHERE uploader_id = ? AND created_at > ?', userId, now - DAY)!.n);
   if (today >= MEDIA_LIMITS.perDay) throw tooMany(`You can send up to ${MEDIA_LIMITS.perDay} photos and voice notes a day`);
   const b64 = input.data.replace(/^data:[a-z]+\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i, '');
@@ -592,7 +745,7 @@ export function sendMedia(
     'INSERT INTO chat_media (conversation_id, uploader_id, kind, mime, data, size, duration_ms, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     convId, userId, real.kind, real.mime, bytes, bytes.length, durationMs, dim(input.width), dim(input.height), now,
   );
-  return store(db, userId, convId, body, mediaId, now);
+  return store(db, userId, convId, body, mediaId, now, replyTo);
 }
 
 /** The file, for a member of that chat (not once its message is deleted). */
@@ -610,10 +763,50 @@ export function staffMedia(db: DB, mediaId: number) {
   return { mime: md.mime as string, data: md.data as Uint8Array };
 }
 
+export const EDIT_WINDOW_MS = 15 * 60_000;
+
+/** Change your own message within 15 minutes. Every earlier version is kept for moderators. */
+export function editMessage(db: DB, userId: number, messageId: number, raw: string, now = Date.now()) {
+  const msg = one(db, 'SELECT * FROM chat_messages WHERE id = ?', messageId);
+  if (!msg || msg.deleted_at || msg.event) throw notFound('Message not found');
+  if (msg.user_id !== userId) throw forbidden('NOT_ALLOWED', 'You can only edit your own messages');
+  if (now - msg.created_at > EDIT_WINDOW_MS) throw conflict('TOO_LATE', 'Messages can be edited for 15 minutes after sending');
+  const body = cleanBody(raw);
+  if (!body && !msg.media_id) throw badRequest('EMPTY', 'Write a message');
+  if (body.length > CHAT_LIMITS.body) throw badRequest('TOO_LONG', `Messages can be up to ${CHAT_LIMITS.body} characters`);
+  const m = member(db, msg.conversation_id, userId);
+  const u = chatUser(db, userId, now);
+  if (isNewAccount(u.created_at as number, getSettings(db).chatNewAccountMinutes, now) && LINK.test(body)) {
+    throw forbidden('NEW_ACCOUNT', 'New accounts can send links after their first hour.');
+  }
+  if (body === msg.body) return;
+  tx(db, () => {
+    run(db, 'INSERT INTO chat_message_edits (message_id, body, edited_at) VALUES (?, ?, ?)', messageId, msg.body, now);
+    run(db, 'UPDATE chat_messages SET body = ?, edited_at = ? WHERE id = ?', body, now, messageId);
+  });
+  if (body) autoFlag(db, messageId, msg.conversation_id, body, now);
+  bus.publish('chat', { userIds: memberIds(db, m.conversation_id), event: 'chat:edited', payload: { id: messageId, conversationId: msg.conversation_id, body } });
+}
+
+/** One reaction per person per message; the same emoji again (or null) takes it back. */
+export function reactToMessage(db: DB, userId: number, messageId: number, emoji: string | null, now = Date.now()) {
+  chatUser(db, userId, now);
+  const msg = one(db, 'SELECT * FROM chat_messages WHERE id = ?', messageId);
+  if (!msg || msg.deleted_at || msg.event) throw notFound('Message not found');
+  member(db, msg.conversation_id, userId);
+  if (emoji !== null && !REACTIONS.includes(emoji)) throw badRequest('INVALID_REACTION', 'Pick one of the reactions');
+  const had = one(db, 'SELECT emoji FROM chat_reactions WHERE message_id = ? AND user_id = ?', messageId, userId);
+  if (!emoji || had?.emoji === emoji) run(db, 'DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ?', messageId, userId);
+  else run(db, 'INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at', messageId, userId, emoji, now);
+  const reactions = reactionsFor(db, [messageId]).get(messageId) ?? [];
+  bus.publish('chat', { userIds: memberIds(db, msg.conversation_id), event: 'chat:reaction', payload: { id: messageId, conversationId: msg.conversation_id, reactions } });
+  return reactions;
+}
+
 /** Your own message, or any message in a group you run. */
 export function deleteMessage(db: DB, userId: number, messageId: number, now = Date.now()) {
   const msg = one(db, 'SELECT * FROM chat_messages WHERE id = ?', messageId);
-  if (!msg || msg.deleted_at) throw notFound('Message not found');
+  if (!msg || msg.deleted_at || msg.event) throw notFound('Message not found');
   const me = member(db, msg.conversation_id, userId);
   if (msg.user_id !== userId && !canModerate(me)) throw forbidden('NOT_ALLOWED', 'You can only delete your own messages');
   run(db, 'UPDATE chat_messages SET deleted_at = ?, deleted_by = ? WHERE id = ?', now, userId, messageId);
@@ -638,7 +831,7 @@ export function myBlocks(db: DB, userId: number) {
 
 export function reportMessage(db: DB, userId: number, messageId: number, reason: string, ip: string | null, now = Date.now()) {
   const msg = one(db, 'SELECT * FROM chat_messages WHERE id = ?', messageId);
-  if (!msg) throw notFound('Message not found');
+  if (!msg || msg.event) throw notFound('Message not found');
   member(db, msg.conversation_id, userId);
   if (msg.user_id === userId) throw badRequest('SELF', "You can't report your own message");
   const why = reason.trim().slice(0, 300);
@@ -653,7 +846,7 @@ export function unreadTotal(db: DB, userId: number) {
     one(
       db,
       `SELECT COUNT(*) AS n FROM chat_messages msg JOIN chat_members m ON m.conversation_id = msg.conversation_id AND m.user_id = ?
-        WHERE msg.id > m.last_read_id AND msg.user_id != ? AND msg.deleted_at IS NULL
+        WHERE msg.id > m.last_read_id AND msg.user_id != ? AND msg.deleted_at IS NULL AND msg.event IS NULL
           AND msg.user_id NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)`,
       userId, userId, userId,
     )!.n,
@@ -691,9 +884,21 @@ export function staffReadConversation(db: DB, adminId: number, convId: number, i
     .map((u) => ({ id: u.id as number, username: u.username as string | null, role: u.role as string, joinedAt: u.joined_at as number }));
   const msgs = all(db, `${MSG_SELECT} WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 300`, convId).reverse().map((m) => messageDTO(m, true));
   const reported = new Set(all(db, "SELECT message_id FROM chat_reports WHERE conversation_id = ? AND status = 'open'", convId).map((r) => r.message_id as number));
+  const flagged = new Map(all(db, "SELECT message_id, reasons FROM chat_flags WHERE conversation_id = ? AND status = 'open'", convId).map((r) => [r.message_id as number, JSON.parse(r.reasons) as string[]]));
+  const edits = new Map<number, { body: string; at: number }[]>();
+  for (const e of all(db, 'SELECT e.message_id, e.body, e.edited_at FROM chat_message_edits e JOIN chat_messages m ON m.id = e.message_id WHERE m.conversation_id = ? ORDER BY e.id', convId)) {
+    const l = edits.get(e.message_id) ?? [];
+    l.push({ body: e.body as string, at: e.edited_at as number });
+    edits.set(e.message_id, l);
+  }
   return {
     id: c.id as number, kind: c.kind as string, name: c.name as string | null, description: (c.description ?? null) as string | null, photoMediaId: (c.photo_media_id ?? null) as number | null,
-    members, messages: msgs.map((m) => ({ ...m, reported: reported.has(m.id) })),
+    members,
+    messages: msgs.map((m) => ({
+      ...m,
+      event: m.event ? eventText(m.event, m.username) : null,
+      reported: reported.has(m.id), flags: flagged.get(m.id) ?? [], earlier: edits.get(m.id) ?? [],
+    })),
   };
 }
 
@@ -710,6 +915,27 @@ export function staffReports(db: DB, status: 'open' | 'closed') {
     body: r.body as string, deleted: !!r.deleted_at, authorId: r.author_id as number, author: r.author as string | null, reporter: r.reporter as string | null,
     where: r.kind === 'group' ? `Group: ${r.name}` : 'Private chat', createdAt: r.created_at as number, outcome: r.outcome as string | null,
   }));
+}
+
+/** Messages flagged automatically (threats, abuse, money or crypto requests). */
+export function staffFlags(db: DB, status: 'open' | 'closed') {
+  return all(
+    db,
+    `SELECT f.*, m.body, m.user_id AS author_id, m.deleted_at, a.username AS author, c.kind, c.name
+       FROM chat_flags f JOIN chat_messages m ON m.id = f.message_id JOIN users a ON a.id = m.user_id JOIN chat_conversations c ON c.id = f.conversation_id
+      WHERE f.status = ? ORDER BY f.created_at DESC LIMIT 100`,
+    status,
+  ).map((f) => ({
+    messageId: f.message_id as number, conversationId: f.conversation_id as number, reasons: JSON.parse(f.reasons) as string[], body: f.body as string,
+    deleted: !!f.deleted_at, authorId: f.author_id as number, author: f.author as string | null,
+    where: f.kind === 'group' ? `Group: ${f.name}` : 'Private chat', createdAt: f.created_at as number, outcome: (f.outcome ?? null) as string | null,
+  }));
+}
+
+export function staffCloseFlag(db: DB, adminId: number, messageId: number, outcome: string, ip: string | null, now = Date.now()) {
+  const r = run(db, "UPDATE chat_flags SET status = 'closed', outcome = ?, resolved_by = ?, resolved_at = ? WHERE message_id = ? AND status = 'open'", outcome, adminId, now, messageId);
+  if (!r.changes) throw notFound('Flag not found or already closed');
+  audit(db, adminId, 'chat_flag_closed', { messageId, outcome }, ip, now);
 }
 
 export function staffDeleteMessage(db: DB, adminId: number, messageId: number, ip: string | null, now = Date.now()) {

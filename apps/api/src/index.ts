@@ -2,6 +2,7 @@ import { Server as SocketServer } from 'socket.io';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
+import { typingTargets } from './services/chat.ts';
 import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
@@ -71,9 +72,24 @@ io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token;
   if (typeof token === 'string' && token) {
     const userId = await verifyAccessToken(token);
-    if (userId) await socket.join(`user:${userId}`);
+    if (userId) {
+      await socket.join(`user:${userId}`);
+      socket.data.userId = userId;
+    }
   }
   next();
+});
+// "Typing…": a signed-in member tells the others in that chat (at most every 2 s).
+io.on('connection', (socket) => {
+  let lastTyping = 0;
+  socket.on('chat:typing', (convId: unknown) => {
+    const userId = socket.data.userId as number | undefined;
+    const now = Date.now();
+    if (!userId || typeof convId !== 'number' || !Number.isInteger(convId) || now - lastTyping < 2000) return;
+    lastTyping = now;
+    const t = typingTargets(db, userId, convId, now);
+    if (t) for (const id of t.userIds) io.to(`user:${id}`).emit('chat:typing', { conversationId: convId, userId, username: t.username });
+  });
 });
 bus.on('notify', ({ userId, event, notification }) => {
   io.to(`user:${userId}`).emit('notification', notification);

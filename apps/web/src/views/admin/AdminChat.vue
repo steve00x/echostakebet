@@ -10,11 +10,13 @@ import { useUi } from '@/stores/ui';
 
 interface Report { id: number; messageId: number; conversationId: number; reason: string; body: string; deleted: boolean; authorId: number; author: string | null; reporter: string | null; where: string; createdAt: number; outcome: string | null }
 interface ConvRow { id: number; kind: string; name: string | null; members: string[]; memberCount: number; messages: number; openReports: number; lastAt: number }
-interface Msg { id: number; userId: number; username: string | null; body: string; deleted: boolean; reported: boolean; createdAt: number; media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null } | null }
+interface Flag { messageId: number; conversationId: number; reasons: string[]; body: string; deleted: boolean; authorId: number; author: string | null; where: string; createdAt: number; outcome: string | null }
+interface Msg { id: number; userId: number; username: string | null; body: string; deleted: boolean; reported: boolean; createdAt: number; event: string | null; edited?: boolean; flags: string[]; earlier: { body: string; at: number }[]; media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null } | null }
 interface Conv { id: number; kind: string; name: string | null; description: string | null; photoMediaId: number | null; members: { id: number; username: string | null; role: string }[]; messages: Msg[] }
 
 const ui = useUi();
-const tab = ref<'reports' | 'closed' | 'chats'>('reports');
+const tab = ref<'flags' | 'reports' | 'closed' | 'chats'>('flags');
+const flags = ref<Flag[] | null>(null);
 const reports = ref<Report[] | null>(null);
 const convs = ref<ConvRow[] | null>(null);
 const q = ref('');
@@ -24,6 +26,15 @@ const busy = ref(false);
 async function loadReports() {
   reports.value = null;
   reports.value = (await get<{ reports: Report[] }>(`/admin/chat/reports?status=${tab.value === 'closed' ? 'closed' : 'open'}`)).reports;
+}
+async function loadFlags() {
+  flags.value = null;
+  flags.value = (await get<{ flags: Flag[] }>('/admin/chat/flags')).flags;
+}
+function closeFlag(f: Flag) {
+  const outcome = prompt('What did you do?', 'Checked: nothing wrong');
+  if (!outcome || outcome.trim().length < 3) return;
+  return act(() => post(`/admin/chat/flags/${f.messageId}/close`, { outcome: outcome.trim() }), 'Flag closed');
 }
 async function loadConvs() {
   convs.value = null;
@@ -42,6 +53,7 @@ async function act(fn: () => Promise<unknown>, done: string) {
     await fn();
     ui.toast(done, 'success');
     if (tab.value === 'chats') await loadConvs();
+    else if (tab.value === 'flags') await loadFlags();
     else await loadReports();
     if (open.value) await read(open.value.id);
   } catch (e) {
@@ -67,9 +79,10 @@ function close(r: Report) {
 watch(tab, (v) => {
   open.value = null;
   if (v === 'chats') void loadConvs();
+  else if (v === 'flags') void loadFlags();
   else void loadReports();
 });
-onMounted(loadReports);
+onMounted(loadFlags);
 const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
 </script>
 
@@ -80,6 +93,7 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
       <span>Players agree that chats are moderated. Use this to stop bullying, threats and scams. Each chat you open is recorded in the audit log.</span>
     </div>
     <div class="seg" role="tablist">
+      <button class="seg-btn" :class="{ active: tab === 'flags' }" role="tab" @click="tab = 'flags'">Auto-flagged<span v-if="flags?.length" class="tag red">{{ flags.length }}</span></button>
       <button class="seg-btn" :class="{ active: tab === 'reports' }" role="tab" @click="tab = 'reports'">Reports</button>
       <button class="seg-btn" :class="{ active: tab === 'closed' }" role="tab" @click="tab = 'closed'">Closed reports</button>
       <button class="seg-btn" :class="{ active: tab === 'chats' }" role="tab" @click="tab = 'chats'">All chats</button>
@@ -87,7 +101,22 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
 
     <div class="cols" :class="{ reading: !!open }">
       <section class="card list">
-        <template v-if="tab !== 'chats'">
+        <template v-if="tab === 'flags'">
+          <div v-if="!flags" class="empty small">Loading…</div>
+          <div v-else-if="!flags.length" class="empty small">Nothing flagged. Messages that look like threats, abuse or money and crypto requests show up here.</div>
+          <div v-for="f in flags ?? []" :key="f.messageId" class="rep">
+            <div class="rh small"><strong>{{ f.author }}</strong> · {{ f.where }} · {{ dt(f.createdAt) }}</div>
+            <p class="quote">{{ f.body }}<span v-if="f.deleted" class="tag small">deleted</span></p>
+            <p class="small"><span v-for="r in f.reasons" :key="r" class="tag red">{{ r }}</span></p>
+            <div class="btns">
+              <button class="btn btn-ghost btn-sm" @click="read(f.conversationId)">Read the chat</button>
+              <button v-if="!f.deleted" class="btn btn-ghost btn-sm" :disabled="busy" @click="removeMsg(f.messageId)">Remove message</button>
+              <button class="btn btn-ghost btn-sm" :disabled="busy" @click="pause(f.authorId, f.author)">Pause {{ f.author }}</button>
+              <button class="btn btn-primary btn-sm" :disabled="busy" @click="closeFlag(f)">Close</button>
+            </div>
+          </div>
+        </template>
+        <template v-else-if="tab !== 'chats'">
           <div v-if="!reports" class="empty small">Loading…</div>
           <div v-else-if="!reports.length" class="empty small">{{ tab === 'reports' ? 'No open reports.' : 'No closed reports yet.' }}</div>
           <div v-for="r in reports ?? []" :key="r.id" class="rep">
@@ -133,9 +162,16 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
           <template v-for="(m, i) in open.members" :key="m.id">{{ i ? ', ' : '' }}<RouterLink :to="`/admin/users/${m.id}`">{{ m.username ?? `#${m.id}` }}</RouterLink><template v-if="m.role !== 'member'"> ({{ m.role }})</template></template>
         </p>
         <div class="msgs">
-          <div v-for="m in open.messages" :key="m.id" class="m" :class="{ rep: m.reported, del: m.deleted }">
+          <template v-for="m in open.messages" :key="m.id">
+          <p v-if="m.event" class="small muted ev">{{ m.event }} · {{ dt(m.createdAt) }}</p>
+          <div v-else class="m" :class="{ rep: m.reported || m.flags.length, del: m.deleted }">
             <div class="small"><strong>{{ m.username ?? `#${m.userId}` }}</strong> <span class="muted">{{ dt(m.createdAt) }}</span>
-              <span v-if="m.deleted" class="tag small">deleted</span><span v-if="m.reported" class="tag red small">reported</span></div>
+              <span v-if="m.deleted" class="tag small">deleted</span><span v-if="m.reported" class="tag red small">reported</span>
+              <span v-for="r in m.flags" :key="r" class="tag red small">{{ r }}</span><span v-if="m.earlier.length" class="tag small">edited</span></div>
+            <details v-if="m.earlier.length" class="small earlier">
+              <summary>Earlier versions ({{ m.earlier.length }})</summary>
+              <p v-for="(e, i) in m.earlier" :key="i"><span class="muted">{{ dt(e.at) }}:</span> {{ e.body }}</p>
+            </details>
             <ChatMedia v-if="m.media" :media="m.media" base="/admin/chat/media" />
             <p v-if="m.body">{{ m.body }}</p>
             <div class="mb">
@@ -143,6 +179,7 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
               <button class="linkish small" :disabled="busy" @click="pause(m.userId, m.username)">Pause player</button>
             </div>
           </div>
+          </template>
           <p v-if="!open.messages.length" class="small muted">No messages.</p>
         </div>
       </section>
@@ -151,6 +188,18 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
 </template>
 
 <style scoped>
+.ev {
+  text-align: center;
+  margin: 6px 0;
+}
+.earlier summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.earlier p {
+  margin: 2px 0 2px 10px;
+  white-space: pre-wrap;
+}
 .gp {
   display: flex;
   gap: 10px;

@@ -15,10 +15,10 @@ import { useChat } from '@/stores/chat';
 import { timeAgo } from '@/utils/format';
 import { t } from '@/i18n';
 
-interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean }
+interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean; readReceipts: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; photoAt?: number | null; members: number; unread: number; lastAt: number;
-  other: { blocked: boolean } | null; last: { body: string | null; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
+  other: { blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
 }
 /** A search result: `name` is the username, or a masked number for someone without one. */
 interface Found { id: number; username: string | null; name: string; avatar: string; onChat: boolean }
@@ -151,6 +151,13 @@ async function join() {
 /** Typing digits: only a full number is searched (never part of one). */
 const looksLikeNumber = (v: string) => /^[+\d\s()-]+$/.test(v.trim());
 
+async function setReceipts(on: boolean) {
+  try {
+    status.value = await put<Status>('/chat/privacy', { readReceipts: on });
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
 async function setFindByPhone(on: boolean) {
   try {
     status.value = await put<Status>('/chat/privacy', { findByPhone: on });
@@ -169,6 +176,7 @@ watch(() => props.activeId, () => {
 const preview = (c: Conv) => {
   if (!c.last) return t('No messages yet');
   if (c.last.body === null) return t('Message deleted');
+  if (c.last.event) return c.last.body ?? '';
   const who = c.last.mine ? t('You') + ': ' : c.kind === 'group' && c.last.from ? c.last.from + ': ' : '';
   const what = c.last.media === 'image' ? `📷 ${c.last.body || t('Photo')}` : c.last.media === 'audio' ? `🎤 ${t('Voice note')}` : c.last.body;
   return who + what;
@@ -221,6 +229,10 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
       <label class="privacy small">
         <input type="checkbox" :checked="status.findByPhone" @change="setFindByPhone(($event.target as HTMLInputElement).checked)" />
         <span>{{ $t('Let people who have my phone number find me in chat') }} <span class="muted">{{ $t('(they see your username, never your full number)') }}</span></span>
+      </label>
+      <label class="privacy small">
+        <input type="checkbox" :checked="status.readReceipts" @change="setReceipts(($event.target as HTMLInputElement).checked)" />
+        <span>{{ $t('Read receipts') }} <span class="muted">{{ $t('(others see ✓✓ when you have read their private message; turn it off and you will not see theirs either)') }}</span></span>
       </label>
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card empty">
