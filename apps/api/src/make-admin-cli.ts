@@ -4,10 +4,10 @@
 // admin then sets it up again on their next visit to the admin area.
 import { config } from './config.ts';
 import { one, openDb, run } from './db.ts';
-import { normalizeKenyanPhone } from '../../../packages/shared/phone.ts';
+import { normalizePhone } from '../../../packages/shared/phone.ts';
 
 const arg = process.argv.slice(2).find((a) => !a.startsWith('--'));
-const phone = arg ? normalizeKenyanPhone(arg) : null;
+const phone = arg ? normalizePhone(arg) : null;
 if (!phone) {
   console.error('Usage: npm run make-admin -- <phone> [--role=ceo|director|finance|support|trader] [--revoke | --reset-2fa]');
   process.exit(1);

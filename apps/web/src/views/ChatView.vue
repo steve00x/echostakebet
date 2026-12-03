@@ -223,7 +223,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 // Scams: money requests, PINs, "send to this number".
-const RISKY = /\b(pin|send (me )?(money|cash|ksh|kes)|tuma (pesa|hela)|nitumie|m-?pesa|paybill|till|07\d{8}|01\d{8}|2547\d{8}|loan|mkopo|fixed match|sure odds)\b/i;
+const RISKY = /\b(pin|send (me )?(money|cash|ksh|kes)|tuma (pesa|hela)|nitumie|m-?pesa|paybill|till|07\d{8}|01\d{8}|2547\d{8}|loan|mkopo|fixed match|sure odds|usdt|btc|bitcoin|crypto|binance|wallet address|trc20|erc20)\b|\b(0x[0-9a-f]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|bc1[0-9a-z]{20,})\b/i;
 const risky = (m: ChatMessage) => !!m.body && m.userId !== auth.user?.id && RISKY.test(m.body);
 
 // ---- Message menu ----

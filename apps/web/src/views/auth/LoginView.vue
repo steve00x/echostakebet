@@ -5,6 +5,7 @@ import OtpStep from './OtpStep.vue';
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
+import PhoneInput from '@/components/PhoneInput.vue';
 import './auth.css';
 
 const auth = useAuth();
@@ -104,7 +105,7 @@ async function verify(code: string) {
     <form v-else novalidate @submit.prevent="submit">
       <div class="field">
         <label for="phone">{{ $t('Phone number') }}</label>
-        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" autocomplete="tel" :placeholder="$t('07XX XXX XXX')" required />
+        <PhoneInput v-model="phone" required />
       </div>
       <div class="field">
         <label for="password">{{ $t('Password') }}</label>

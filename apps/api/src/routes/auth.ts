@@ -6,12 +6,14 @@ import { authRateLimit, clearRefreshCookie, REFRESH_COOKIE, requireCsrfHeader, s
 import { config } from '../config.ts';
 import * as auth from '../services/auth.ts';
 import { audit, profile } from '../services/users.ts';
-import { maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { isKenyanPhone, maskPhone, normalizePhone } from '../../../../packages/shared/phone.ts';
+import { getSettings } from '../services/settings.ts';
+import { forbidden } from '../lib/errors.ts';
 
 const phone = z.string().transform((v, ctx) => {
-  const n = normalizeKenyanPhone(v);
+  const n = normalizePhone(v);
   if (!n) {
-    ctx.addIssue({ code: 'custom', message: 'Enter a valid Kenyan mobile number, e.g. 0712345678' });
+    ctx.addIssue({ code: 'custom', message: 'Enter your mobile number: 0712345678 in Kenya, or with your country code, e.g. +44 7700 900123' });
     return z.NEVER;
   }
   return n;
@@ -36,6 +38,9 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext): void {
       }),
       req.body,
     );
+    if (!isKenyanPhone(body.phone) && !getSettings(db).internationalSignups) {
+      throw forbidden('NOT_AVAILABLE', 'Sign-up is open to Kenyan numbers only right now.');
+    }
     const devCode = await auth.register(db, sms, body.phone, body.password, Date.now(), body.ref);
     return { phone: maskPhone(body.phone), otpSent: true, ...dev(devCode) };
   });

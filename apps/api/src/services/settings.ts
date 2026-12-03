@@ -9,6 +9,8 @@ export const settingsSchema = z.object({
   bettingEnabled: z.boolean(),
   crashEnabled: z.boolean(),
   registrationsEnabled: z.boolean(),
+  /** Numbers from other countries may sign up (free features only: no betting or payments). */
+  internationalSignups: z.boolean(),
   minStakeKes: z.number().int().min(1).max(10_000),
   maxStakeKes: z.number().int().min(10).max(10_000_000),
   maxPayoutKes: z.number().int().min(1_000).max(100_000_000),
@@ -142,6 +144,7 @@ const defaults = (): PlatformSettings => ({
   bettingEnabled: true,
   crashEnabled: true,
   registrationsEnabled: true,
+  internationalSignups: true,
   minStakeKes: MIN_STAKE_KES,
   maxStakeKes: MAX_STAKE_KES,
   maxPayoutKes: MAX_PAYOUT_CENTS / 100,

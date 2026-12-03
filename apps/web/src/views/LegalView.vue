@@ -25,7 +25,7 @@ const PAGES = computed<Record<string, { title: string; sections: { h: string; p:
     title: 'Terms & Conditions',
     sections: [
       { h: '1. About this service', p: [about.value] },
-      { h: '2. Eligibility', p: ['You must be 18 years or older and resident in Kenya to register. One account per person and phone number. We may ask you to verify your identity before withdrawals.'] },
+      { h: '2. Eligibility', p: ['You must be 18 years or older to register. One account per person and phone number. We may ask you to verify your identity before withdrawals.', 'Betting, casino and other money games, deposits and withdrawals are only available to accounts with a Kenyan phone number, where EchoStake is licensed. Accounts from other countries can use the free features (live scores, statistics, the match centre and chat) but cannot stake or move money. Do not use EchoStake to bet where online betting is against the law.'] },
       { h: '3. Your account', p: ['Keep your password secret. You are responsible for activity on your account. We may suspend accounts that abuse the service, use multiple accounts or are involved in fraud.'] },
       { h: '4. Bets', p: [
         'A bet is accepted once it appears in My Bets. Odds may change before acceptance; you will be asked to confirm changed odds unless you have chosen to accept any change.',

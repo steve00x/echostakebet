@@ -6,6 +6,7 @@ import PaidClaim from '@/components/PaidClaim.vue';
 import { get, post } from '@/api/client';
 import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
+import RegionNotice from '@/components/RegionNotice.vue';
 import { useUi } from '@/stores/ui';
 import { formatKES, formatKESExact } from '@/utils/format';
 
@@ -75,6 +76,8 @@ onBeforeUnmount(() => clearInterval(poll));
 <template>
   <div class="page narrow">
     <div class="page-title"><h1>{{ $t('Deposit') }}</h1><RouterLink to="/account/withdraw" class="small" style="color: var(--coral)">{{ $t('Withdraw →') }}</RouterLink></div>
+    <RegionNotice v-if="auth.user?.canBet === false" />
+    <template v-else>
 
     <!-- Daraja switched off: no STK prompt; players send money and the M-PESA SMS credits them. -->
     <template v-if="ui.config.payments.daraja === false">
@@ -161,6 +164,7 @@ onBeforeUnmount(() => clearInterval(poll));
       </ol>
       <p class="small muted">{{ $t('Use the exact account number above so we can find your account. Wrong account? Contact support with the M-Pesa code.') }}</p>
     </section>
+    </template>
   </div>
 </template>
 

@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import { get, post } from '@/api/client';
 import type { Payment } from '@/api/types';
 import { useAuth } from '@/stores/auth';
+import RegionNotice from '@/components/RegionNotice.vue';
 import { useUi } from '@/stores/ui';
 import { formatKESExact } from '@/utils/format';
 import PendingWithdrawals from '@/components/PendingWithdrawals.vue';
@@ -53,6 +54,8 @@ onBeforeUnmount(() => clearInterval(poll));
 <template>
   <div class="page narrow">
     <div class="page-title"><h1>{{ $t('Withdraw') }}</h1><RouterLink to="/account/deposit" class="small" style="color: var(--coral)">{{ $t('Deposit →') }}</RouterLink></div>
+    <RegionNotice v-if="auth.user?.canBet === false" />
+    <template v-else>
     <section class="card card-pad">
       <div class="kv"><span>{{ $t('Available balance') }}</span><strong>{{ formatKESExact(auth.user?.balance ?? 0) }}</strong></div>
       <div class="kv"><span>{{ $t('Paid to') }}</span><strong>{{ auth.user?.phone }} (M-Pesa)</strong></div>
@@ -85,6 +88,7 @@ onBeforeUnmount(() => clearInterval(poll));
       </div>
     </section>
     <PendingWithdrawals ref="pending" />
+    </template>
   </div>
 </template>
 

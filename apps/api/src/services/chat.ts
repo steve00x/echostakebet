@@ -14,7 +14,7 @@ import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.ts';
 import { bus } from '../lib/events.ts';
 import { avatarOf } from '../../../../packages/shared/avatars.ts';
-import { maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { maskPhone, normalizePhone } from '../../../../packages/shared/phone.ts';
 import { getSettings } from './settings.ts';
 import { audit, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
@@ -151,7 +151,7 @@ function playerResult(u: Row) {
  */
 export function findPlayers(db: DB, userId: number, q: string, now = Date.now()) {
   chatUser(db, userId);
-  const phone = /^[+\d\s()-]{9,}$/.test(q.trim()) ? normalizeKenyanPhone(q) : null;
+  const phone = /^[+\d\s()-]{9,}$/.test(q.trim()) ? normalizePhone(q) : null;
   if (phone) {
     countLookup(db, userId, now);
     // Anyone with that number who allows it, even without a username or chat yet:

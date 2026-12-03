@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from './AppIcon.vue';
 import BottomSheet from './BottomSheet.vue';
+import RegionNotice from './RegionNotice.vue';
 import { get } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
@@ -41,7 +42,8 @@ watch(() => route.fullPath, () => (ui.walletOpen = false));
         <span class="muted small">{{ $t('Balance') }}</span>
         <strong class="num">{{ formatKESExact(auth.user.balance) }}</strong>
       </div>
-      <div class="acts">
+      <RegionNotice v-if="auth.user.canBet === false" compact />
+      <div v-else class="acts">
         <RouterLink to="/account/deposit" class="act dep"><AppIcon name="plus" :size="22" /><span>{{ $t('Deposit') }}</span></RouterLink>
         <RouterLink to="/account/withdraw" class="act wd"><AppIcon name="download" :size="22" /><span>{{ $t('Withdraw') }}</span></RouterLink>
       </div>

@@ -11,7 +11,7 @@ import { all, one, run, tx, type DB } from '../db.ts';
 import { creditHeldByClaim } from './sms-deposits.ts';
 import { badRequest, notFound, tooMany } from '../lib/errors.ts';
 import { notify } from './notifications.ts';
-import { audit, getActiveUser } from './users.ts';
+import { assertMoneyRegion, audit, getActiveUser } from './users.ts';
 import { alertAdmins } from './admin-alerts.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
@@ -42,7 +42,7 @@ export function settleClaims(db: DB, code: string, now = Date.now()) {
 }
 
 export function claimDeposit(db: DB, userId: number, raw: string, ip: string | null, now = Date.now()) {
-  getActiveUser(db, userId);
+  assertMoneyRegion(getActiveUser(db, userId));
   const code = raw.trim().toUpperCase();
   if (!CODE.test(code)) {
     throw badRequest('INVALID_CODE', 'Wrong code. M-PESA codes are exactly 10 letters and numbers, like QGH7AB12CD. Check the SMS and try again.');

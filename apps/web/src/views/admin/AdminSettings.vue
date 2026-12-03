@@ -7,7 +7,7 @@ import { useAsync } from '@/composables/useAsync';
 import { useUi } from '@/stores/ui';
 
 interface Settings {
-  bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean;
+  bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean; internationalSignups: boolean;
   minStakeKes: number; maxStakeKes: number; maxPayoutKes: number; exciseRate: number; whtRate: number;
   announcement: string; announcementLevel: 'info' | 'warning';
   oddsMargin: number; derivedExtraMargin: number; feedDailyBudget: number; feedInPlay: boolean;
@@ -58,6 +58,7 @@ const TOGGLES = [
   { key: 'ludoEnabled', label: 'Ludo', hint: 'Turn off to stop new Ludo games (games in progress can still be finished).' },
   { key: 'casinoEnabled', label: 'Casino (Dice, Mines)', hint: 'Turn off to stop new casino games (a Mines game in progress can still be finished).' },
   { key: 'registrationsEnabled', label: 'New registrations', hint: 'Turn off to temporarily close sign-ups.' },
+  { key: 'internationalSignups', label: 'Sign-ups from other countries', hint: 'Numbers outside Kenya get scores, stats and chat only (no betting or payments). Each costs an international SMS code.' },
 ] as const;
 
 async function save() {

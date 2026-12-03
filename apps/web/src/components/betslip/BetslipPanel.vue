@@ -36,6 +36,7 @@ const stakeError = computed(() => {
 
 const action = computed(() => {
   if (!auth.loggedIn) return { label: 'Log in to place bet', kind: 'login' } as const;
+  if (auth.user?.canBet === false) return { label: t('Betting is only available in Kenya'), kind: 'region' } as const;
   if (slip.hasUnavailable) return { label: 'Remove unavailable selections', kind: 'remove' } as const;
   if (slip.hasChanges && !slip.acceptAny) return { label: 'Accept odds changes', kind: 'accept' } as const;
   if (slip.freeBet) return { label: t('Place free bet {amount}', { amount: formatKES(slip.freeBet.amount) }), kind: 'place' } as const;
@@ -52,6 +53,7 @@ async function primary() {
   const a = action.value.kind;
   if (a === 'login') return router.push({ name: 'login', query: { redirect: route.fullPath } });
   if (a === 'deposit') return router.push('/account/deposit');
+  if (a === 'region') return;
   if (a === 'remove') return slip.removeUnavailable();
   if (a === 'accept') return slip.acceptChanges();
   if (stakeError.value) return;
@@ -191,7 +193,7 @@ function done(goToBets: boolean) {
         <button
           class="btn btn-block place"
           :class="action.kind === 'place' ? 'btn-primary' : action.kind === 'accept' ? 'btn-primary' : 'btn-primary'"
-          :aria-busy="slip.placing" :disabled="slip.placing || (action.kind === 'place' && !!stakeError)"
+          :aria-busy="slip.placing" :disabled="slip.placing || action.kind === 'region' || (action.kind === 'place' && !!stakeError)"
           @click="primary"
         >
           {{ slip.placing ? $t('Placing…') : action.label }}

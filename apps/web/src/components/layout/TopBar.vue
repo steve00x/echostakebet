@@ -43,7 +43,7 @@ function search() {
               <span class="bal-label">{{ $t('Balance') }}<AppIcon name="chevron-down" :size="12" /></span>
               <span class="num">{{ formatKESExact(auth.user.balance) }}</span>
             </button>
-            <RouterLink to="/account/deposit" class="topup" :aria-label="$t('Deposit')"><AppIcon name="plus" :size="18" /><span>{{ $t('Deposit') }}</span></RouterLink>
+            <RouterLink v-if="auth.user.canBet !== false" to="/account/deposit" class="topup" :aria-label="$t('Deposit')"><AppIcon name="plus" :size="18" /><span>{{ $t('Deposit') }}</span></RouterLink>
           </div>
         </template>
         <template v-else-if="auth.ready">

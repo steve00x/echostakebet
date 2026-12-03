@@ -17,6 +17,7 @@ import SlipBar from './components/betslip/SlipBar.vue';
 import WalletSheet from './components/WalletSheet.vue';
 import HelpChat from './components/HelpChat.vue';
 import PaybillBar from './components/layout/PaybillBar.vue';
+import RegionNotice from './components/RegionNotice.vue';
 import { useUi } from './stores/ui';
 import { useLive } from './stores/live';
 import { useAuth } from './stores/auth';
@@ -38,6 +39,15 @@ const BETTING_PAGES = new Set(['home', 'sports', 'sport', 'competition', 'match'
 const slip = useBetslip();
 const showSlip = computed(() => !isAdmin.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
 const announcementHidden = ref(false);
+const regionHidden = ref(sessionStorage.getItem('es.region') === '1');
+function hideRegion() {
+  regionHidden.value = true;
+  try {
+    sessionStorage.setItem('es.region', '1');
+  } catch {
+    /* fine */
+  }
+}
 
 // Per-user data and the socket's private room follow the signed-in account.
 watch(
@@ -90,6 +100,10 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
           <button aria-label="Dismiss announcement" @click="announcementHidden = true"><AppIcon name="close" :size="14" /></button>
         </div>
       </Transition>
+      <div v-if="auth.user?.canBet === false && !isAdmin && !regionHidden" class="region-bar">
+        <RegionNotice compact />
+        <button :aria-label="$t('Dismiss')" @click="hideRegion"><AppIcon name="close" :size="14" /></button>
+      </div>
       <div v-if="!ui.config.features.betting && !isAdmin" class="announce warning" role="status">
         <AppIcon name="lock" :size="16" /><span>Betting is temporarily paused. Scores and statistics remain available.</span>
       </div>
@@ -157,6 +171,29 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
   background: var(--violet-soft);
   color: var(--text);
   border: 1px solid color-mix(in srgb, var(--violet) 35%, transparent);
+}
+.region-bar {
+  position: relative;
+  max-width: 1312px;
+  margin: 0 auto 8px;
+}
+.region-bar > button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+@media (max-width: 1360px) {
+  .region-bar {
+    margin: 0 24px 8px;
+  }
+}
+@media (max-width: 1022px) {
+  .region-bar {
+    margin: 0 12px 8px;
+  }
 }
 .announce.warning {
   background: color-mix(in srgb, var(--warn) 12%, var(--surface));

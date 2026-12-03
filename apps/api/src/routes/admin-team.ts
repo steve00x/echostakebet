@@ -10,7 +10,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { requireUser } from '../lib/http.ts';
 import { adminRoleOf, audit, requireAdminUser } from '../services/users.ts';
 import { revokeAll } from '../services/auth.ts';
-import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { localPhone, normalizePhone } from '../../../../packages/shared/phone.ts';
 import { ADMIN_ROLES, canManageRole, ROLE_NAMES, type AdminRole } from '../../../../packages/shared/roles.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -48,7 +48,7 @@ export function adminTeamRoutes(app: FastifyInstance, ctx: AppContext): void {
     const me = await actor(req);
     const b = parse(z.object({ phone: z.string().trim().min(9).max(15), role: roleSchema }), req.body);
     mustManage(me.role, b.role);
-    const phone = normalizeKenyanPhone(b.phone);
+    const phone = normalizePhone(b.phone);
     if (!phone) throw badRequest('INVALID_PHONE', 'Enter a valid Kenyan mobile number');
     const u = one(db, 'SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL', phone);
     if (!u) throw notFound('No account with that number. They must register on EchoStake first.');

@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router';
 import OtpStep from './OtpStep.vue';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
-import { normalizeKenyanPhone } from '@shared/phone';
+import { normalizePhone } from '@shared/phone';
+import { t } from '@/i18n';
 import { load, save } from '@/utils/storage';
+import PhoneInput from '@/components/PhoneInput.vue';
 import './auth.css';
 
 const auth = useAuth();
@@ -30,7 +32,7 @@ if (refQuery) save('es.ref', { code: refQuery });
 const refCode = refQuery ?? load<{ code?: string }>('es.ref', {}).code ?? null;
 
 const errors = computed(() => ({
-  phone: normalizeKenyanPhone(phone.value) ? null : 'Enter a valid Kenyan mobile number, e.g. 0712345678',
+  phone: normalizePhone(phone.value) ? null : t('Enter a valid mobile number for the country you picked'),
   password: password.value.length >= 8 ? null : 'Use at least 8 characters',
   confirm: confirm.value === password.value ? null : 'Passwords do not match',
   terms: terms.value && age.value ? null : 'Confirm you are 18+ and accept the terms',
@@ -82,8 +84,9 @@ async function verify(code: string) {
     <form v-else novalidate @submit.prevent="submit">
       <div class="field">
         <label for="phone">{{ $t('Phone number') }}</label>
-        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" autocomplete="tel" :placeholder="$t('07XX XXX XXX')" :aria-invalid="touched && !!errors.phone" />
+        <PhoneInput v-model="phone" :invalid="touched && !!errors.phone" />
         <span v-if="touched && errors.phone" class="field-error">{{ errors.phone }}</span>
+        <span v-else class="small muted">{{ $t('Outside Kenya? Pick your country first. Betting and payments are for Kenya only; everyone can use scores, stats and chat.') }}</span>
       </div>
       <div class="field">
         <label for="password">{{ $t('Password') }}</label>

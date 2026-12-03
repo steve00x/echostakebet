@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { balance, post } from './wallet.ts';
-import { assertNotExcluded, audit, getActiveUser, requirePermission } from './users.ts';
+import { assertMoneyRegion, assertNotExcluded, audit, getActiveUser, requirePermission } from './users.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { onDepositCompleted } from './bonuses.ts';
 import { notify } from './notifications.ts';
@@ -392,6 +392,7 @@ export function withdrawalRisk(db: DB, user: Row, amount: number, now = Date.now
 
 export async function initiateWithdrawal(db: DB, provider: PaymentProvider, userId: number, amountKes: number, ip: string | null, now = Date.now()) {
   const user = getActiveUser(db, userId);
+  assertMoneyRegion(user);
   if (!Number.isInteger(amountKes) || amountKes < LIMITS.withdrawMinKes || amountKes > LIMITS.withdrawMaxKes) {
     throw badRequest('INVALID_AMOUNT', `Withdraw between KES ${LIMITS.withdrawMinKes} and KES ${LIMITS.withdrawMaxKes.toLocaleString()}`);
   }

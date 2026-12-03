@@ -9,6 +9,10 @@ export interface User {
   permissions?: import('@shared/roles').Permission[];
   /** Two-step login (authenticator app) is on. */
   twoStep?: boolean;
+  /** The country of the account's phone number. */
+  country?: { code: string; name: string };
+  /** Betting, games and payments: Kenyan accounts only. */
+  canBet?: boolean;
   /** Shown to other players instead of the masked number (null until chosen). */
   username?: string | null;
   /** When the username can next be changed (null = now). */

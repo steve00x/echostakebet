@@ -8,7 +8,8 @@ import { registerCompression } from './lib/compress.ts';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { config } from './config.ts';
-import { AppError } from './lib/errors.ts';
+import { AppError, forbidden } from './lib/errors.ts';
+import { MONEY_COUNTRIES } from '../../../packages/shared/phone.ts';
 import { pageMeta, renderIndex } from './lib/seo.ts';
 import type { AppContext } from './context.ts';
 import { authRoutes } from './routes/auth.ts';
@@ -79,6 +80,17 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
       // assets, or a busy shared IP could be locked out of the app itself.
       if (opts.rateLimit !== false) await api.register(rateLimit, { max: config.apiRateLimit, timeWindow: '1 minute' });
       // One gate for the whole back office: every /admin route needs the right role.
+      // Where the visitor is connecting from, when the site runs behind Cloudflare
+      // (it adds CF-IPCountry; ngrok doesn't, so then only the phone's country counts).
+      // Staking and moving money are refused from outside Kenya, even on a Kenyan account.
+      const MONEY = /^\/(bets$|casino\/(dice|twodice|wheel|mines)|crash\/bets|ludo\/start|virtuals\/bets|jackpots\/\d+\/bets|wallet\/(deposits|withdrawals))/;
+      api.addHook('onRequest', async (req) => {
+        const country = String(req.headers['cf-ipcountry'] ?? '').toUpperCase();
+        const path = req.url.replace(/^\/api\/v1/, '').split('?')[0]!;
+        if (country && country !== 'XX' && country !== 'T1' && !MONEY_COUNTRIES.includes(country) && req.method === 'POST' && MONEY.test(path)) {
+          throw forbidden('NOT_IN_YOUR_COUNTRY', 'Betting and payments are only available in Kenya. You can still use live scores, stats and chat.');
+        }
+      });
       api.addHook('onRequest', async (req) => {
         const path = req.url.replace(/^\/api\/v1/, '');
         if (!path.startsWith('/admin')) return;

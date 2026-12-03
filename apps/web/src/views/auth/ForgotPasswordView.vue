@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { post } from '@/api/client';
 import { useUi } from '@/stores/ui';
+import PhoneInput from '@/components/PhoneInput.vue';
 import './auth.css';
 
 const ui = useUi();
@@ -55,7 +56,7 @@ async function reset() {
     <form v-if="step === 'phone'" @submit.prevent="request">
       <div class="field">
         <label for="phone">{{ $t('Phone number') }}</label>
-        <input id="phone" v-model="phone" class="input" type="tel" inputmode="tel" :placeholder="$t('07XX XXX XXX')" required />
+        <PhoneInput v-model="phone" required />
       </div>
       <button class="btn btn-primary btn-block" :aria-busy="busy" :disabled="busy || !phone">{{ busy ? $t('Sending…') : $t('Send reset code') }}</button>
     </form>
