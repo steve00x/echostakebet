@@ -1177,4 +1177,7 @@ export const SW: Record<string, string> = {
   'Your mobile number': 'Nambari yako ya simu',
   'Enter a valid mobile number for the country you picked': 'Andika nambari sahihi ya simu ya nchi uliyochagua',
   'Outside Kenya? Pick your country first. Betting and payments are for Kenya only; everyone can use scores, stats and chat.': 'Uko nje ya Kenya? Chagua nchi yako kwanza. Kubeti na malipo ni kwa Kenya pekee; kila mtu anaweza kutumia matokeo, takwimu na gumzo.',
+  'Group info and members': 'Maelezo ya kikundi na wanachama',
+  '{n} members · tap to see them': 'Wanachama {n} · gusa kuwaona',
+  'Message {name} privately': 'Mtumie {name} ujumbe wa faragha',
 };

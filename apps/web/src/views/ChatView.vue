@@ -339,6 +339,20 @@ async function addMember() {
     ui.toast(e instanceof ApiError ? e.message : t('Could not add'), 'error');
   }
 }
+const opening = ref<number | null>(null);
+async function messageMember(m: Member) {
+  if (!m.username) return;
+  opening.value = m.id;
+  try {
+    const r = await post<{ id: number }>('/chat/dm', { username: m.username });
+    infoOpen.value = false;
+    router.push(`/chat/${r.id}`);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not start the chat'), 'error');
+  } finally {
+    opening.value = null;
+  }
+}
 async function removeMember(m: Member) {
   if (!confirm(t('Remove {name} from the group?', { name: m.username ?? '' }))) return;
   await del(`/chat/${id.value}/members/${m.id}`);
@@ -384,12 +398,14 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
     <header class="bar card">
       <RouterLink to="/chat" class="back" :aria-label="$t('Back to chats')"><AppIcon name="chevron-left" :size="22" /></RouterLink>
       <template v-if="conv">
-        <PlayerAvatar v-if="conv.kind === 'dm'" :avatar="conv.avatar" :size="38" />
-        <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
-        <span class="title">
-          <strong>{{ conv.name }}</strong>
-          <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
-        </span>
+        <button type="button" class="who-btn" :aria-label="conv.kind === 'group' ? $t('Group info and members') : $t('Chat info')" @click="infoOpen = true">
+          <PlayerAvatar v-if="conv.kind === 'dm'" :avatar="conv.avatar" :size="38" />
+          <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
+          <span class="title">
+            <strong>{{ conv.name }}</strong>
+            <span class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
+          </span>
+        </button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
       </template>
     </header>
@@ -538,8 +554,15 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
           </form>
           <h3>{{ $t('{n} members', { n: conv.members }) }}</h3>
           <div v-for="m in conv.memberList" :key="m.id" class="mem">
-            <PlayerAvatar :avatar="m.avatar" :size="34" />
-            <span class="mn"><strong>{{ m.username }}</strong><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
+            <button v-if="m.id !== auth.user?.id && !m.blockedByMe" type="button" class="mtap" :aria-label="$t('Message {name} privately', { name: m.username ?? '' })" :disabled="opening === m.id" @click="messageMember(m)">
+              <PlayerAvatar :avatar="m.avatar" :size="34" />
+              <span class="mn"><strong>{{ m.username }}</strong><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
+              <span class="dm small"><AppIcon name="chat" :size="15" /> {{ $t('Message') }}</span>
+            </button>
+            <template v-else>
+              <PlayerAvatar :avatar="m.avatar" :size="34" />
+              <span class="mn"><strong>{{ m.username }}</strong><span v-if="m.id === auth.user?.id" class="small muted"> · {{ $t('You') }}</span><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
+            </template>
             <template v-if="m.id !== auth.user?.id">
               <button v-if="conv.role === 'owner'" class="btn btn-ghost btn-sm" @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')">{{ m.role === 'admin' ? $t('Remove admin') : $t('Make admin') }}</button>
               <button v-if="canModerate && m.role !== 'owner' && !(m.role === 'admin' && conv.role !== 'owner')" class="btn btn-ghost btn-sm" @click="removeMember(m)">{{ $t('Remove') }}</button>
@@ -608,6 +631,48 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
   border-radius: 50%;
   background: linear-gradient(135deg, #8b5cf6, #ff3d6e);
   color: #fff;
+}
+.who-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.who-btn:hover {
+  background: var(--surface-2);
+}
+.mtap {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.mtap:hover {
+  background: var(--surface-2);
+}
+.mtap .dm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--coral);
+  font-weight: 700;
 }
 .title {
   flex: 1;
