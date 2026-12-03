@@ -10,7 +10,7 @@ import PlayerProfile from './PlayerProfile.vue';
 import { compactKES, dateTime, dayLabel, formatKES, formatKESExact, odds, percent } from '@/utils/format';
 
 interface Detail {
-  user: { id: number; phone: string; role: string; verified: boolean; createdAt: number; suspended: boolean; suspendedReason: string | null; excludedUntil: number | null; dailyDepositLimit: number | null; balance: number };
+  user: { id: number; phone: string; username: string | null; role: string; verified: boolean; createdAt: number; suspended: boolean; suspendedReason: string | null; excludedUntil: number | null; dailyDepositLimit: number | null; balance: number };
   stats: UserStats;
   bets: { id: number; kind: string; stake: number; totalOdds: number; potentialWin: number; payout: number; status: string; createdAt: number }[];
   payments: { id: number; direction: string; amount: number; status: string; receipt: string | null; createdAt: number }[];
@@ -69,6 +69,21 @@ async function grantFreeBet() {
   }
 }
 
+async function resetUsername() {
+  const reason = prompt('Why remove this username? The player sees this reason.', 'Offensive or misleading name');
+  if (!reason || reason.trim().length < 3) return;
+  busy.value = true;
+  try {
+    await post(`/admin/users/${route.params.id}/username/reset`, { reason: reason.trim() });
+    ui.toast('Username removed. The player has been asked to choose a new one.', 'success');
+    await load();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : 'Failed', 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function setSuspended(suspended: boolean) {
   busy.value = true;
   try {
@@ -95,6 +110,10 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
       <section class="card card-pad head">
         <div>
           <h2 class="num">{{ d.user.phone }} <span class="muted small">#{{ d.user.id }}</span></h2>
+          <p class="small uname">
+            Username: <strong>{{ d.user.username ?? 'not set' }}</strong>
+            <button v-if="d.user.username && canManage" class="btn btn-ghost btn-sm" :disabled="busy" @click="resetUsername">Remove</button>
+          </p>
           <p class="muted small">Joined {{ dateTime(d.user.createdAt) }} · {{ d.user.verified ? 'Verified' : 'Unverified' }}
             <template v-if="d.user.dailyDepositLimit"> · Deposit limit {{ formatKES(d.user.dailyDepositLimit) }}/day</template>
             <template v-if="d.user.excludedUntil && d.user.excludedUntil > Date.now()"> · Self-excluded until {{ dateTime(d.user.excludedUntil) }}</template>
@@ -194,6 +213,12 @@ const chart = computed(() => (d.value?.stats.daily ?? []).map((x) => ({ label: d
 </template>
 
 <style scoped>
+.uname {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 6px;
+}
 .ud {
   display: flex;
   flex-direction: column;

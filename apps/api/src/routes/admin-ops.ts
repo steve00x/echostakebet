@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { parse } from '../lib/validate.ts';
+import { resetUsername } from '../services/usernames.ts';
 import { requireUser } from '../lib/http.ts';
 import { safeEqual } from './private.ts';
 import { config } from '../config.ts';
@@ -198,6 +199,13 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { id } = parse(idParam, req.params);
     const b = parse(z.object({ tags: z.array(z.string().max(40)).max(20) }), req.body);
     return { tags: setTags(db, await me(req), id, b.tags, req.ip) };
+  });
+
+  app.post('/admin/users/:id/username/reset', async (req) => {
+    const { id } = parse(idParam, req.params);
+    const b = parse(z.object({ reason: text(200).refine((r) => r.trim().length >= 3, 'Give a reason (3+ characters)') }), req.body);
+    resetUsername(db, id, await me(req), b.reason, req.ip);
+    return { ok: true };
   });
 
   // ---------- Support inbox (staff) ----------

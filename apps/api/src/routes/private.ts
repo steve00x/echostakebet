@@ -20,6 +20,7 @@ import { placeJackpotBet } from '../services/jackpots.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
 import { deletePhoto, getPhoto, savePhoto, setAvatar } from '../services/avatars.ts';
+import { checkUsername, setUsername } from '../services/usernames.ts';
 import { changePassword, deleteAccount, disableTotp, enableTotp, startTotpSetup, totpStatus } from '../services/auth.ts';
 import { userStats } from '../services/stats.ts';
 import { addFavorite, feed, listFavorites, removeFavorite } from '../services/favorites.ts';
@@ -47,6 +48,17 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ---- Account ----
   app.get('/me', async (req) => ({ user: profile(db, await requireUser(req)) }));
+
+  // ---- Username: shown to other players instead of the masked number ----
+  app.get('/me/username/check', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
+    const userId = await requireUser(req);
+    return checkUsername(db, userId, parse(z.object({ name: z.string().max(40) }), req.query).name);
+  });
+  app.put('/me/username', { config: { rateLimit: { max: 10, timeWindow: '1 hour' } } }, async (req) => {
+    const userId = await requireUser(req);
+    setUsername(db, userId, parse(z.object({ username: z.string().max(40) }), req.body).username, req.ip);
+    return { user: profile(db, userId) };
+  });
 
   // ---- Profile picture: a built-in avatar (public) and an optional private photo ----
   app.put('/me/avatar', async (req) => {

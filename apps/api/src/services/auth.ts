@@ -249,6 +249,7 @@ export async function deleteAccount(db: DB, userId: number, password: string, ba
   tx(db, () => {
     run(db, 'UPDATE users SET deleted_at = ?, phone = ? WHERE id = ?', now, `deleted:${userId}:${now}`, userId);
     run(db, 'DELETE FROM user_photos WHERE user_id = ?', userId);
+    run(db, 'UPDATE users SET username = NULL WHERE id = ?', userId); // the name is free for someone else
     revokeAll(db, userId);
   });
   audit(db, userId, 'account_deleted', null, ip, now);

@@ -319,6 +319,9 @@ function migrate(db: DB): void {
 
   // ---- Player profile: notes and tags ----
   addColumn('users', 'tags', 'TEXT'); // JSON string[]
+  addColumn('users', 'username', 'TEXT'); // shown to other players instead of the masked number
+  addColumn('users', 'username_changed_at', 'INTEGER');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE) WHERE username IS NOT NULL');
   addColumn('users', 'avatar', 'TEXT'); // a built-in avatar key; null = the default for the account
   // A photo the player uploaded: private, shown only to that player.
   db.exec(`CREATE TABLE IF NOT EXISTS user_photos (

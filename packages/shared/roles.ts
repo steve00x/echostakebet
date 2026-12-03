@@ -61,7 +61,7 @@ export function permissionFor(method: string, path: string): Permission {
   const w = method !== 'GET';
   if (p.startsWith('/admin/overview') || p === '/admin/health') return 'overview';
   if (/^\/admin\/(finance|reconciliation|mpesa\/balance)/.test(p)) return 'finance';
-  if (/^\/admin\/users\/\d+\/(suspend|adjust|free-bets|tags)/.test(p)) return 'players.manage';
+  if (/^\/admin\/users\/\d+\/(suspend|adjust|free-bets|tags|username)/.test(p)) return 'players.manage';
   if (p.startsWith('/admin/users')) return 'players';
   if (p.startsWith('/admin/bets')) return 'bets';
   if (p.startsWith('/admin/risk')) return 'risk';

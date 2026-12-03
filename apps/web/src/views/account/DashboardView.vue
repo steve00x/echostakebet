@@ -10,6 +10,7 @@ import RecentlyViewed from '@/components/ui/RecentlyViewed.vue';
 import TeamCrest from '@/components/sports/TeamCrest.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import ProfilePicture from '@/components/ProfilePicture.vue';
+import UsernameSheet from '@/components/UsernameSheet.vue';
 import { get } from '@/api/client';
 import type { Bet, MatchDTO, UserStats } from '@/api/types';
 import { useAuth } from '@/stores/auth';
@@ -23,6 +24,7 @@ const ui = useUi();
 const router = useRouter();
 const stats = ref<UserStats | null>(null);
 const picOpen = ref(false);
+const nameOpen = ref(false);
 const recent = ref<Bet[] | null>(null);
 const fav = useFavorites();
 const notes = useNotifications();
@@ -75,7 +77,10 @@ async function logout() {
       </button>
       <div class="me-txt">
         <span class="eyebrow">{{ $t('Dashboard') }}</span>
-        <h1>Hi, {{ auth.user.phone.slice(0, 4) }}•••{{ auth.user.phone.slice(-3) }}</h1>
+        <h1>{{ $t('Hi, {name}', { name: auth.user.username ?? `${auth.user.phone.slice(0, 4)}•••${auth.user.phone.slice(-3)}` }) }}</h1>
+        <button type="button" class="name-btn" @click="nameOpen = true">
+          <AppIcon name="edit" :size="13" /> {{ auth.user.username ? $t('Change username') : $t('Choose a username') }}
+        </button>
       </div>
       <div class="head-actions">
         <RouterLink v-if="auth.user.role === 'admin'" to="/admin" class="btn btn-violet btn-sm"><AppIcon name="shield" :size="16" /> {{ $t('Admin') }}</RouterLink>
@@ -190,6 +195,7 @@ async function logout() {
       </RouterLink>
     </nav>
     <ProfilePicture v-model:open="picOpen" />
+    <UsernameSheet v-model:open="nameOpen" />
   </div>
 </template>
 
@@ -218,6 +224,18 @@ async function logout() {
   background: var(--coral);
   color: var(--coral-ink);
   box-shadow: 0 0 0 2px var(--surface);
+}
+.name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--coral);
+  font-weight: 700;
+  font-size: var(--fs-sm);
 }
 .me-txt {
   flex: 1;

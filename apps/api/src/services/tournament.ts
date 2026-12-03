@@ -5,7 +5,8 @@
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { getSettings } from './settings.ts';
 import { awardFreeBet } from './bonuses.ts';
-import { maskPhone } from '../../../../packages/shared/phone.ts';
+import { avatarOf } from '../../../../packages/shared/avatars.ts';
+import { displayName } from './usernames.ts';
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -21,8 +22,8 @@ export function weekStart(now: number): number {
 function ranking(db: DB, from: number, to: number, minStake: number, limit: number): Row[] {
   return all(
     db,
-    `SELECT user_id, cashout_at, stake, created_at, phone FROM (
-       SELECT cb.user_id, cb.cashout_at, cb.stake, cb.created_at, u.phone,
+    `SELECT user_id, cashout_at, stake, created_at, phone, username, avatar FROM (
+       SELECT cb.user_id, cb.cashout_at, cb.stake, cb.created_at, u.phone, u.username, u.avatar,
               ROW_NUMBER() OVER (PARTITION BY cb.user_id ORDER BY cb.cashout_at DESC, cb.created_at ASC, cb.id ASC) AS rn
          FROM crash_bets cb JOIN users u ON u.id = cb.user_id
         WHERE cb.status = 'cashed_out' AND cb.cashout_at > 1 AND cb.stake >= ? AND cb.created_at >= ? AND cb.created_at < ?
@@ -38,7 +39,7 @@ export function tournament(db: DB, userId: number | null, now = Date.now()) {
   const prizes = s.crashTournamentPrizesKes.map((k) => k * 100);
   const rows = ranking(db, start, start + WEEK, minStake, Math.max(20, prizes.length));
   const leaderboard = rows.map((r, i) => ({
-    rank: i + 1, player: maskPhone(r.phone), best: r.cashout_at as number, at: r.created_at as number,
+    rank: i + 1, player: displayName(r), avatar: avatarOf(r.user_id, r.avatar), best: r.cashout_at as number, at: r.created_at as number,
     prize: prizes[i] ?? 0, me: r.user_id === userId,
   }));
   let me: { rank: number | null; best: number | null } | null = null;
@@ -54,7 +55,7 @@ export function tournament(db: DB, userId: number | null, now = Date.now()) {
   }
   const prev = start - WEEK;
   const lastWeek = ranking(db, prev, start, minStake, prizes.length).map((r, i) => ({
-    rank: i + 1, player: maskPhone(r.phone), best: r.cashout_at as number, prize: prizes[i] ?? 0,
+    rank: i + 1, player: displayName(r), avatar: avatarOf(r.user_id, r.avatar), best: r.cashout_at as number, prize: prizes[i] ?? 0,
   }));
   return {
     enabled: s.crashTournamentEnabled,

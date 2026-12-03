@@ -9,6 +9,10 @@ export interface User {
   permissions?: import('@shared/roles').Permission[];
   /** Two-step login (authenticator app) is on. */
   twoStep?: boolean;
+  /** Shown to other players instead of the masked number (null until chosen). */
+  username?: string | null;
+  /** When the username can next be changed (null = now). */
+  usernameChangeAt?: number | null;
   /** Built-in avatar key: what other players see. */
   avatar?: string;
   /** When the player last uploaded a private photo (null = none). */

@@ -2,6 +2,7 @@
 // Weekly Crash tournament: best single cash-out of the week wins free bets.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
+import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import { get } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { countdown, formatKES } from '@/utils/format';
@@ -9,9 +10,9 @@ import { band } from './types';
 
 interface Tour {
   enabled: boolean; weekStart: number; endsAt: number; minStake: number; prizes: number[]; serverNow: number;
-  leaderboard: { rank: number; player: string; best: number; prize: number; me: boolean }[];
+  leaderboard: { rank: number; player: string; avatar?: string; best: number; prize: number; me: boolean }[];
   me: { rank: number | null; best: number | null } | null;
-  lastWeek: { rank: number; player: string; best: number; prize: number }[];
+  lastWeek: { rank: number; player: string; avatar?: string; best: number; prize: number }[];
 }
 const auth = useAuth();
 const t = ref<Tour | null>(null);
@@ -74,6 +75,7 @@ const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' 
       <div v-if="!t.leaderboard.length" class="empty small">{{ $t('No qualifying cash-outs yet. Be the first!') }}</div>
       <div v-for="r in t.leaderboard" :key="r.rank" class="row" :class="{ me: r.me, prize: r.prize > 0 }">
         <span class="rank num" :class="`r${r.rank}`">{{ r.rank }}</span>
+        <PlayerAvatar :avatar="r.avatar" :size="30" :ring="r.rank === 1" />
         <span class="who"><strong>{{ r.player }}</strong><span v-if="r.prize" class="small muted">{{ $t('{place} prize: {prize}', { place: ord(r.rank), prize: formatKES(r.prize) }) }}</span></span>
         <span class="hchip num" :class="band(r.best)">{{ r.best.toFixed(2) }}x</span>
       </div>
@@ -82,6 +84,7 @@ const ord = (n: number) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' 
       <div v-if="!t.lastWeek.length" class="empty small">{{ $t('No winners last week.') }}</div>
       <div v-for="r in t.lastWeek" :key="r.rank" class="row prize">
         <span class="rank num" :class="`r${r.rank}`">{{ r.rank }}</span>
+        <PlayerAvatar :avatar="r.avatar" :size="30" :ring="r.rank === 1" />
         <span class="who"><strong>{{ r.player }}</strong><span class="small muted">{{ $t('Won {prize}', { prize: formatKES(r.prize) }) }}</span></span>
         <span class="hchip num" :class="band(r.best)">{{ r.best.toFixed(2) }}x</span>
       </div>

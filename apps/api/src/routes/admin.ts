@@ -57,8 +57,9 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
     const params: (string | number)[] = [];
     if (q.q) {
       const digits = q.q.replace(/\D/g, '').replace(/^0/, '');
-      where.push('(u.phone LIKE ? OR u.id = ?)');
-      params.push(`%${digits}%`, Number(q.q) || -1);
+      // Phone digits, account id, or (part of) a username.
+      where.push("((? != '' AND u.phone LIKE ?) OR u.id = ? OR u.username LIKE ? ESCAPE '\\')");
+      params.push(digits, `%${digits}%`, Number(q.q) || -1, `%${q.q.replace(/[%_\\]/g, (c) => '\\' + c)}%`);
     }
     if (q.status === 'suspended') where.push('u.suspended_at IS NOT NULL');
     if (q.status === 'admin') where.push("u.role = 'admin'");
@@ -75,7 +76,7 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
     return {
       total,
       users: rows.map((u) => ({
-        id: u.id, phone: localPhone(u.phone), role: u.role, verified: !!u.verified, suspended: !!u.suspended_at,
+        id: u.id, phone: localPhone(u.phone), username: u.username ?? null, role: u.role, verified: !!u.verified, suspended: !!u.suspended_at,
         balance: u.balance, bets: u.bets, staked: u.staked, createdAt: u.created_at,
       })),
     };
@@ -88,7 +89,7 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!u) throw notFound('User not found');
     return {
       user: {
-        id: u.id, phone: localPhone(u.phone), role: u.role, verified: !!u.verified, createdAt: u.created_at,
+        id: u.id, phone: localPhone(u.phone), username: u.username ?? null, role: u.role, verified: !!u.verified, createdAt: u.created_at,
         suspended: !!u.suspended_at, suspendedReason: u.suspended_reason, excludedUntil: u.excluded_until,
         dailyDepositLimit: u.daily_deposit_limit, balance: balance(db, u.id),
       },

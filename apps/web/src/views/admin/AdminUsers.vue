@@ -5,7 +5,7 @@ import AdminPager from './AdminPager.vue';
 import { usePaged } from './usePaged';
 import { dateTime, formatKES } from '@/utils/format';
 
-interface Row { id: number; phone: string; role: string; verified: boolean; suspended: boolean; balance: number; bets: number; staked: number; createdAt: number }
+interface Row { id: number; phone: string; username: string | null; role: string; verified: boolean; suspended: boolean; balance: number; bets: number; staked: number; createdAt: number }
 
 const router = useRouter();
 const q = ref('');
@@ -18,7 +18,7 @@ const list = usePaged<Row>(() => `/admin/users?status=${status.value}${applied.v
   <section class="card">
     <div class="toolbar">
       <form class="search" @submit.prevent="applied = q.trim()">
-        <input v-model="q" class="input" placeholder="Search phone or user ID" aria-label="Search users" />
+        <input v-model="q" class="input" placeholder="Search phone, username or user ID" aria-label="Search users" />
         <button class="btn btn-sm">Search</button>
       </form>
       <div class="seg">
@@ -36,7 +36,7 @@ const list = usePaged<Row>(() => `/admin/users?status=${status.value}${applied.v
         <tbody>
           <tr v-for="u in list.items.value ?? []" :key="u.id" class="clickable" tabindex="0" @click="router.push(`/admin/users/${u.id}`)" @keydown.enter="router.push(`/admin/users/${u.id}`)">
             <td class="num">#{{ u.id }}</td>
-            <td><strong>{{ u.phone }}</strong></td>
+            <td><strong>{{ u.phone }}</strong><span v-if="u.username" class="muted small"> · {{ u.username }}</span></td>
             <td>
               <span v-if="u.suspended" class="status-pill suspended">Suspended</span>
               <span v-else-if="u.role === 'admin'" class="status-pill admin">Admin</span>
