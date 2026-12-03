@@ -1,7 +1,8 @@
 // EchoStake service worker: makes the app installable and keeps it usable on a
 // flaky connection. Live data (API, sockets) is never cached.
 // v5: drops copies of ngrok's warning page that v4 could have saved as the app.
-const VERSION = 'es-v8';
+// v9: drops HTML pages an older server sent in place of new scripts.
+const VERSION = 'es-v9';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];
@@ -13,6 +14,8 @@ const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png',
 const BYPASS = { 'ngrok-skip-browser-warning': '1' };
 const isTunnelPage = (res) => !!res && res.headers.has('ngrok-error-code');
 const cacheable = (res) => res && res.ok && !isTunnelPage(res);
+/** A build file is only kept if it really is one (never an HTML page sent in its place). */
+const isAsset = (res) => cacheable(res) && !/text\/html/i.test(res.headers.get('content-type') || '');
 
 /** Fetch from the network with the tunnel header (same-origin only). */
 function net(req) {
@@ -110,7 +113,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       caches.match(req).then(
         (hit) => hit || net(req).then((res) => {
-          if (cacheable(res)) caches.open(ASSETS).then((c) => c.put(req, res.clone()));
+          if (isAsset(res)) caches.open(ASSETS).then((c) => c.put(req, res.clone()));
           return res;
         }),
       ),

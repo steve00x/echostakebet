@@ -99,7 +99,10 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
     // and gets its own link-preview tags.
     await app.register(fastifyStatic, {
       root: dist,
-      wildcard: false,
+      // Look files up on every request: a new web build must be served without
+      // restarting the API (with wildcard: false only files present at start-up
+      // were routed, and newer ones got the HTML page instead of the script).
+      wildcard: true,
       maxAge: '1h',
       index: false,
       setHeaders: (res, path) => {
@@ -115,9 +118,19 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
       if (mtime !== template.mtime) template = { mtime, html: readFileSync(indexFile, 'utf8') };
       return template.html;
     };
+    // "/" is a folder to the file server, so the home page has its own route.
+    app.get('/', (req, reply) =>
+      reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(renderIndex(page(), pageMeta(ctx.db, req.url), req.url, config.publicBaseUrl)),
+    );
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/') || req.method !== 'GET') {
         return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      }
+      // A missing file (an old build's script, an icon) is a real 404, never the
+      // app page: HTML in place of a script breaks the app and gets cached as it.
+      const path = req.url.split('?')[0]!;
+      if (path.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(path)) {
+        return reply.status(404).header('cache-control', 'no-store').type('text/plain; charset=utf-8').send('Not found');
       }
       const html = renderIndex(page(), pageMeta(ctx.db, req.url), req.url, config.publicBaseUrl);
       return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(html);

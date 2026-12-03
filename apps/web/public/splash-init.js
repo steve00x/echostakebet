@@ -4,7 +4,9 @@
 (function () {
   try {
     var app = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-    if (!navigator.webdriver && (app || !sessionStorage.getItem('es.splash'))) {
+    // The app reloading itself for a new version is not a launch: no opening screen.
+    var selfReload = Date.now() - Number(sessionStorage.getItem('es.reloaded') || 0) < 30000;
+    if (!navigator.webdriver && !selfReload && (app || !sessionStorage.getItem('es.splash'))) {
       document.documentElement.classList.add('splash-on');
       sessionStorage.setItem('es.splash', '1');
     }

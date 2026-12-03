@@ -52,3 +52,22 @@ router.onError((err) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
 });
+
+// Tabs open instantly: once the app is up and idle, fetch the main screens'
+// code in the background, one at a time so the player's own taps go first.
+// Skipped when the phone asks to save data.
+const WARM = ['sports', 'sport', 'live', 'match', 'betslip', 'mybets', 'games', 'crash', 'casino', 'account', 'deposit', 'withdraw', 'virtuals', 'search'];
+function warmTabs() {
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (conn?.saveData) return;
+  const loaders = WARM.map((n) => router.getRoutes().find((r) => r.name === n)?.components?.default)
+    .filter((c): c is () => Promise<unknown> => typeof c === 'function');
+  const next = () => {
+    const load = loaders.shift();
+    if (!load) return;
+    load().catch(() => undefined).finally(() => setTimeout(next, 150));
+  };
+  next();
+}
+const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+router.isReady().then(() => setTimeout(() => (idle ? idle(warmTabs, { timeout: 4000 }) : warmTabs()), 2500));

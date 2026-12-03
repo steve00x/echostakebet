@@ -19,6 +19,8 @@ export default defineConfig({
       '/socket.io': { target: api, ws: true },
     },
   },
-  build: { target: 'es2022', sourcemap: false },
+  // Old builds' files stay (pruned after a week by scripts/prune-assets.mjs) so an
+  // open app from an earlier release can still load its screens.
+  build: { target: 'es2022', sourcemap: false, emptyOutDir: false },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 });
