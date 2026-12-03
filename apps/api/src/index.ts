@@ -3,6 +3,7 @@ import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
 import { typingTargets } from './services/chat.ts';
+import { poolTick } from './services/pool.ts';
 import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
@@ -103,6 +104,9 @@ bus.on('notify', ({ userId, event, notification }) => {
 bus.on('chat', ({ userIds, event, payload }) => {
   for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
 });
+bus.on('pool', ({ userIds, event, payload }) => {
+  for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
+});
 bus.on('odds', (u) => io.emit('odds', u));
 bus.on('matches', (u) => io.emit('matches', u));
 bus.on('crash:state', (s) => io.emit('crash:state', s));
@@ -110,6 +114,15 @@ bus.on('crash:players', (p) => io.emit('crash:players', p));
 
 const engine = new Engine(db);
 engine.start();
+// Pool: the computer's turns, turn clocks, Quick Match fallbacks and tournaments.
+const poolTimer = setInterval(() => {
+  try {
+    poolTick(db);
+  } catch (e) {
+    console.error('[pool] tick failed', e);
+  }
+}, 1000);
+poolTimer.unref?.();
 crash.start();
 virtuals.start();
 feed?.start();

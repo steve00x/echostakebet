@@ -437,6 +437,81 @@ function migrate(db: DB): void {
   addColumn('users', 'chat_ban_reason', 'TEXT');
   addColumn('users', 'chat_accepted_at', 'INTEGER');
   addColumn('users', 'chat_findable_by_phone', 'INTEGER NOT NULL DEFAULT 1'); // can others find you by your full number // when they read and accepted how chat works
+  // ---- EchoStake Pool (free: XP, coins for looks, rankings) ----
+  db.exec(`CREATE TABLE IF NOT EXISTS pool_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    xp INTEGER NOT NULL DEFAULT 0,
+    coins INTEGER NOT NULL DEFAULT 0,
+    rating INTEGER NOT NULL DEFAULT 1200,
+    wins INTEGER NOT NULL DEFAULT 0,
+    losses INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    best_streak INTEGER NOT NULL DEFAULT 0,
+    pots INTEGER NOT NULL DEFAULT 0,
+    shots INTEGER NOT NULL DEFAULT 0,
+    practice_shots INTEGER NOT NULL DEFAULT 0,
+    practice_pots INTEGER NOT NULL DEFAULT 0,
+    owned TEXT NOT NULL DEFAULT '[]',
+    equipped TEXT NOT NULL DEFAULT '{}',
+    achievements TEXT NOT NULL DEFAULT '[]',
+    updated_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS pool_matches (
+    id INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('quick', 'friends', 'tournament')),
+    status TEXT NOT NULL CHECK (status IN ('waiting', 'playing', 'finished', 'cancelled')),
+    code TEXT UNIQUE,
+    p1 INTEGER REFERENCES users(id),
+    p2 INTEGER REFERENCES users(id),
+    bot1 TEXT,
+    bot2 TEXT,
+    bot_level INTEGER,
+    state TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    turn_started_at INTEGER,
+    winner INTEGER,
+    end_reason TEXT,
+    tournament_id INTEGER,
+    round INTEGER,
+    slot INTEGER,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS pool_matches_status ON pool_matches(status, mode)');
+  db.exec('CREATE INDEX IF NOT EXISTS pool_matches_p1 ON pool_matches(p1, id)');
+  db.exec('CREATE INDEX IF NOT EXISTS pool_matches_p2 ON pool_matches(p2, id)');
+  db.exec(`CREATE TABLE IF NOT EXISTS pool_shots (
+    id INTEGER PRIMARY KEY,
+    match_id INTEGER NOT NULL REFERENCES pool_matches(id),
+    seq INTEGER NOT NULL,
+    player INTEGER NOT NULL,
+    shot TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS pool_tournaments (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    prize INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'running', 'finished')),
+    round INTEGER NOT NULL DEFAULT 0,
+    winner_user INTEGER,
+    winner_name TEXT,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS pool_tournament_players (
+    tournament_id INTEGER NOT NULL REFERENCES pool_tournaments(id),
+    seat INTEGER NOT NULL,
+    user_id INTEGER REFERENCES users(id),
+    bot TEXT,
+    out_round INTEGER,
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (tournament_id, seat)
+  )`);
   // A photo the player uploaded: private, shown only to that player.
   db.exec(`CREATE TABLE IF NOT EXISTS user_photos (
     user_id INTEGER PRIMARY KEY REFERENCES users(id),

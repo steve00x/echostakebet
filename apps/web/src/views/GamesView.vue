@@ -62,6 +62,13 @@ const kickIn = computed(() => {
         <div class="info"><strong>{{ $t('Virtual football') }}</strong><span class="small muted">{{ kickIn ? $t('Next kick-off in {t}', { t: kickIn }) : $t('A new round every 3 minutes') }}</span></div>
       </RouterLink>
 
+      <RouterLink to="/pool" class="tile pool">
+        <div class="art" aria-hidden="true">
+          <span class="felt"><i class="pk p1" /><i class="pk p2" /><i class="pk p3" /><i class="pk p4" /><i class="pk p5" /><i class="pk p6" /><b class="bl b8" /><b class="bl bc" /><b class="bl by" /><b class="bl bs" /></span>
+        </div>
+        <div class="info"><strong>{{ $t('Pool') }} <span class="new">{{ $t('New') }}</span></strong><span class="small muted">{{ $t('3D 8-ball: quick matches, friends, tournaments') }}</span></div>
+      </RouterLink>
+
       <RouterLink to="/ludo" class="tile ludo">
         <div class="art" aria-hidden="true">
           <span class="lboard"><i class="q r" /><i class="q g" /><i class="q b" /><i class="q y" /><b class="tk tr" /><b class="tk ty" /></span>
@@ -269,6 +276,59 @@ const kickIn = computed(() => {
   70% { transform: rotate(-20deg) translateY(-14px); }
   85% { transform: rotate(12deg) translateY(0); }
 }
+.pool .art {
+  background: radial-gradient(circle at 50% 40%, rgba(214, 180, 106, 0.25), #101412 70%);
+}
+.felt {
+  position: relative;
+  width: 82%;
+  height: 64%;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 50%, #0a7a50, #075b3c);
+  border: 7px solid #101412;
+  box-shadow: 0 0 0 1px #d6b46a, 0 10px 24px rgb(0 0 0 / 0.45);
+}
+.pk {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #030404;
+}
+.p1 { left: 0; top: 0; }
+.p2 { left: 50%; top: 0; }
+.p3 { left: 100%; top: 0; }
+.p4 { left: 0; top: 100%; }
+.p5 { left: 50%; top: 100%; }
+.p6 { left: 100%; top: 100%; }
+.bl {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  box-shadow: inset -2px -2px 3px rgb(0 0 0 / 0.35);
+}
+.b8 { left: 66%; top: 50%; background: #111; }
+.by { left: 72%; top: 38%; background: #f2b705; }
+.bs { left: 72%; top: 62%; background: #d4202a; }
+.bc { left: 22%; top: 50%; background: #fbf8ef; animation: cueroll 3.2s ease-in-out infinite; }
+@keyframes cueroll {
+  0%, 30% { left: 22%; }
+  55% { left: 60%; }
+  100% { left: 22%; }
+}
+.new {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #d6b46a;
+  color: #101412;
+  font-size: 10px;
+  font-weight: 900;
+  vertical-align: middle;
+}
 .ludo .art {
   background: linear-gradient(135deg, #2a1f45, #3b2a8f);
 }
@@ -385,6 +445,7 @@ const kickIn = computed(() => {
   .tk,
   .die,
   .cell.g,
+  .bc,
   .mini-wheel,
   .jp .art :deep(svg) {
     animation: none;

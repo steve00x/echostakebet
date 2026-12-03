@@ -24,7 +24,7 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
       </button>
       <span class="fab-label" :class="{ has: slip.count }">{{ $t('Slip') }}</span>
     </div>
-    <RouterLink to="/games" class="item" :class="{ on: on('/games') || on('/crash') || on('/virtuals') || on('/casino') || on('/ludo') }"><AppIcon name="gamepad" /><span>{{ $t('Games') }}</span></RouterLink>
+    <RouterLink to="/games" class="item" :class="{ on: on('/games') || on('/crash') || on('/virtuals') || on('/casino') || on('/ludo') || on('/pool') }"><AppIcon name="gamepad" /><span>{{ $t('Games') }}</span></RouterLink>
     <RouterLink :to="auth.loggedIn ? '/account' : '/login'" class="item" :class="{ on: on('/account') || on('/mybets') }">
       <PlayerAvatar v-if="auth.user" :avatar="auth.user.avatar" :photo="auth.photo" :size="24" class="me-av" /><AppIcon v-else name="user" /><span>{{ auth.loggedIn ? $t('Me') : $t('Log in') }}</span>
     </RouterLink>

@@ -201,6 +201,31 @@ export const sfx = {
   coins: () => fx((t) => {
     for (let i = 0; i < 8; i++) tone('sfx', 1800 + Math.random() * 1400, t + i * 0.05, 0.09, 'triangle', 0.04);
   }),
+  // ---- Pool (all synthesised: a cue tip, phenolic balls, rubber cushions, a pocket) ----
+  /** The cue tip striking the cue ball: a short woody knock, louder with power. */
+  poolCue: (power = 0.5) => fx((t) => {
+    const g = 0.06 + power * 0.14;
+    noise('sfx', t, 0.05, g, 'bandpass', 1200 + power * 900);
+    tone('sfx', 220 + power * 80, t, 0.06, 'triangle', g * 0.6, 140);
+  }),
+  /** Two balls colliding: a bright click; harder hits are louder and crisper. */
+  poolClack: (speed = 1) => fx((t) => {
+    const k = Math.max(0.05, Math.min(1, speed / 4));
+    noise('sfx', t, 0.035, 0.05 + k * 0.3, 'highpass', 2600 + k * 2400);
+    tone('sfx', 3400 + k * 900, t, 0.03, 'sine', 0.03 + k * 0.08, 2600);
+  }),
+  /** A ball against a cushion: a soft rubbery thump. */
+  poolRail: (speed = 1) => fx((t) => {
+    const k = Math.max(0.05, Math.min(1, speed / 4));
+    noise('sfx', t, 0.09, 0.04 + k * 0.14, 'lowpass', 700 + k * 600, 200);
+    tone('sfx', 130, t, 0.08, 'sine', 0.03 + k * 0.06, 80);
+  }),
+  /** Into a pocket: a hollow thud and a short roll. */
+  poolPocket: () => fx((t) => {
+    tone('sfx', 160, t, 0.16, 'sine', 0.16, 70);
+    noise('sfx', t + 0.02, 0.22, 0.08, 'bandpass', 500, 300);
+    for (let i = 0; i < 3; i++) noise('sfx', t + 0.12 + i * 0.07, 0.04, 0.03, 'bandpass', 900 - i * 120);
+  }),
   /** Referee whistle: kick-off or full time (long). */
   whistle: (long = false) => fx((t) => {
     const blasts = long ? [0, 0.32, 0.64] : [0];

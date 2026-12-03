@@ -32,6 +32,11 @@ const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: () => import('./views/auth/LoginView.vue'), meta: { title: 'Log in', guest: true } },
   { path: '/register', name: 'register', component: () => import('./views/auth/RegisterView.vue'), meta: { title: 'Join', guest: true } },
   { path: '/forgot-password', name: 'forgot', component: () => import('./views/auth/ForgotPasswordView.vue'), meta: { title: 'Reset password', guest: true } },
+  // EchoStake Pool (free 3D 8-ball)
+  { path: '/pool', name: 'pool', component: () => import('./views/pool/PoolLobby.vue'), meta: { title: 'Pool' } },
+  { path: '/pool/practice', name: 'pool-practice', component: () => import('./views/pool/PoolPracticeView.vue'), meta: { title: 'Pool practice' } },
+  { path: '/pool/match/:id(\\d+)', name: 'pool-match', component: () => import('./views/pool/PoolMatchView.vue'), meta: { title: 'Pool match', auth: true } },
+  { path: '/pool/:section(tournaments|leaderboard|cues|history)', name: 'pool-section', component: () => import('./views/pool/PoolSectionsView.vue'), meta: { title: 'Pool' } },
   { path: '/chat', name: 'chat', component: () => import('./views/ChatShell.vue'), meta: { title: 'Chat', auth: true } },
   { path: '/chat/:id(\\d+)', name: 'chat-room', component: () => import('./views/ChatShell.vue'), meta: { title: 'Chat', auth: true } },
   { path: '/mybets', name: 'mybets', component: () => import('./views/MyBetsView.vue'), meta: { title: 'My bets', auth: true } },

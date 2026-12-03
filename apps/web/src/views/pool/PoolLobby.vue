@@ -1,0 +1,638 @@
+<script setup lang="ts">
+// EchoStake Pool: the landing screen.
+import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import AppIcon from '@/components/AppIcon.vue';
+import BottomSheet from '@/components/BottomSheet.vue';
+import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import PoolTable from '@/components/pool/PoolTable.vue';
+import PoolBall from '@/components/pool/PoolBall.vue';
+import { ApiError, get, post } from '@/api/client';
+import { useAuth } from '@/stores/auth';
+import { useUi } from '@/stores/ui';
+import { usePool, type PoolMatch, type PoolPlayer } from '@/stores/pool';
+import { rack } from '@shared/pool';
+import { ACHIEVEMENTS, xpForLevel } from '@shared/pool-items';
+import { t } from '@/i18n';
+
+const auth = useAuth();
+const ui = useUi();
+const pool = usePool();
+const router = useRouter();
+const showBalls = rack();
+const busy = ref<string | null>(null);
+interface Past { id: number; mode: string; opponent: PoolPlayer | null; won: boolean; reason: string | null; myPots: number; theirPots: number; at: number }
+const recent = ref<Past[]>([]);
+
+onMounted(async () => {
+  if (!auth.loggedIn) return;
+  try {
+    await pool.loadMe();
+    recent.value = (await get<{ matches: Past[] }>('/pool/history')).matches.slice(0, 5);
+  } catch {
+    /* shown as empty */
+  }
+});
+
+const p = computed(() => pool.profile);
+const levelProgress = computed(() => {
+  if (!p.value) return 0;
+  const a = xpForLevel(p.value.level);
+  const b = xpForLevel(p.value.level + 1);
+  return Math.min(1, (p.value.xp - a) / (b - a));
+});
+const look = computed(() => ({ cloth: p.value?.equipped.cloth ?? 'cloth-emerald', cue: p.value?.equipped.cue ?? 'cue-maple', balls: p.value?.equipped.balls ?? 'balls-classic' }));
+
+function needLogin() {
+  if (auth.loggedIn) return false;
+  router.push({ name: 'login', query: { redirect: '/pool' } });
+  return true;
+}
+async function go(path: '/pool/quick' | '/pool/bot' | '/pool/rooms', key: string, body?: object) {
+  if (needLogin()) return;
+  busy.value = key;
+  try {
+    const { match } = await post<{ match: PoolMatch }>(path, body ?? {});
+    router.push(`/pool/match/${match.id}`);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not start a match'), 'error');
+  } finally {
+    busy.value = null;
+  }
+}
+const friendsOpen = ref(false);
+const rulesOpen = ref(false);
+const code = ref('');
+async function joinRoom() {
+  busy.value = 'join';
+  try {
+    const { match } = await post<{ match: PoolMatch }>('/pool/rooms/join', { code: code.value });
+    router.push(`/pool/match/${match.id}`);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('No room with that code'), 'error');
+  } finally {
+    busy.value = null;
+  }
+}
+const modes = computed(() => [
+  { key: 'quick', title: t('Quick Match'), sub: t('Matched in seconds, against a player or EchoBot'), icon: '⚡', click: () => go('/pool/quick', 'quick') },
+  { key: 'friends', title: t('Play with Friends'), sub: t('Private room with a code to share'), icon: '🤝', click: () => (needLogin() ? null : (friendsOpen.value = true)) },
+  { key: 'tour', title: t('Tournaments'), sub: t('8-player knockout cups, win coins and the crown'), icon: '👑', click: () => router.push('/pool/tournaments') },
+  { key: 'practice', title: t('Practice Mode'), sub: t('Free play with aiming help and shot stats'), icon: '🎯', click: () => router.push('/pool/practice') },
+  { key: 'board', title: t('Leaderboard'), sub: t('Daily, weekly and all-time rankings'), icon: '🏆', click: () => router.push('/pool/leaderboard') },
+  { key: 'cues', title: t('Cue Collection'), sub: t('Cues, cloths and ball sets to unlock'), icon: '✨', click: () => router.push('/pool/cues') },
+]);
+const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
+</script>
+
+<template>
+  <div class="pool-lobby">
+    <div class="glow g1" aria-hidden="true" />
+    <div class="glow g2" aria-hidden="true" />
+
+    <section class="hero">
+      <div class="copy">
+        <span class="brand"><span class="mark">🎱</span> EchoStake <b>Pool</b></span>
+        <h1>{{ $t('Eight-ball, played beautifully.') }}</h1>
+        <p class="tag">{{ $t('Real 3D table, real physics, fair play: every shot is checked by our server.') }}</p>
+
+        <div v-if="p" class="me">
+          <PlayerAvatar :avatar="p.avatar" :photo="auth.photo" :size="54" ring />
+          <div class="me-txt">
+            <strong>{{ p.name }}</strong>
+            <span class="lvl-row">
+              <span class="lvl">{{ $t('Level {n}', { n: p.level }) }}</span>
+              <span class="xpbar"><span :style="{ width: `${levelProgress * 100}%` }" /></span>
+            </span>
+            <span class="chips small">
+              <span class="chip-g">🪙 <b class="num">{{ p.coins.toLocaleString() }}</b></span>
+              <span class="chip-g">⭐ <b class="num">{{ p.rating }}</b></span>
+              <span class="chip-g">{{ p.wins }}W · {{ p.losses }}L</span>
+              <span v-if="p.streak >= 2" class="chip-g hot">🔥 {{ p.streak }}</span>
+            </span>
+          </div>
+        </div>
+        <div v-else-if="!auth.loggedIn" class="me guest small">{{ $t('Log in to play matches, earn coins and climb the rankings. Practice is open to everyone.') }}</div>
+
+        <RouterLink v-if="pool.current && pool.current.status !== 'finished'" :to="`/pool/match/${pool.current.id}`" class="resume">
+          <span class="live-dot" /> {{ pool.current.status === 'waiting' ? $t('Back to your waiting room') : $t('Resume your match') }}
+          <AppIcon name="chevron-right" :size="16" />
+        </RouterLink>
+
+        <button class="play-now" :disabled="busy === 'quick'" :aria-busy="busy === 'quick'" @click="go('/pool/quick', 'quick')">
+          <span class="shine" aria-hidden="true" />
+          <span class="pn-main">{{ $t('PLAY NOW') }}</span>
+          <span class="pn-sub">{{ $t('Quick Match · free') }}</span>
+        </button>
+        <button class="link-btn small" @click="rulesOpen = true"><AppIcon name="info" :size="14" /> {{ $t('How to play 8-ball') }}</button>
+      </div>
+
+      <div class="stage">
+        <div class="frame">
+          <PoolTable :balls="showBalls" :look="look" :can-shoot="false" showcase />
+        </div>
+      </div>
+    </section>
+
+    <section class="modes">
+      <button v-for="m in modes" :key="m.key" class="mode" :class="m.key" :disabled="busy === m.key" @click="m.click()">
+        <span class="mi">{{ m.icon }}</span>
+        <span class="mt"><strong>{{ m.title }}</strong><span class="small">{{ m.sub }}</span></span>
+        <AppIcon name="chevron-right" :size="18" class="mc" />
+      </button>
+    </section>
+
+    <section v-if="auth.loggedIn" class="lower">
+      <div class="panel">
+        <h2>{{ $t('Recent matches') }}</h2>
+        <div v-if="!recent.length" class="empty-p small">
+          <PoolBall :n="8" :size="34" />
+          <span>{{ $t('No matches yet. Hit PLAY NOW: your first opponent is seconds away.') }}</span>
+        </div>
+        <div v-for="r in recent" :key="r.id" class="hrow">
+          <PlayerAvatar :avatar="r.opponent?.avatar ?? 'a12'" :size="30" />
+          <span class="hn"><strong>{{ r.opponent?.name ?? '?' }}</strong><span class="small muted">{{ ago(r.at) }} · {{ r.myPots }}-{{ r.theirPots }}</span></span>
+          <span class="res" :class="r.won ? 'w' : 'l'">{{ r.won ? $t('WIN') : $t('LOSS') }}</span>
+        </div>
+      </div>
+      <div v-if="p" class="panel">
+        <h2>{{ $t('Achievements') }}</h2>
+        <div class="badges">
+          <span v-for="a in ACHIEVEMENTS" :key="a.id" class="badge" :class="{ got: p.achievements.includes(a.id) }" :title="`${a.name}: ${a.text}`">
+            <span class="bi">{{ a.icon }}</span><span class="bn small">{{ $t(a.name) }}</span>
+          </span>
+        </div>
+        <p class="small muted acc">{{ p.accuracy !== null ? $t('Shot accuracy: {n}%', { n: p.accuracy }) : $t('Play a match to see your shot accuracy.') }}</p>
+      </div>
+    </section>
+
+    <p class="small muted fine">{{ $t('Free to play. Coins are earned by playing and unlock looks only: they can not be bought or cashed out.') }}</p>
+
+    <BottomSheet v-model:open="friendsOpen" :title="$t('Play with Friends')">
+      <div class="sheet">
+        <button class="btn btn-primary btn-block big" :disabled="busy === 'room'" @click="go('/pool/rooms', 'room')">{{ $t('Create a private room') }}</button>
+        <p class="small muted">{{ $t('You get a code to send your friend, or invite them straight from chat.') }}</p>
+        <form class="join" @submit.prevent="joinRoom">
+          <input v-model="code" class="input num" maxlength="8" :placeholder="$t('Room code')" autocomplete="off" @input="code = code.toUpperCase().replace(/\s+/g, '')" />
+          <button class="btn btn-ghost" type="submit" :disabled="code.length < 4 || busy === 'join'">{{ $t('Join') }}</button>
+        </form>
+      </div>
+    </BottomSheet>
+
+    <BottomSheet v-model:open="rulesOpen" :title="$t('How to play 8-ball')">
+      <ol class="rules">
+        <li>{{ $t('Break from behind the line. Then the first ball you pot decides your group: solids (1-7) or stripes (9-15).') }}</li>
+        <li>{{ $t('Pot your group, then the 8 ball to win. Pot the 8 early and you lose.') }}</li>
+        <li>{{ $t('Each shot must hit one of your balls first, and then a ball must reach a cushion or drop.') }}</li>
+        <li>{{ $t('A foul (cue ball potted, wrong ball first, nothing hit) gives your opponent ball in hand.') }}</li>
+        <li>{{ $t('You have {n} seconds for each shot. Drag on the table to aim, set power and spin, then SHOOT.', { n: 40 }) }}</li>
+      </ol>
+    </BottomSheet>
+  </div>
+</template>
+
+<style scoped>
+.pool-lobby {
+  --em: #075b3c;
+  --bk: #101412;
+  --gd: #d6b46a;
+  --iv: #f5f1e7;
+  --mi: #39dda0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+  border-radius: 28px;
+  background: radial-gradient(120% 80% at 80% 0%, rgba(7, 91, 60, 0.55), transparent 60%), linear-gradient(180deg, #0c100e, var(--bk));
+  color: var(--iv);
+  overflow: hidden;
+  isolation: isolate;
+}
+.glow {
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.5;
+  pointer-events: none;
+}
+.g1 {
+  width: 420px;
+  height: 420px;
+  right: -120px;
+  top: -140px;
+  background: rgba(57, 221, 160, 0.25);
+}
+.g2 {
+  width: 360px;
+  height: 360px;
+  left: -160px;
+  bottom: -160px;
+  background: rgba(214, 180, 106, 0.18);
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 24px;
+  align-items: center;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(245, 241, 231, 0.75);
+}
+.brand b {
+  color: var(--gd);
+}
+.mark {
+  font-size: 18px;
+}
+h1 {
+  margin: 8px 0 6px;
+  font-family: var(--display);
+  font-size: clamp(28px, 4.2vw, 46px);
+  line-height: 1.05;
+  background: linear-gradient(180deg, #fff, #e8dcc0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.tag {
+  margin: 0 0 16px;
+  color: rgba(245, 241, 231, 0.7);
+  max-width: 460px;
+}
+.me {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(16, 20, 18, 0.85), rgba(7, 91, 60, 0.35));
+  border: 1px solid rgba(214, 180, 106, 0.25);
+}
+.me.guest {
+  color: rgba(245, 241, 231, 0.75);
+}
+.me-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.me-txt strong {
+  font-size: 17px;
+}
+.lvl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lvl {
+  color: var(--gd);
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.xpbar {
+  flex: 1;
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(245, 241, 231, 0.12);
+  overflow: hidden;
+}
+.xpbar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--mi), var(--gd));
+  border-radius: 4px;
+}
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip-g {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 241, 231, 0.08);
+  border: 1px solid rgba(245, 241, 231, 0.1);
+}
+.chip-g b {
+  color: var(--gd);
+}
+.chip-g.hot {
+  border-color: rgba(224, 83, 58, 0.5);
+  color: #ffb199;
+}
+.resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(57, 221, 160, 0.12);
+  border: 1px solid rgba(57, 221, 160, 0.45);
+  color: var(--mi);
+  font-weight: 800;
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mi);
+  box-shadow: 0 0 10px var(--mi);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.play-now {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 400px);
+  min-height: 82px;
+  border: 0;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #f3dc9c 0%, var(--gd) 42%, #a9873d 100%);
+  color: var(--bk);
+  box-shadow: 0 16px 40px rgba(214, 180, 106, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.35) inset, 0 -4px 0 rgba(0, 0, 0, 0.18) inset;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.2s;
+}
+.play-now:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 22px 48px rgba(214, 180, 106, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.4) inset;
+}
+.play-now:active {
+  transform: scale(0.98);
+}
+.pn-main {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+.pn-sub {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.7;
+  text-transform: uppercase;
+}
+.shine {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 30%;
+  height: 100%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: skewX(-20deg);
+  animation: shine 3.2s ease-in-out infinite;
+}
+@keyframes shine {
+  0%, 55% { left: -40%; }
+  100% { left: 130%; }
+}
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  border: 0;
+  background: none;
+  color: rgba(245, 241, 231, 0.7);
+  font-weight: 700;
+}
+.stage {
+  position: relative;
+}
+.frame {
+  height: clamp(260px, 36vw, 420px);
+  padding: 8px;
+  border-radius: 28px;
+  background: linear-gradient(135deg, rgba(214, 180, 106, 0.55), rgba(16, 20, 18, 0.2) 40%, rgba(57, 221, 160, 0.35));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  min-height: 84px;
+  border-radius: 20px;
+  border: 1px solid rgba(214, 180, 106, 0.18);
+  background: linear-gradient(135deg, rgba(245, 241, 231, 0.05), rgba(7, 91, 60, 0.18));
+  color: var(--iv);
+  text-align: left;
+  transition: transform 0.15s, border-color 0.2s, background 0.2s;
+}
+.mode:hover {
+  transform: translateY(-2px);
+  border-color: rgba(214, 180, 106, 0.55);
+  background: linear-gradient(135deg, rgba(245, 241, 231, 0.08), rgba(7, 91, 60, 0.32));
+}
+.mi {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 14px;
+  background: radial-gradient(circle at 35% 30%, rgba(214, 180, 106, 0.35), rgba(16, 20, 18, 0.6));
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  font-size: 24px;
+}
+.mt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mt strong {
+  font-size: 16px;
+}
+.mt .small {
+  color: rgba(245, 241, 231, 0.62);
+}
+.mc {
+  color: var(--gd);
+  flex: none;
+}
+.lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.panel {
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: rgba(16, 20, 18, 0.75);
+  border: 1px solid rgba(245, 241, 231, 0.08);
+}
+.panel h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gd);
+}
+.empty-p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(245, 241, 231, 0.65);
+}
+.hrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(245, 241, 231, 0.06);
+}
+.hn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hn .muted {
+  color: rgba(245, 241, 231, 0.5);
+}
+.res {
+  padding: 2px 10px;
+  border-radius: 8px;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.res.w {
+  background: rgba(57, 221, 160, 0.15);
+  color: var(--mi);
+}
+.res.l {
+  background: rgba(224, 83, 58, 0.15);
+  color: #ff9b85;
+}
+.badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+.badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: rgba(245, 241, 231, 0.04);
+  text-align: center;
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.badge.got {
+  filter: none;
+  opacity: 1;
+  background: linear-gradient(135deg, rgba(214, 180, 106, 0.2), rgba(7, 91, 60, 0.25));
+  border: 1px solid rgba(214, 180, 106, 0.4);
+}
+.bi {
+  font-size: 22px;
+}
+.bn {
+  line-height: 1.15;
+}
+.acc {
+  margin: 10px 0 0;
+  color: rgba(245, 241, 231, 0.6);
+}
+.fine {
+  margin: 0;
+  text-align: center;
+  color: rgba(245, 241, 231, 0.5);
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 16px 18px;
+}
+.big {
+  min-height: 52px;
+}
+.join {
+  display: flex;
+  gap: 8px;
+}
+.join .input {
+  flex: 1;
+  letter-spacing: 0.2em;
+  font-size: 18px;
+  text-align: center;
+}
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 20px 20px 36px;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    order: -1;
+  }
+  .modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lower {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .pool-lobby {
+    padding: 14px;
+    border-radius: 22px;
+  }
+  .modes {
+    grid-template-columns: 1fr;
+  }
+  .mode {
+    min-height: 72px;
+    padding: 12px 14px;
+  }
+  .play-now {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shine,
+  .live-dot {
+    animation: none;
+  }
+}
+</style>

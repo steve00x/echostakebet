@@ -7,6 +7,7 @@ type Cat = 'all' | 'crash' | 'originals' | 'virtuals';
 interface Tile { to: string; name: string; sub: string; cat: Exclude<Cat, 'all'>; art: string; icon?: string; isNew?: boolean }
 const TILES: Tile[] = [
   { to: '/crash', name: 'Crash', sub: 'Ride the rocket', cat: 'crash', art: 'url(/crash-hero.jpg) 60% center / cover' },
+  { to: '/pool', name: 'Pool', sub: '3D 8-ball, free', cat: 'originals', art: 'radial-gradient(circle at 50% 45%, #0a7a50, #075b3c 55%, #101412)', icon: 'pool', isNew: true },
   { to: '/ludo', name: 'Ludo', sub: 'Beat the computer', cat: 'originals', art: 'conic-gradient(from 45deg, #e5402f 0 25%, #2fb36b 0 50%, #f2b42a 0 75%, #2f7de0 0)', icon: 'gamepad', isNew: true },
   { to: '/casino?game=wheel', name: 'Spin & Win', sub: 'Spin the wheel', cat: 'originals', art: 'repeating-conic-gradient(from 9deg, #8b5cf6 0 18deg, #2c2442 18deg 36deg, #ff6a3d 36deg 54deg, #2c2442 54deg 72deg)', icon: 'refresh', isNew: true },
   { to: '/casino?game=dice', name: 'Dice', sub: 'Two dice, pick a total', cat: 'originals', art: 'linear-gradient(135deg, #6d4ae0, #3b2a8f)', icon: 'dice' },
