@@ -7,14 +7,14 @@ import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import UsernameSheet from '@/components/UsernameSheet.vue';
-import { ApiError, get, post } from '@/api/client';
+import { ApiError, get, post, put } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { useChat } from '@/stores/chat';
 import { timeAgo } from '@/utils/format';
 import { t } from '@/i18n';
 
-interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null }
+interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; members: number; unread: number; lastAt: number;
   other: { blocked: boolean } | null; last: { body: string | null; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
@@ -143,6 +143,18 @@ async function join() {
   }
 }
 
+/** Typing digits: only a full number is searched (never part of one). */
+const looksLikeNumber = (v: string) => /^[+\d\s()-]+$/.test(v.trim());
+
+async function setFindByPhone(on: boolean) {
+  try {
+    status.value = await put<Status>('/chat/privacy', { findByPhone: on });
+    ui.toast(on ? t('Players who have your number can find you') : t('Only your username can be searched now'), 'success');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
+
 const ready = computed(() => !!status.value && status.value.enabled && status.value.hasUsername && status.value.accepted && !status.value.bannedUntil);
 const preview = (c: Conv) => {
   if (!c.last) return t('No messages yet');
@@ -196,6 +208,10 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
 
     <template v-else>
       <p class="small muted note"><AppIcon name="shield" :size="14" /> {{ $t('Chats are moderated to keep everyone safe.') }}</p>
+      <label class="privacy small">
+        <input type="checkbox" :checked="status.findByPhone" @change="setFindByPhone(($event.target as HTMLInputElement).checked)" />
+        <span>{{ $t('Let people who have my phone number find me in chat') }} <span class="muted">{{ $t('(they see your username, never your number)') }}</span></span>
+      </label>
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card empty">
         <AppIcon name="chat" :size="30" />
@@ -218,8 +234,9 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
 
     <BottomSheet v-model:open="dmOpen" :title="$t('New chat')">
       <div class="sheet">
-        <input v-model="q" class="input" :placeholder="$t('Search a username')" autocomplete="off" autocapitalize="off" />
-        <p v-if="q.trim().length >= 2 && !found.length" class="small muted">{{ $t('No player found with that username.') }}</p>
+        <input v-model="q" class="input" :placeholder="$t('Username or phone number')" inputmode="text" autocomplete="off" autocapitalize="off" />
+        <p class="small muted">{{ $t('Type a username, or a full phone number like 0712 345 678.') }}</p>
+        <p v-if="q.trim().length >= 2 && !found.length" class="small muted">{{ looksLikeNumber(q) ? $t('No player found with that number, or they keep it private.') : $t('No player found with that username.') }}</p>
         <button v-for="p in found" :key="p.id" class="pick" @click="startDm(p.username)"><PlayerAvatar :avatar="p.avatar" :size="36" /><strong>{{ p.username }}</strong><AppIcon name="chevron-right" :size="16" /></button>
       </div>
     </BottomSheet>
@@ -230,7 +247,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         <div class="field">
           <label for="g-add">{{ $t('Add players (you can add more later)') }}</label>
           <div v-if="picked.length" class="chips"><button v-for="p in picked" :key="p.id" type="button" class="chip" @click="picked = picked.filter((x) => x.id !== p.id)">{{ p.username }} <AppIcon name="close" :size="12" /></button></div>
-          <input id="g-add" v-model="gq" class="input" :placeholder="$t('Search a username')" autocomplete="off" autocapitalize="off" />
+          <input id="g-add" v-model="gq" class="input" :placeholder="$t('Username or phone number')" inputmode="text" autocomplete="off" autocapitalize="off" />
           <button v-for="p in gFound" :key="p.id" type="button" class="pick" @click="pick(p)"><PlayerAvatar :avatar="p.avatar" :size="32" /><strong>{{ p.username }}</strong><AppIcon name="plus" :size="16" /></button>
         </div>
         <button class="btn btn-primary btn-block" type="submit" :disabled="busy || groupName.trim().length < 3" :aria-busy="busy">{{ $t('Create group') }}</button>
@@ -297,6 +314,18 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
   gap: 8px;
   margin: 4px 0 8px;
   padding-left: 18px;
+}
+.privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.privacy input {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 .note {
   display: flex;

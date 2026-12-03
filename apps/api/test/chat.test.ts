@@ -66,6 +66,32 @@ describe('player chat', () => {
     expect((await req(c.token, 'POST', `/chat/${id}/messages`, { body: 'hi' })).statusCode).toBe(404);
   });
 
+  it('find by a full phone number (any format) shows the username only; never part of a number; players can opt out', async () => {
+    const { req, player } = await setup();
+    const a = await player('0711000001', 'Amina');
+    const b = await player('0722000002', 'Baraka');
+    const find = async (q: string) => (await req(a.token, 'GET', `/chat/players?q=${encodeURIComponent(q)}`)).json();
+    for (const q of ['0722000002', '+254722000002', '254 722 000 002', '722000002']) {
+      expect((await find(q)).players, q).toEqual([{ id: b.userId, username: 'Baraka', avatar: expect.any(String) }]);
+    }
+    expect(JSON.stringify(await find('0722000002'))).not.toContain('0722'); // the number is never sent back
+    // Part of a number finds nobody.
+    for (const q of ['0722', '07220000', '000002']) expect((await find(q)).players, q).toEqual([]);
+    // Baraka turns it off: his number no longer finds him, his username still does.
+    expect((await req(b.token, 'GET', '/chat/status')).json().findByPhone).toBe(true);
+    expect((await req(b.token, 'PUT', '/chat/privacy', { findByPhone: false })).json().findByPhone).toBe(false);
+    expect((await find('0722000002')).players).toEqual([]);
+    expect((await find('Bara')).players).toHaveLength(1);
+    // Blocked: not found by number either.
+    await req(b.token, 'PUT', '/chat/privacy', { findByPhone: true });
+    await req(b.token, 'POST', `/chat/blocks/${a.userId}`);
+    expect((await find('0722000002')).players).toEqual([]);
+    // Checking number after number is limited.
+    const codes: number[] = [];
+    for (let i = 0; i < 25; i++) codes.push((await req(a.token, 'GET', `/chat/players?q=07330000${String(i).padStart(2, '0')}`)).statusCode);
+    expect(codes).toContain(429);
+  });
+
   it('groups: owner adds people, invite code joins, admins remove, the owner hands over on leaving', async () => {
     const { req, player } = await setup();
     const owner = await player('0711000001', 'Owner');

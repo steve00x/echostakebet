@@ -391,7 +391,8 @@ function migrate(db: DB): void {
   addColumn('chat_messages', 'media_id', 'INTEGER');
   addColumn('users', 'chat_banned_until', 'INTEGER');
   addColumn('users', 'chat_ban_reason', 'TEXT');
-  addColumn('users', 'chat_accepted_at', 'INTEGER'); // when they read and accepted how chat works
+  addColumn('users', 'chat_accepted_at', 'INTEGER');
+  addColumn('users', 'chat_findable_by_phone', 'INTEGER NOT NULL DEFAULT 1'); // can others find you by your full number // when they read and accepted how chat works
   // A photo the player uploaded: private, shown only to that player.
   db.exec(`CREATE TABLE IF NOT EXISTS user_photos (
     user_id INTEGER PRIMARY KEY REFERENCES users(id),

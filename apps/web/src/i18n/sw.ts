@@ -1127,4 +1127,11 @@ export const SW: Record<string, string> = {
   'Close': 'Funga',
   'Pause': 'Simamisha',
   'Play voice note': 'Cheza ujumbe wa sauti',
+  'Username or phone number': 'Jina la mtumiaji au nambari ya simu',
+  'Type a username, or a full phone number like 0712 345 678.': 'Andika jina la mtumiaji, au nambari kamili ya simu kama 0712 345 678.',
+  'No player found with that number, or they keep it private.': 'Hakuna mchezaji mwenye nambari hiyo, au ameificha.',
+  'Players who have your number can find you': 'Wachezaji wenye nambari yako wanaweza kukupata',
+  'Only your username can be searched now': 'Sasa ni jina lako la mtumiaji pekee linaloweza kutafutwa',
+  'Let people who have my phone number find me in chat': 'Ruhusu wenye nambari yangu ya simu wanipate kwenye gumzo',
+  '(they see your username, never your number)': '(wanaona jina lako la mtumiaji, si nambari yako)',
 };

@@ -14,6 +14,7 @@ import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.ts';
 import { bus } from '../lib/events.ts';
 import { avatarOf } from '../../../../packages/shared/avatars.ts';
+import { normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 import { getSettings } from './settings.ts';
 import { audit, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
@@ -45,7 +46,15 @@ export function chatStatus(db: DB, userId: number, now = Date.now()) {
     accepted: !!u.chat_accepted_at,
     bannedUntil: u.chat_banned_until && u.chat_banned_until > now ? (u.chat_banned_until as number) : null,
     banReason: u.chat_banned_until && u.chat_banned_until > now ? ((u.chat_ban_reason ?? null) as string | null) : null,
+    findByPhone: (u.chat_findable_by_phone ?? 1) === 1,
   };
+}
+
+/** Whether other players can find you by typing your full phone number. */
+export function setFindByPhone(db: DB, userId: number, on: boolean, ip: string | null, now = Date.now()) {
+  getActiveUser(db, userId);
+  run(db, 'UPDATE users SET chat_findable_by_phone = ? WHERE id = ?', on ? 1 : 0, userId);
+  audit(db, userId, 'chat_privacy', { findByPhone: on }, ip, now);
 }
 
 export function acceptChatTerms(db: DB, userId: number, ip: string | null, now = Date.now()) {
@@ -74,8 +83,38 @@ function playerByUsername(db: DB, username: string): Row {
 // ---------- finding people ----------
 
 /** Players whose username starts with `q` (never someone who blocked you, never yourself). */
-export function findPlayers(db: DB, userId: number, q: string) {
+/** Phone lookups per player: a few an hour, so nobody can check number after number. */
+export const PHONE_LOOKUPS_PER_HOUR = 20;
+const lookups = new WeakMap<DB, Map<number, number[]>>();
+function countLookup(db: DB, userId: number, now: number) {
+  let m = lookups.get(db);
+  if (!m) lookups.set(db, (m = new Map()));
+  const recent = (m.get(userId) ?? []).filter((t) => now - t < 3600_000);
+  if (recent.length >= PHONE_LOOKUPS_PER_HOUR) throw tooMany('Too many phone number searches. Try again later, or search by username.');
+  recent.push(now);
+  m.set(userId, recent);
+}
+
+/**
+ * Find players to chat with: by the start of a username, or by a full phone
+ * number (exact match only, never part of one). A number only finds players who
+ * allow it, and the result shows their username, never the number itself.
+ */
+export function findPlayers(db: DB, userId: number, q: string, now = Date.now()) {
   chatUser(db, userId);
+  const phone = /^[+\d\s()-]{9,}$/.test(q.trim()) ? normalizeKenyanPhone(q) : null;
+  if (phone) {
+    countLookup(db, userId, now);
+    return all(
+      db,
+      `SELECT id, username, avatar FROM users
+        WHERE phone = ? AND id != ? AND deleted_at IS NULL AND suspended_at IS NULL AND chat_accepted_at IS NOT NULL
+          AND username IS NOT NULL AND COALESCE(chat_findable_by_phone, 1) = 1
+          AND id NOT IN (SELECT user_id FROM chat_blocks WHERE blocked_id = ?)`,
+      phone, userId, userId,
+    ).map((u) => ({ id: u.id as number, username: u.username as string, avatar: avatarOf(u.id, u.avatar) }));
+  }
+  if (/^[+\d\s()-]+$/.test(q.trim())) return []; // part of a number: never searched
   const term = q.trim().replace(/[%_\\]/g, (c) => '\\' + c);
   if (term.length < 2) return [];
   return all(

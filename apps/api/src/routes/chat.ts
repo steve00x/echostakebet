@@ -6,7 +6,7 @@ import { parse } from '../lib/validate.ts';
 import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
 import {
-  acceptChatTerms, addMembers, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
+  acceptChatTerms, addMembers, setFindByPhone, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   getMedia, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
   staffBan, staffCloseReport, staffConversations, staffDeleteMessage, staffReadConversation, staffReports, unblockPlayer, unreadTotal,
 } from '../services/chat.ts';
@@ -25,6 +25,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/chat/accept', async (req) => {
     const userId = await me(req);
     acceptChatTerms(db, userId, req.ip);
+    return chatStatus(db, userId);
+  });
+  app.put('/chat/privacy', async (req) => {
+    const userId = await me(req);
+    setFindByPhone(db, userId, parse(z.object({ findByPhone: z.boolean() }), req.body).findByPhone, req.ip);
     return chatStatus(db, userId);
   });
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
