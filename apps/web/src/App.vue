@@ -37,7 +37,9 @@ const isAdmin = computed(() => route.matched.some((r) => r.meta.layout === 'admi
 // The betslip column belongs on betting pages; elsewhere it appears only once it has picks.
 const BETTING_PAGES = new Set(['home', 'sports', 'sport', 'competition', 'match', 'live', 'live-sport', 'search', 'share']);
 const slip = useBetslip();
-const showSlip = computed(() => !isAdmin.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
+// Game screens (pool match / practice) use the whole screen: no banners, bottom menu or chat bubble.
+const immersive = computed(() => route.meta.immersive === true);
+const showSlip = computed(() => !isAdmin.value && !immersive.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
 const announcementHidden = ref(false);
 const regionHidden = ref(sessionStorage.getItem('es.region') === '1');
 function hideRegion() {
@@ -91,7 +93,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <RouteProgress />
     <AppRail />
     <div class="frame">
-      <PaybillBar v-if="!isAdmin" />
+      <PaybillBar v-if="!isAdmin && !immersive" />
       <TopBar />
       <Transition name="fade">
         <div v-if="ui.config.announcement && !announcementHidden" class="announce" :class="ui.config.announcement.level" role="status">
@@ -107,7 +109,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       <div v-if="!ui.config.features.betting && !isAdmin" class="announce warning" role="status">
         <AppIcon name="lock" :size="16" /><span>Betting is temporarily paused. Scores and statistics remain available.</span>
       </div>
-      <div class="layout" :class="{ wide: !showSlip, 'has-bar': !isAdmin && slip.count > 0 }">
+      <div class="layout" :class="{ wide: !showSlip, 'has-bar': !isAdmin && !immersive && slip.count > 0, immersive }">
         <main id="main" class="main">
           <RouterView v-slot="{ Component }">
             <Transition name="fade" mode="out-in">
@@ -122,14 +124,14 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       </div>
     </div>
 
-    <SlipBar v-if="!isAdmin && route.name !== 'betslip'" />
-    <BottomNav v-if="!isAdmin" />
+    <SlipBar v-if="!isAdmin && !immersive && route.name !== 'betslip'" />
+    <BottomNav v-if="!isAdmin && !immersive" />
     <BottomSheet v-model:open="ui.slipOpen" title="Betslip">
       <BetslipPanel embedded @placed="ui.slipOpen = false" />
     </BottomSheet>
     <MenuSheet />
     <WalletSheet />
-    <HelpChat />
+    <HelpChat v-if="!immersive" />
     <ToastStack />
   </div>
 </template>
@@ -239,6 +241,9 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
   .layout.wide {
     grid-template-columns: minmax(0, 1fr);
     padding: 4px 12px calc(var(--bottom-nav-h) + 28px + env(safe-area-inset-bottom));
+  }
+  .layout.immersive {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .layout.has-bar {
     padding-bottom: calc(var(--bottom-nav-h) + 100px + env(safe-area-inset-bottom));

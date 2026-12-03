@@ -242,7 +242,7 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   grid-template-columns: auto auto 1fr auto auto;
   align-items: center;
   gap: 10px;
-  padding: 10px 4px 0;
+  padding: 10px 4px 16px;
   transition: opacity 0.2s;
 }
 .ctrls.off {

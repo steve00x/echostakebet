@@ -119,14 +119,28 @@ function floorTexture(): THREE.CanvasTexture {
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(256, 256, 20, 256, 256, 256);
-  grad.addColorStop(0, '#1b2420');
-  grad.addColorStop(0.55, '#0e1311');
+  grad.addColorStop(0, '#121915');
+  grad.addColorStop(0.55, '#080b0a');
   grad.addColorStop(1, '#070908');
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 512);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** A guide line from `from` along `dir`, at most `len` long, stopping at the cushions. */
+function onCloth(from: Vec, dir: Vec, len: number): Vec {
+  const l = Math.sqrt(dir.x * dir.x + dir.y * dir.y) || 1;
+  const ux = dir.x / l;
+  const uy = dir.y / l;
+  let t = len;
+  if (ux > 0) t = Math.min(t, (HL - R - from.x) / ux);
+  if (ux < 0) t = Math.min(t, (-HL + R - from.x) / ux);
+  if (uy > 0) t = Math.min(t, (HW - R - from.y) / uy);
+  if (uy < 0) t = Math.min(t, (-HW + R - from.y) / uy);
+  t = Math.max(0, t);
+  return { x: from.x + ux * t, y: from.y + uy * t };
 }
 
 interface Drop { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t0: number }
@@ -168,13 +182,15 @@ export class PoolScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowEnd ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 0.82;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color('#070908');
+    this.scene.background = new THREE.Color('#040605');
     // Reflections on the balls and the lacquered rails, without any image files.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Faint overall: strong studio reflections turned the black rails silver and the felt pale.
+    this.scene.environmentIntensity = 0.28;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(mode === 'showcase' ? 34 : 38, 1, 0.05, 30);
@@ -217,9 +233,9 @@ export class PoolScene {
   // ---------- building the table ----------
 
   private buildLights() {
-    this.scene.add(new THREE.HemisphereLight('#f5f1e7', '#0a0d0c', 0.35));
+    this.scene.add(new THREE.HemisphereLight('#f5f1e7', '#0a0d0c', 0.18));
     // The pool lamp: a warm key light over the table that casts the shadows...
-    const key = new THREE.DirectionalLight('#fff4dc', 2.1);
+    const key = new THREE.DirectionalLight('#fff4dc', 1.55);
     key.position.set(0.3, 3, 0.6);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -234,7 +250,7 @@ export class PoolScene {
     this.scene.add(key);
     // ...and two soft fill lights from the lamp's ends.
     for (const x of [-0.8, 0.8]) {
-      const p = new THREE.PointLight('#ffe9c2', 1.4, 3.2, 1.6);
+      const p = new THREE.PointLight('#ffe9c2', 0.75, 2.6, 1.8);
       p.position.set(x, 1.1, 0);
       this.scene.add(p);
     }
@@ -272,9 +288,9 @@ export class PoolScene {
     this.scene.add(this.felt);
 
     // Pocket holes: deep and dark, with a leather liner and a gold rim.
-    const holeMat = new THREE.MeshStandardMaterial({ color: '#030404', roughness: 1 });
-    const liner = new THREE.MeshPhysicalMaterial({ color: '#1a120c', roughness: 0.55, clearcoat: 0.4 });
-    const gold = new THREE.MeshPhysicalMaterial({ color: BRAND.gold, metalness: 1, roughness: 0.22, clearcoat: 0.6 });
+    const holeMat = new THREE.MeshBasicMaterial({ color: '#000000' });
+    const liner = new THREE.MeshStandardMaterial({ color: '#0b0806', roughness: 0.7, envMapIntensity: 0.2 });
+    const gold = new THREE.MeshPhysicalMaterial({ color: BRAND.gold, metalness: 1, roughness: 0.25, clearcoat: 0.6, envMapIntensity: 3 });
     this.trimMats.push(gold);
     POCKETS.forEach((p, i) => {
       const r = i === 1 || i === 4 ? 0.058 : 0.064;
@@ -317,7 +333,7 @@ export class PoolScene {
     for (const sx of [-1, 1]) addCushion(sx * HL, sx * (HL + CUSHION), -HW + cm, HW - cm);
 
     // The rails: lacquered midnight black with a gold inlay and gold diamond sights.
-    const rail = new THREE.MeshPhysicalMaterial({ color: BRAND.black, roughness: 0.28, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const rail = new THREE.MeshPhysicalMaterial({ color: '#07090a', roughness: 0.42, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.22, envMapIntensity: 0.35 });
     const outerX = HL + CUSHION + RAIL;
     const outerZ = HW + CUSHION + RAIL;
     const railH = 0.09;
@@ -358,7 +374,7 @@ export class PoolScene {
     for (let k = 1; k <= 7; k++) if (k !== 4) for (const sz of [-1, 1]) diamond(-HL + (k * TABLE.length) / 8, sz * dz);
     for (let k = 1; k <= 3; k++) for (const sx of [-1, 1]) diamond(sx * dx, -HW + (k * TABLE.width) / 4);
     // Body and plinth (seen in the showcase view).
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.04, 0.26, 2 * outerZ - 0.04), new THREE.MeshPhysicalMaterial({ color: '#0c0f0e', roughness: 0.5, clearcoat: 0.5 }));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.04, 0.26, 2 * outerZ - 0.04), new THREE.MeshPhysicalMaterial({ color: '#060808', roughness: 0.6, clearcoat: 0.3, envMapIntensity: 0.3 }));
     body.position.set(0, RAIL_TOP - railH - 0.13, 0);
     body.castShadow = true;
     this.scene.add(body);
@@ -412,7 +428,7 @@ export class PoolScene {
       seen.add(b.n);
       let m = this.balls.get(b.n);
       if (!m) {
-        const mat = new THREE.MeshPhysicalMaterial({ map: ballTexture(b.n, this.look.balls), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, metalness: 0 });
+        const mat = new THREE.MeshPhysicalMaterial({ map: ballTexture(b.n, this.look.balls), roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.04, metalness: 0, envMapIntensity: 2.2 });
         m = new THREE.Mesh(this.ballGeo, mat);
         m.castShadow = true;
         // A random starting turn so the numbers aren't all facing up.
@@ -472,8 +488,8 @@ export class PoolScene {
         this.ghost.visible = true;
         const ob = this.balls.get(hit.ball!);
         const k = opts.guideLength ?? 0.32;
-        if (ob && hit.objectDir) set(this.objLine, { x: ob.position.x, y: ob.position.z }, { x: ob.position.x + hit.objectDir.x * k, y: ob.position.z + hit.objectDir.y * k });
-        if (hit.cueDir) set(this.cueLine, hit.point, { x: hit.point.x + hit.cueDir.x * k * 0.6, y: hit.point.y + hit.cueDir.y * k * 0.6 });
+        if (ob && hit.objectDir) set(this.objLine, { x: ob.position.x, y: ob.position.z }, onCloth({ x: ob.position.x, y: ob.position.z }, hit.objectDir, k));
+        if (hit.cueDir) set(this.cueLine, hit.point, onCloth(hit.point, hit.cueDir, k * 0.6));
       }
     }
   }

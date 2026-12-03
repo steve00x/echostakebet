@@ -128,7 +128,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100dvh - var(--topbar-h) - 30px);
+  height: calc(100dvh - var(--topbar-h) - 24px);
   padding: 8px;
   border-radius: 22px;
   background: radial-gradient(90% 60% at 50% 40%, rgba(7, 91, 60, 0.45), transparent 70%), #0b0f0d;
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 1022px) {
   .practice {
-    height: calc(100dvh - var(--topbar-h) - var(--bottom-nav-h) - 26px - env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--topbar-h) - 14px - env(safe-area-inset-bottom));
   }
 }
 .ph {
