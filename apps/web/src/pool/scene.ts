@@ -113,14 +113,48 @@ function clothTexture(main: string, accent: string): THREE.CanvasTexture {
   return tex;
 }
 
+/** Dark walnut: long sinuous grain lines over a rich brown, for polished rails. */
+function woodTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  const base = g.createLinearGradient(0, 0, 0, 256);
+  base.addColorStop(0, '#3a2115');
+  base.addColorStop(0.5, '#4a2a19');
+  base.addColorStop(1, '#2e1a10');
+  g.fillStyle = base;
+  g.fillRect(0, 0, 1024, 256);
+  for (let i = 0; i < 70; i++) {
+    const y0 = Math.random() * 256;
+    const amp = 2 + Math.random() * 7;
+    const freq = 0.004 + Math.random() * 0.01;
+    const ph = Math.random() * 6.28;
+    g.strokeStyle = Math.random() < 0.5 ? 'rgba(18,8,4,' + (0.25 + Math.random() * 0.35) + ')' : 'rgba(120,70,40,' + (0.12 + Math.random() * 0.2) + ')';
+    g.lineWidth = 0.6 + Math.random() * 2.4;
+    g.beginPath();
+    for (let x = 0; x <= 1024; x += 8) {
+      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph) * amp * 0.25;
+      if (x === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 /** The floor under the table: a dark vignette so the table glows in the middle. */
 function floorTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(256, 256, 20, 256, 256, 256);
-  grad.addColorStop(0, '#121915');
-  grad.addColorStop(0.55, '#080b0a');
+  grad.addColorStop(0, '#2a1e17');
+  grad.addColorStop(0.5, '#140e0b');
   grad.addColorStop(1, '#070908');
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 512);
@@ -185,7 +219,7 @@ export class PoolScene {
     this.renderer.toneMappingExposure = 0.82;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color('#040605');
+    this.scene.background = new THREE.Color('#0b0806');
     // Reflections on the balls and the lacquered rails, without any image files.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -249,9 +283,9 @@ export class PoolScene {
     key.shadow.radius = 4;
     this.scene.add(key);
     // ...and two soft fill lights from the lamp's ends.
-    for (const x of [-0.8, 0.8]) {
-      const p = new THREE.PointLight('#ffe9c2', 0.75, 2.6, 1.8);
-      p.position.set(x, 1.1, 0);
+    for (const x of [-0.55, 0.55]) {
+      const p = new THREE.PointLight('#ffe9c2', 0.6, 2.2, 2);
+      p.position.set(x, 1.25, 0);
       this.scene.add(p);
     }
   }
@@ -287,13 +321,15 @@ export class PoolScene {
     this.felt.receiveShadow = true;
     this.scene.add(this.felt);
 
-    // Pocket holes: deep and dark, with a leather liner and a gold rim.
+    // Pocket holes: deep and black, with a leather liner and chrome caps on the rail.
     const holeMat = new THREE.MeshBasicMaterial({ color: '#000000' });
     const liner = new THREE.MeshStandardMaterial({ color: '#0b0806', roughness: 0.7, envMapIntensity: 0.2 });
-    const gold = new THREE.MeshPhysicalMaterial({ color: BRAND.gold, metalness: 1, roughness: 0.25, clearcoat: 0.6, envMapIntensity: 3 });
-    this.trimMats.push(gold);
+    const chrome = new THREE.MeshStandardMaterial({ color: '#dfe3e6', metalness: 1, roughness: 0.16, envMapIntensity: 3.2 });
+    const outerX = HL + CUSHION + RAIL;
+    const outerZ = HW + CUSHION + RAIL;
     POCKETS.forEach((p, i) => {
-      const r = i === 1 || i === 4 ? 0.058 : 0.064;
+      const side = i === 1 || i === 4;
+      const r = side ? 0.058 : 0.064;
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.86, 0.09, 32, 1, true), holeMat);
       cup.material.side = THREE.DoubleSide;
       cup.position.set(p.x, -0.045, p.y);
@@ -306,19 +342,28 @@ export class PoolScene {
       lip.rotation.x = Math.PI / 2;
       lip.position.set(p.x, RAIL_TOP - 0.006, p.y);
       this.scene.add(lip);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r + 0.013, 0.0035, 8, 40), gold);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(p.x, RAIL_TOP + 0.001, p.y);
-      this.scene.add(ring);
+      // A polished chrome cap around the outer side of the pocket, over the rail.
+      const sx = Math.sign(p.x) || 0;
+      const sz = Math.sign(p.y);
+      const arc = side ? Math.PI : Math.PI * 1.5;
+      const cap = new THREE.Mesh(new THREE.TorusGeometry(r + 0.022, 0.012, 12, 48, arc), chrome);
+      cap.scale.set(1, 1, 0.55); // flatter than round tube, like a pressed cap
+      const g = new THREE.Group();
+      cap.rotation.x = -Math.PI / 2;
+      g.add(cap);
+      const out = Math.atan2(sz, sx); // outward, in the x-z plane
+      g.rotation.y = -out - arc / 2;
+      g.position.set(p.x, RAIL_TOP - 0.002, p.y);
+      g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+      this.scene.add(g);
     });
 
     // Cushions: felt-covered, slightly darker, broken at the pocket mouths.
-    const cushionMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cloth.colors.main).multiplyScalar(0.82), roughness: 0.9 });
+    const cushionMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(cloth.colors.main).multiplyScalar(0.8), roughness: 0.9 });
     const cushionH = 0.04;
     const addCushion = (x0: number, x1: number, z0: number, z1: number) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), cushionH, Math.abs(z1 - z0)), cushionMat);
       m.position.set((x0 + x1) / 2, cushionH / 2, (z0 + z1) / 2);
-      m.castShadow = false;
       m.receiveShadow = true;
       this.scene.add(m);
     };
@@ -332,64 +377,73 @@ export class PoolScene {
     }
     for (const sx of [-1, 1]) addCushion(sx * HL, sx * (HL + CUSHION), -HW + cm, HW - cm);
 
-    // The rails: lacquered midnight black with a gold inlay and gold diamond sights.
-    const rail = new THREE.MeshPhysicalMaterial({ color: '#07090a', roughness: 0.42, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.22, envMapIntensity: 0.35 });
-    const outerX = HL + CUSHION + RAIL;
-    const outerZ = HW + CUSHION + RAIL;
+    // The rails: polished dark walnut with visible grain.
+    const grainLong = woodTexture();
+    const grainShort = woodTexture();
+    grainShort.center.set(0.5, 0.5);
+    grainShort.rotation = Math.PI / 2;
+    const woodMat = (map: THREE.Texture) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.42, clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 0.55 });
+    const railLong = woodMat(grainLong);
+    const railShort = woodMat(grainShort);
     const railH = 0.09;
-    const addRail = (w: number, d: number, x: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, railH, d), rail);
+    const addRail = (w: number, d: number, x: number, z: number, mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, railH, d), mat);
       m.position.set(x, RAIL_TOP - railH / 2, z);
       m.castShadow = true;
       m.receiveShadow = true;
       this.scene.add(m);
     };
-    addRail(2 * outerX, RAIL, 0, HW + CUSHION + RAIL / 2);
-    addRail(2 * outerX, RAIL, 0, -(HW + CUSHION + RAIL / 2));
-    addRail(RAIL, 2 * (HW + CUSHION), HL + CUSHION + RAIL / 2, 0);
-    addRail(RAIL, 2 * (HW + CUSHION), -(HL + CUSHION + RAIL / 2), 0);
-    // Gold inlay line around the rail top.
-    const inlay = (w: number, d: number, x: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.002, d), gold);
-      m.position.set(x, RAIL_TOP + 0.001, z);
-      this.scene.add(m);
-    };
-    const ix = HL + CUSHION + RAIL * 0.62;
-    const iz = HW + CUSHION + RAIL * 0.62;
-    inlay(2 * ix, 0.004, 0, iz);
-    inlay(2 * ix, 0.004, 0, -iz);
-    inlay(0.004, 2 * iz, ix, 0);
-    inlay(0.004, 2 * iz, -ix, 0);
-    // Diamonds: three per half of each long rail, three on each short rail.
-    const diamondGeo = new THREE.OctahedronGeometry(0.009, 0);
+    addRail(2 * outerX, RAIL, 0, HW + CUSHION + RAIL / 2, railLong);
+    addRail(2 * outerX, RAIL, 0, -(HW + CUSHION + RAIL / 2), railLong);
+    addRail(RAIL, 2 * (HW + CUSHION), HL + CUSHION + RAIL / 2, 0, railShort);
+    addRail(RAIL, 2 * (HW + CUSHION), -(HL + CUSHION + RAIL / 2), 0, railShort);
+    // Mother-of-pearl sight dots.
     const pearl = new THREE.MeshPhysicalMaterial({ color: BRAND.ivory, roughness: 0.2, clearcoat: 1, iridescence: 0.6 });
-    const diamond = (x: number, z: number) => {
-      const d = new THREE.Mesh(diamondGeo, pearl);
-      d.scale.set(1, 0.25, 0.6);
+    const dotGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.002, 16);
+    const dot = (x: number, z: number) => {
+      const d = new THREE.Mesh(dotGeo, pearl);
       d.position.set(x, RAIL_TOP + 0.001, z);
       this.scene.add(d);
     };
-    const dz = HW + CUSHION + RAIL * 0.32;
-    const dx = HL + CUSHION + RAIL * 0.32;
-    for (let k = 1; k <= 7; k++) if (k !== 4) for (const sz of [-1, 1]) diamond(-HL + (k * TABLE.length) / 8, sz * dz);
-    for (let k = 1; k <= 3; k++) for (const sx of [-1, 1]) diamond(sx * dx, -HW + (k * TABLE.width) / 4);
-    // Body and plinth (seen in the showcase view).
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.04, 0.26, 2 * outerZ - 0.04), new THREE.MeshPhysicalMaterial({ color: '#060808', roughness: 0.6, clearcoat: 0.3, envMapIntensity: 0.3 }));
-    body.position.set(0, RAIL_TOP - railH - 0.13, 0);
-    body.castShadow = true;
-    this.scene.add(body);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.02, 0.012, 2 * outerZ - 0.02), gold);
-    band.position.set(0, RAIL_TOP - railH - 0.01, 0);
-    this.scene.add(band);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.16), body.material);
-      leg.position.set(sx * (outerX - 0.18), -0.5, sz * (outerZ - 0.18));
-      leg.castShadow = true;
-      this.scene.add(leg);
+    const dz = HW + CUSHION + RAIL * 0.4;
+    const dx = HL + CUSHION + RAIL * 0.4;
+    for (let k = 1; k <= 7; k++) if (k !== 4) for (const sz of [-1, 1]) dot(-HL + (k * TABLE.length) / 8, sz * dz);
+    for (let k = 1; k <= 3; k++) for (const sx of [-1, 1]) dot(sx * dx, -HW + (k * TABLE.width) / 4);
+
+    // The apron under the rails, in the same wood, with a chrome stripe all round.
+    const apronH = 0.2;
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.03, apronH, 2 * outerZ - 0.03), railLong);
+    apron.position.set(0, RAIL_TOP - railH - apronH / 2, 0);
+    apron.castShadow = true;
+    this.scene.add(apron);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2 * outerX - 0.02, 0.014, 2 * outerZ - 0.02), chrome);
+    stripe.position.set(0, RAIL_TOP - railH - 0.045, 0);
+    this.scene.add(stripe);
+    // Two wide pedestals with chrome pillars and curved chrome feet (seen in the showcase).
+    const dark = new THREE.MeshPhysicalMaterial({ map: grainShort, color: '#7a6a60', roughness: 0.45, clearcoat: 0.7, envMapIntensity: 0.5 });
+    const legTop = RAIL_TOP - railH - apronH;
+    const legH = 0.5;
+    for (const sx of [-1, 1]) {
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(0.34, legH, 2 * outerZ - 0.36), dark);
+      ped.position.set(sx * (outerX - 0.42), legTop - legH / 2, 0);
+      ped.castShadow = true;
+      this.scene.add(ped);
+      for (const off of [-0.05, 0.05]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.018, legH, 0.03), chrome);
+        pillar.position.set(sx * (outerX - 0.42) + off, legTop - legH / 2, outerZ - 0.18 + 0.001);
+        this.scene.add(pillar);
+        const pillar2 = pillar.clone();
+        pillar2.position.z = -(outerZ - 0.18 + 0.001);
+        this.scene.add(pillar2);
+      }
+      const foot = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 40, Math.PI * 0.5), chrome);
+      foot.rotation.set(0, Math.PI / 2, Math.PI * 0.75);
+      foot.position.set(sx * (outerX - 0.42), legTop - legH + 0.02, 0);
+      this.scene.add(foot);
     }
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.95 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.85 }));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.76;
+    floor.position.y = legTop - legH;
     floor.receiveShadow = true;
     this.scene.add(floor);
   }
@@ -608,21 +662,21 @@ export class PoolScene {
     const fov = (this.camera.fov * Math.PI) / 180;
     const t = Math.tan(fov / 2);
     if (this.mode === 'showcase') {
-      this.camera.position.set(2.4, 1.55, 2.4);
-      this.camera.lookAt(0, -0.05, 0);
+      this.camera.position.set(2.2, 0.95, 1.7);
+      this.camera.lookAt(0, -0.12, 0);
       return;
     }
     // Long side of the table along the screen's long side; a slight tilt for depth.
-    const along = 2 * (HL + CUSHION + RAIL) + 0.06;
-    const across = 2 * (HW + CUSHION + RAIL) + 0.06;
+    const along = 2 * (HL + CUSHION) + 0.12;
+    const across = 2 * (HW + CUSHION) + 0.12;
     const [vert, horiz] = this.portrait ? [along, across] : [across, along];
     const d = Math.max(vert / 2 / t, horiz / 2 / (t * this.camera.aspect)) * 1.02;
     if (this.portrait) {
       this.camera.up.set(1, 0, 0);
-      this.camera.position.set(-d * 0.16, d, 0);
+      this.camera.position.set(-d * 0.1, d, 0);
     } else {
       this.camera.up.set(0, 0, -1);
-      this.camera.position.set(0, d, d * 0.16);
+      this.camera.position.set(0, d, d * 0.1);
     }
     this.camera.lookAt(0, 0, 0);
   }
@@ -644,9 +698,10 @@ export class PoolScene {
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
     if (this.mode === 'showcase') {
-      const a = (now - this.start) / 9000;
-      this.camera.position.set(Math.cos(a) * 2.6, 1.5, Math.sin(a) * 2.6);
-      this.camera.lookAt(0, -0.05, 0);
+      // A slow, gentle sway around the three-quarter view (not a full spin).
+      const a = 0.66 + Math.sin((now - this.start) / 7000) * 0.35;
+      this.camera.position.set(Math.cos(a) * 2.75, 0.95, Math.sin(a) * 2.75);
+      this.camera.lookAt(0, -0.12, 0);
     }
     if (this.playing) {
       const p = this.playing;

@@ -25,7 +25,7 @@ export const POOL_ITEMS: PoolItem[] = [
   { id: 'cue-sovereign', kind: 'cue', name: 'Gold Sovereign', price: 0, level: 12, colors: { main: '#d6b46a', accent: '#101412' }, blurb: 'Unlocked at level 12.' },
   { id: 'cue-champion', kind: 'cue', name: 'Champion', price: 0, achievement: 'champion', colors: { main: '#101412', accent: '#d6b46a', extra: '#39dda0' }, blurb: 'Win a tournament to unlock.' },
   // Cloths
-  { id: 'cloth-emerald', kind: 'cloth', name: 'Emerald', price: 0, colors: { main: '#075b3c', accent: '#0a7a50' }, blurb: 'The classic tournament green.' },
+  { id: 'cloth-emerald', kind: 'cloth', name: 'Emerald', price: 0, colors: { main: '#0a6a4e', accent: '#12906c' }, blurb: 'The classic tournament green.' },
   { id: 'cloth-midnight', kind: 'cloth', name: 'Midnight', price: 500, colors: { main: '#11233a', accent: '#1d3a5c' }, blurb: 'Deep blue for late-night games.' },
   { id: 'cloth-burgundy', kind: 'cloth', name: 'Royal Burgundy', price: 900, colors: { main: '#5c1426', accent: '#7a1d34' }, blurb: 'Rich burgundy, gold trim.' },
   { id: 'cloth-onyx', kind: 'cloth', name: 'Onyx & Gold', price: 2400, colors: { main: '#16191a', accent: '#262b2c', extra: '#d6b46a' }, blurb: 'Black cloth for the high rollers.' },
