@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // "I've paid": the player types the M-PESA code after paying the Paybill, and
 // sees at once whether it's in, on its way, or being checked by our team.
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import { ApiError, get, post } from '@/api/client';
@@ -18,12 +18,26 @@ const code = ref('');
 const field = ref<HTMLInputElement | null>(null);
 const canPaste = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText;
 
-/** The M-PESA code out of a code or a whole pasted SMS ("UL26E3XSAK Confirmed. ..."). */
+/**
+ * The code from a whole pasted SMS ("UL26E3XSAK Confirmed. ..."): the word that
+ * is exactly 10 letters and numbers. Anything else is shown exactly as pasted,
+ * never trimmed or fixed, so a wrong code is seen as wrong.
+ */
 function codeFrom(text: string) {
-  const up = text.toUpperCase();
-  const m2 = up.match(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{10}\b/);
-  return m2 ? m2[0] : up.replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  const up = text.toUpperCase().trim();
+  const m2 = /\s/.test(up) ? up.match(/(?:^|\s)((?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{10})(?=[\s.,]|$)/) : null;
+  return m2 ? m2[1]! : (up.split(/\s+/)[0] ?? '').slice(0, 20);
 }
+/** M-PESA codes are exactly 10 letters and numbers. */
+const VALID = /^[A-Z0-9]{10}$/;
+const problem = computed(() => {
+  const c = code.value;
+  if (!c || VALID.test(c)) return '';
+  if (/[^A-Z0-9]/.test(c)) return t('Wrong code: only letters and numbers, no spaces or symbols.');
+  return c.length > 10
+    ? t('Wrong code: {n} characters. M-PESA codes are exactly 10. Check for an extra letter.', { n: c.length })
+    : t('{n} of 10 characters', { n: c.length });
+});
 function onPaste(e: ClipboardEvent) {
   const text = e.clipboardData?.getData('text') ?? '';
   if (!text) return;
@@ -86,10 +100,11 @@ onUnmounted(() => clearInterval(timer));
     <h2><AppIcon name="check-circle" :size="18" /> {{ $t("I've paid: enter your M-PESA code") }}</h2>
     <p class="small">{{ $t('After paying, enter the code from the M-PESA confirmation SMS (the first word, like QGH7AB12CD). It proves the money is yours, so it goes straight into your wallet.') }}</p>
     <form class="row" @submit.prevent="send">
-      <input ref="field" v-model="code" class="input num" maxlength="12" autocomplete="off" :placeholder="$t('e.g. QGH7AB12CD')" :aria-label="$t('M-PESA code')" @input="code = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)" @paste="onPaste" />
+      <input ref="field" v-model="code" class="input num" :class="{ bad: problem && code.length > 10 }" maxlength="20" autocomplete="off" :placeholder="$t('e.g. QGH7AB12CD')" :aria-label="$t('M-PESA code')" :aria-invalid="!!problem && code.length >= 10" aria-describedby="paid-hint" @input="code = code.toUpperCase().replace(/\s+/g, '')" @paste="onPaste" />
       <button v-if="canPaste" class="btn btn-ghost" type="button" @click="pasteCode"><AppIcon name="copy" :size="14" /> {{ $t('Paste') }}</button>
-      <button class="btn btn-primary" type="submit" :disabled="busy || code.length < 8" :aria-busy="busy">{{ $t('Check') }}</button>
+      <button class="btn btn-primary" type="submit" :disabled="busy || !VALID.test(code)" :aria-busy="busy">{{ $t('Check') }}</button>
     </form>
+    <p v-if="problem" id="paid-hint" class="small hint" :class="{ bad: code.length > 10 || /[^A-Z0-9]/.test(code) }" role="status">{{ problem }}</p>
     <ul v-if="claims.length" class="list">
       <li v-for="c in claims" :key="c.id">
         <span class="num"><strong>{{ c.code }}</strong></span>
@@ -101,6 +116,17 @@ onUnmounted(() => clearInterval(timer));
 </template>
 
 <style scoped>
+.hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.hint.bad,
+.input.bad {
+  color: var(--danger);
+}
+.input.bad {
+  border-color: var(--danger);
+}
 .paid {
   scroll-margin-top: 80px;
   border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border));

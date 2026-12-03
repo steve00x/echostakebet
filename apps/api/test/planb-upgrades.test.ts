@@ -77,6 +77,56 @@ describe('"I\'ve paid" claims', () => {
     expect(balance(t.db, player.userId)).toBe(15_000);
   });
 
+  it('wrong codes are never credited: one wrong, missing or extra character is a wrong code', async () => {
+    const { t, player, hook, req } = await setup();
+    const stranger = await registerUser(t, '0733000111'); // does not fit 254712***678
+    const claim = (token: string, code: string) => req(token, 'POST', '/wallet/deposits/claim', { code });
+    const total = () => balance(t.db, player.userId) + balance(t.db, stranger.userId);
+    const status = (code: string) => (one(t.db, 'SELECT status FROM sms_inbox WHERE code = ?', code) as { status: string }).status;
+
+    await hook(RECEIVED('QWR0000001', '100.00', '254712***678 JOHN'));
+    // Extra letter at the end (as when "Confirmed" is copied too), extra at the front, one missing,
+    // the word glued on, punctuation: refused straight away as a wrong code.
+    for (const bad of ['QWR0000001C', 'XQWR0000001', 'QWR000000', 'QWR0000001CONFIRMED', 'QWR0000001.', 'QWR-0000001']) {
+      const r = await claim(player.token, bad);
+      expect(r.statusCode).toBe(400);
+      expect(r.json().error.message).toMatch(/Wrong code/);
+    }
+    // One character wrong, or two swapped: a valid-looking code that matches no payment. It waits, never credits.
+    for (const typo of ['QWR0000002', 'WQR0000001']) expect((await claim(player.token, typo)).json().claim.status).toBe('waiting');
+    expect(total()).toBe(0);
+    expect(status('QWR0000001')).toBe('held');
+    expect(one(t.db, "SELECT COUNT(*) AS n FROM deposit_claims WHERE status = 'credited'")!.n).toBe(0);
+
+    // The right code from someone whose number doesn't fit: an admin checks, no money moves.
+    expect((await claim(stranger.token, 'QWR0000001')).json().claim.status).toBe('review');
+    expect(total()).toBe(0);
+    // ...and once a second player has claimed it, even the right player isn't credited automatically.
+    expect((await claim(player.token, 'QWR0000001')).json().claim.status).toBe('review');
+    expect(total()).toBe(0);
+    expect(status('QWR0000001')).toBe('held');
+
+    // A payment already credited (number fully shown) can't be credited to anyone else by claiming it.
+    await hook(RECEIVED('QWR0000003', '50.00', '254712345678 JOHN'));
+    expect(balance(t.db, player.userId)).toBe(5_000);
+    expect((await claim(stranger.token, 'QWR0000003')).json().claim.status).toBe('review');
+    expect(balance(t.db, stranger.userId)).toBe(0);
+    expect(balance(t.db, player.userId)).toBe(5_000);
+
+    // Our own outgoing M-PESA (money we sent) is not a deposit anyone can claim.
+    await hook(SENT('QWR0000004', '200.00', '0712345678'));
+    expect((await claim(player.token, 'QWR0000004')).json().claim.status).not.toBe('credited');
+    expect(balance(t.db, player.userId)).toBe(5_000);
+
+    // Guessing: at most 5 open claims at a time.
+    const guesser = await registerUser(t, '0744000222');
+    const results = [];
+    for (let i = 1; i <= 6; i++) results.push((await claim(guesser.token, `QGS000000${i}`)).statusCode);
+    expect(results.slice(0, 5).every((s) => s === 200)).toBe(true);
+    expect(results[5]).toBe(429);
+    expect(balance(t.db, guesser.userId)).toBe(0);
+  });
+
   it('asks the one player whose number fits to enter the code (once, without giving the code away)', async () => {
     const { t, player, hook, req } = await setup();
     const reminders = () => all(t.db, "SELECT body, link FROM notifications WHERE user_id = ? AND title = 'Did you send us money?'", player.userId);

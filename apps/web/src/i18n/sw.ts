@@ -1002,4 +1002,8 @@ export const SW: Record<string, string> = {
   'Could not remove your photo': 'Imeshindwa kuondoa picha yako',
   'That photo is too big. Try another one.': 'Picha hiyo ni kubwa mno. Jaribu nyingine.',
   'Use a JPG, PNG or WebP photo': 'Tumia picha ya JPG, PNG au WebP',
+  'Wrong code: only letters and numbers, no spaces or symbols.': 'Msimbo si sahihi: herufi na nambari tu, bila nafasi wala alama.',
+  'Wrong code: {n} characters. M-PESA codes are exactly 10. Check for an extra letter.': 'Msimbo si sahihi: herufi {n}. Misimbo ya M-PESA ina herufi 10 kamili. Angalia kama kuna herufi ya ziada.',
+  '{n} of 10 characters': 'Herufi {n} kati ya 10',
+  'Wrong code. M-PESA codes are exactly 10 letters and numbers, like QGH7AB12CD. Check the SMS and try again.': 'Msimbo si sahihi. Misimbo ya M-PESA ina herufi na nambari 10 kamili, kama QGH7AB12CD. Angalia SMS ujaribu tena.',
 };

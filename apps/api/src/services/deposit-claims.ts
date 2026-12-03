@@ -17,7 +17,8 @@ import { formatKES } from '../../../../packages/shared/money.ts';
 import { localPhone } from '../../../../packages/shared/phone.ts';
 
 export type ClaimStatus = 'waiting' | 'credited' | 'review' | 'rejected';
-const CODE = /^[A-Z0-9]{8,12}$/;
+/** M-PESA codes are exactly 10 letters and numbers. Anything else is a wrong code: no guessing, no fixing. */
+const CODE = /^[A-Z0-9]{10}$/;
 /** A claim with no M-PESA record after this long goes to an admin. */
 export const CLAIM_REVIEW_AFTER_MS = 30 * 60_000;
 
@@ -42,8 +43,10 @@ export function settleClaims(db: DB, code: string, now = Date.now()) {
 
 export function claimDeposit(db: DB, userId: number, raw: string, ip: string | null, now = Date.now()) {
   getActiveUser(db, userId);
-  const code = raw.trim().toUpperCase().replace(/\s+/g, '');
-  if (!CODE.test(code)) throw badRequest('INVALID_CODE', 'Enter the M-PESA code from your confirmation SMS, e.g. QGH7AB12CD');
+  const code = raw.trim().toUpperCase();
+  if (!CODE.test(code)) {
+    throw badRequest('INVALID_CODE', 'Wrong code. M-PESA codes are exactly 10 letters and numbers, like QGH7AB12CD. Check the SMS and try again.');
+  }
   const open = Number(one(db, "SELECT COUNT(*) AS n FROM deposit_claims WHERE user_id = ? AND status IN ('waiting', 'review')", userId)!.n);
   if (open >= 5 && !one(db, 'SELECT 1 AS x FROM deposit_claims WHERE user_id = ? AND code = ?', userId, code)) {
     throw tooMany('You already have 5 payments being checked. We will get back to you soon.');
