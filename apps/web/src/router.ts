@@ -16,6 +16,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/centre/player/:id(\\d+)', name: 'player', component: () => import('./views/centre/PlayerView.vue'), meta: { title: 'Player' } },
   { path: '/centre/compare', name: 'compare', component: () => import('./views/centre/CompareView.vue'), meta: { title: 'Compare teams' } },
   { path: '/centre/stats', name: 'stats', component: () => import('./views/centre/StatsView.vue'), meta: { title: 'Football statistics' } },
+  { path: '/racing', name: 'racing', component: () => import('./views/RacingView.vue'), meta: { title: 'Horse racing' } },
   { path: '/vip', name: 'vip', component: () => import('./views/VipView.vue'), meta: { title: 'VIP', auth: true } },
   { path: '/notifications', name: 'notifications', component: () => import('./views/NotificationsView.vue'), meta: { title: 'Notifications', auth: true } },
   { path: '/results', name: 'results', component: () => import('./views/ResultsView.vue'), meta: { title: 'Results' } },

@@ -274,6 +274,8 @@ export function racingOverview(db: DB, userId: number | null, now = Date.now()) 
     closeBefore: CLOSE_BEFORE_MS,
     playMs: RACE_PLAY_MS,
     limits: { min: s.minStakeKes, max: s.maxStakeKes },
+    /** The bookmaker margin in the prices (lets the app preview forecast odds exactly). */
+    margin: s.virtualsMargin,
     me,
     races: rows.map((r) => raceDTO(r, now)),
   };
