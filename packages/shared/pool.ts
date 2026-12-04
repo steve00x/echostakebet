@@ -12,22 +12,25 @@ export const TABLE = {
   /** Playing area between the cushion noses (an 8-foot table). */
   length: 2.24,
   width: 1.12,
-  ballR: 0.028575,
+  /** Balls 20% larger than regulation (easier to see and play on a phone); pockets scaled with them. */
+  ballR: 0.028575 * 1.2,
   /** Corner and side pocket mouths (where the cushions stop). */
-  cornerMouth: 0.072,
-  sideMouth: 0.058,
+  cornerMouth: 0.072 * 1.2,
+  sideMouth: 0.058 * 1.2,
   /** A ball whose centre comes this close to a pocket centre drops. */
-  cornerCatch: 0.062,
-  sideCatch: 0.056,
+  cornerCatch: 0.062 * 1.2,
+  sideCatch: 0.056 * 1.2,
 };
+/** How much the balls and pockets are scaled from regulation size. */
+export const BALL_SCALE = 1.2;
 const HL = TABLE.length / 2;
 const HW = TABLE.width / 2;
 const R = TABLE.ballR;
 
 export interface Vec { x: number; y: number }
 export const POCKETS: Vec[] = [
-  { x: -HL, y: -HW }, { x: 0, y: -HW - 0.018 }, { x: HL, y: -HW },
-  { x: -HL, y: HW }, { x: 0, y: HW + 0.018 }, { x: HL, y: HW },
+  { x: -HL, y: -HW }, { x: 0, y: -HW - 0.018 * 1.2 }, { x: HL, y: -HW },
+  { x: -HL, y: HW }, { x: 0, y: HW + 0.018 * 1.2 }, { x: HL, y: HW },
 ];
 /** The cushion ends beside each pocket ("knuckles"): balls bounce off them, so pockets rattle. */
 const JAWS: Vec[] = (() => {

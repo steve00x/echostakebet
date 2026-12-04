@@ -3,7 +3,7 @@
 // Built for ordinary Android phones: capped pixel ratio, one shadow-casting
 // light, shared geometry, and textures drawn once on a canvas (no downloads).
 import * as THREE from 'three';
-import { FRAME_STRIDE as FS, POCKETS, TABLE, type AimHit, type Ball, type SimEvent, type Vec } from '@shared/pool';
+import { BALL_SCALE, FRAME_STRIDE as FS, POCKETS, TABLE, type AimHit, type Ball, type SimEvent, type Vec } from '@shared/pool';
 import { itemById } from '@shared/pool-items';
 
 const R = TABLE.ballR;
@@ -602,7 +602,7 @@ export class PoolScene {
     shape.lineTo(-ex, -ey);
     POCKETS.forEach((p, i) => {
       const hole = new THREE.Path();
-      hole.absarc(p.x, -p.y, i === 1 || i === 4 ? 0.058 : 0.064, 0, Math.PI * 2, true);
+      hole.absarc(p.x, -p.y, (i === 1 || i === 4 ? 0.058 : 0.064) * BALL_SCALE, 0, Math.PI * 2, true);
       shape.holes.push(hole);
     });
     const feltGeo = new THREE.ShapeGeometry(shape, 24);
@@ -629,7 +629,7 @@ export class PoolScene {
     const outerZ = HW + CUSHION + RAIL;
     POCKETS.forEach((p, i) => {
       const side = i === 1 || i === 4;
-      const r = side ? 0.058 : 0.064;
+      const r = (side ? 0.058 : 0.064) * BALL_SCALE;
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.86, 0.09, 32, 1, true), holeMat);
       cup.material.side = THREE.DoubleSide;
       cup.position.set(p.x, -0.045, p.y);
