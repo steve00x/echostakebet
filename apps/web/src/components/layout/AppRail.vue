@@ -27,6 +27,7 @@ const items = [
   { to: '/games', label: 'Games', icon: 'gamepad', match: (p: string) => ['/games', '/crash', '/virtuals', '/casino', '/ludo', '/pool'].some((g) => p.startsWith(g)) },
   { to: '/promotions', label: 'Offers', icon: 'gift', match: (p: string) => p.startsWith('/promotions') },
   { to: '/chat', label: 'Chat', icon: 'chat', match: (p: string) => p.startsWith('/chat') },
+  { to: '/vip', label: 'VIP', icon: 'star', match: (p: string) => p.startsWith('/vip') },
 ];
 </script>
 
