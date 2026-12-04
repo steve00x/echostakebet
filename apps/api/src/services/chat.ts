@@ -21,6 +21,7 @@ import { notify } from './notifications.ts';
 import { alertAdmins } from './admin-alerts.ts';
 import { flagReasons, isNewAccount, LINK } from './chat-safety.ts';
 import { getPrefs, sendPush } from './push.ts';
+import { DEFAULT_WALLPAPER, wallpaperByKey } from '../../../../packages/shared/wallpapers.ts';
 import { isOnline } from './presence.ts';
 
 export const CHAT_LIMITS = { body: 1000, groupName: 40, groupMembers: 100, groupsOwned: 10, perMinute: 20, page: 50 };
@@ -52,7 +53,22 @@ export function chatStatus(db: DB, userId: number, now = Date.now()) {
     findByPhone: (u.chat_findable_by_phone ?? 1) === 1,
     readReceipts: (u.chat_read_receipts ?? 1) === 1,
     showOnline: (u.chat_show_online ?? 1) === 1,
+    vip: !!u.vip_until && (u.vip_until as number) > now,
+    // A VIP wallpaper only while VIP lasts; otherwise back to the default.
+    wallpaper: (() => {
+      const w = wallpaperByKey(u.chat_wallpaper as string | null);
+      return w && (!w.vip || (!!u.vip_until && (u.vip_until as number) > now)) ? w.key : DEFAULT_WALLPAPER;
+    })(),
   };
+}
+
+/** Your chat wallpaper (the gold ones are for VIP members). */
+export function setWallpaper(db: DB, userId: number, key: string, now = Date.now()) {
+  const u = getActiveUser(db, userId);
+  const w = wallpaperByKey(key);
+  if (!w) throw badRequest('UNKNOWN_WALLPAPER', 'Choose one of the wallpapers');
+  if (w.vip && !(u.vip_until && (u.vip_until as number) > now)) throw forbidden('VIP_ONLY', 'This wallpaper is for VIP members');
+  run(db, 'UPDATE users SET chat_wallpaper = ? WHERE id = ?', w.key, userId);
 }
 
 /** Chat privacy: being found by your full phone number, and read receipts (off: you neither send nor see them). */

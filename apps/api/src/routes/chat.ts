@@ -8,7 +8,7 @@ import { badRequest } from '../lib/errors.ts';
 import { presenceFor } from '../services/presence.ts';
 import { answerCall, currentCall, endCall, reportCall, startCall } from '../services/calls.ts';
 import {
-  acceptChatTerms, addMembers, setChatPrefs, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
+  acceptChatTerms, addMembers, setChatPrefs, setWallpaper, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
   staffBan, staffCloseReport, staffConversations, staffDeleteMessage, staffReadConversation, staffReports, unblockPlayer, unreadTotal,
 } from '../services/chat.ts';
@@ -57,6 +57,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/calls/:id/report', limited(10), async (req) => {
     reportCall(db, await me(req), parse(id, req.params).id, parse(z.object({ reason: z.string().max(300) }), req.body).reason, req.ip);
     return { ok: true };
+  });
+  app.put('/chat/wallpaper', async (req) => {
+    const userId = await me(req);
+    setWallpaper(db, userId, parse(z.object({ key: z.string().max(30) }), req.body).key);
+    return chatStatus(db, userId);
   });
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
   app.get('/chat/players', limited(60), async (req) => ({ players: findPlayers(db, await me(req), parse(z.object({ q: z.string().max(20) }), req.query).q) }));

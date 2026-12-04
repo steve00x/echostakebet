@@ -82,4 +82,18 @@ describe('VIP membership and badges', () => {
     expect(p.vip).toBe(false);
     expect(p.equipped).toMatchObject({ cue: 'cue-maple', cloth: 'cloth-emerald' });
   });
+
+  it('chat wallpapers: anyone picks the free ones; gold ones need VIP and fall back when it ends', async () => {
+    const { t: app, req, ceo, player } = await setup();
+    await app.app.inject({ method: 'PUT', url: '/api/v1/me/username', headers: auth(player.token), payload: { username: 'Wanjiku' } });
+    await req(player.token, 'POST', '/chat/accept');
+    const set = (key: string) => req(player.token, 'PUT', '/chat/wallpaper', { key });
+    expect((await set('midnight')).json().wallpaper).toBe('midnight');
+    expect((await set('gold-royale')).statusCode).toBe(403);
+    expect((await set('nope')).statusCode).toBe(400);
+    await req(ceo.token, 'PUT', `/admin/badges/${player.userId}`, { vipDays: 30 });
+    expect((await set('gold-royale')).json()).toMatchObject({ wallpaper: 'gold-royale', vip: true });
+    run(app.db, 'UPDATE users SET vip_until = ? WHERE id = ?', Date.now() - 1000, player.userId);
+    expect((await req(player.token, 'GET', '/chat/status')).json()).toMatchObject({ wallpaper: 'echostake', vip: false });
+  });
 });

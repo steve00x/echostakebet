@@ -452,6 +452,7 @@ function migrate(db: DB): void {
   db.exec('CREATE INDEX IF NOT EXISTS chat_calls_caller ON chat_calls(caller_id, started_at)');
   db.exec('CREATE INDEX IF NOT EXISTS chat_calls_status ON chat_calls(status)');
   addColumn('chat_calls', 'video', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('users', 'chat_wallpaper', 'TEXT');
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

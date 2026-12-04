@@ -11,6 +11,9 @@ import UserBadges from '@/components/ui/UserBadges.vue';
 import { useBadges } from '@/stores/badges';
 import { presenceLabel, usePresenceOf } from '@/stores/presence';
 import { useCalls } from '@/stores/calls';
+import ChatWallpaper from '@/components/chat/ChatWallpaper.vue';
+import { useChatPrefs } from '@/stores/chatPrefs';
+import { WALLPAPERS } from '@shared/wallpapers';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
@@ -43,6 +46,17 @@ const chat = useChat();
 const id = computed(() => Number(route.params.id));
 const conv = ref<Conv | null>(null);
 const calls = useCalls();
+const chatPrefs = useChatPrefs();
+void chatPrefs.load();
+const wallOpen = ref(false);
+async function pickWall(key: string, vip: boolean) {
+  if (vip && !chatPrefs.vip) {
+    ui.toast(t('Gold wallpapers are for VIP members'), 'info');
+    void router.push('/vip');
+    return;
+  }
+  await chatPrefs.setWallpaper(key);
+}
 const msgs = ref<ChatMessage[]>([]);
 const more = ref(false);
 const text = ref('');
@@ -624,52 +638,8 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 
     <div v-if="error" class="card empty">{{ error }} <RouterLink to="/chat" class="btn btn-ghost btn-sm">{{ $t('Back to chats') }}</RouterLink></div>
     <template v-else>
-      <!-- Wallpaper: a large emerald "E" with a gold crown and sweeping gold light (stays put while messages scroll). -->
-      <div class="wall" aria-hidden="true">
-        <svg viewBox="0 0 400 700" preserveAspectRatio="xMidYMid slice">
-          <defs>
-            <linearGradient id="wl-e" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#1a6b4a" />
-              <stop offset=".55" stop-color="#0d3a28" />
-              <stop offset="1" stop-color="#06180f" />
-            </linearGradient>
-            <linearGradient id="wl-side" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#04110b" />
-              <stop offset="1" stop-color="#0a2a1d" />
-            </linearGradient>
-            <linearGradient id="wl-gold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#fbeec6" />
-              <stop offset=".5" stop-color="#d6b46a" />
-              <stop offset="1" stop-color="#8a6a2c" />
-            </linearGradient>
-            <linearGradient id="wl-streak" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#d6b46a" stop-opacity="0" />
-              <stop offset=".55" stop-color="#f3dfa6" stop-opacity=".9" />
-              <stop offset="1" stop-color="#d6b46a" stop-opacity="0" />
-            </linearGradient>
-            <filter id="wl-blur"><feGaussianBlur stdDeviation="2.5" /></filter>
-          </defs>
-          <!-- soft emerald sweeps -->
-          <path d="M-40 420 C80 300 220 260 460 140" fill="none" stroke="#0d3a28" stroke-width="90" opacity=".35" />
-          <path d="M-40 760 C120 600 260 560 460 420" fill="none" stroke="#0b2f21" stroke-width="70" opacity=".35" />
-          <!-- the "E": a bevelled side for depth, then the face -->
-          <g transform="translate(118 300) skewX(-10)">
-            <path d="M14 14 H134 V52 H58 V84 H118 V120 H58 V152 H134 V190 H14 Z" fill="url(#wl-side)" />
-            <path d="M0 0 H120 V38 H44 V70 H104 V106 H44 V138 H120 V176 H0 Z" fill="url(#wl-e)" />
-            <path d="M0 0 H120 V6 H6 V176 H0 Z" fill="#5ff0b8" opacity=".12" />
-          </g>
-          <!-- a gold crown over it -->
-          <g transform="translate(112 250)">
-            <path d="M0 40 L8 6 L28 28 L44 0 L60 28 L80 6 L88 40 Z" fill="url(#wl-gold)" />
-            <rect x="0" y="40" width="88" height="9" rx="2" fill="url(#wl-gold)" />
-            <circle cx="44" cy="0" r="4" fill="#fbeec6" /><circle cx="8" cy="6" r="3" fill="#fbeec6" /><circle cx="80" cy="6" r="3" fill="#fbeec6" />
-          </g>
-          <!-- sweeping gold light -->
-          <path d="M60 690 C220 600 330 470 420 300" fill="none" stroke="url(#wl-streak)" stroke-width="6" filter="url(#wl-blur)" />
-          <path d="M60 690 C220 600 330 470 420 300" fill="none" stroke="url(#wl-streak)" stroke-width="1.6" />
-          <path d="M-20 300 C90 220 200 190 300 60" fill="none" stroke="url(#wl-streak)" stroke-width="1" opacity=".5" />
-        </svg>
-      </div>
+      <!-- Wallpaper (your choice; gold ones for VIP). Stays put while messages scroll. -->
+      <ChatWallpaper class="wall" :kind="chatPrefs.wallpaper" />
       <div ref="scroller" class="msgs" @scroll.passive="onScrollPos">
         <div class="mod small muted"><AppIcon name="shield" :size="13" /> {{ $t('Chats are moderated to keep everyone safe.') }}</div>
         <button v-if="more" class="btn btn-ghost btn-sm older" @click="older">{{ $t('Older messages') }}</button>
@@ -802,6 +772,16 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
     </BottomSheet>
 
     <!-- Chat info -->
+    <BottomSheet v-model:open="wallOpen" :title="$t('Chat wallpaper')">
+      <div class="walls">
+        <button v-for="w in WALLPAPERS" :key="w.key" type="button" class="wp" :class="{ on: chatPrefs.wallpaper === w.key, locked: w.vip && !chatPrefs.vip }" @click="pickWall(w.key, w.vip)">
+          <ChatWallpaper :kind="w.key" class="wp-art" />
+          <span class="wp-name">{{ w.vip ? '👑 ' : '' }}{{ $t(w.name) }}</span>
+          <span v-if="chatPrefs.wallpaper === w.key" class="wp-tick" aria-hidden="true">✓</span>
+        </button>
+      </div>
+      <p class="small muted wp-note">{{ $t('Gold wallpapers are for VIP members. Your choice applies to all your chats.') }}</p>
+    </BottomSheet>
     <BottomSheet v-model:open="infoOpen" :title="conv?.kind === 'group' ? $t('Group') : $t('Private chat')">
       <div v-if="conv" class="menu">
         <div class="cprefs">
@@ -815,6 +795,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: 'always' })">{{ $t('Always') }}</button>
           </div>
           <button class="li" @click="setPrefs({ pinned: !conv.pinned })"><span aria-hidden="true">📌</span> {{ conv.pinned ? $t('Unpin chat') : $t('Pin to the top') }}</button>
+          <button class="li" @click="wallOpen = true"><span aria-hidden="true">🎨</span> {{ $t('Chat wallpaper') }}</button>
           <button class="li" @click="setPrefs({ archived: !conv.archived })"><AppIcon name="download" :size="18" /> {{ conv.archived ? $t('Unarchive chat') : $t('Archive chat') }}</button>
         </div>
         <template v-if="conv.kind === 'group'">
@@ -1786,5 +1767,57 @@ h3 {
 .qr-acts {
   display: flex;
   gap: 8px;
+}
+.walls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.wp {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.wp.on {
+  border-color: #d6b46a;
+}
+.wp-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 15;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #050706;
+}
+.wp.locked .wp-art {
+  filter: saturate(0.6) brightness(0.7);
+}
+.wp-name {
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.wp-tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold-grad);
+  color: #15110a;
+  font-weight: 900;
+}
+.wp-note {
+  margin: 12px 0 0;
 }
 </style>
