@@ -18,6 +18,7 @@ const shotBody = z.object({
   dx: num, dy: num,
   power: z.number().min(0).max(1),
   spin: z.number().min(-1).max(1),
+  side: z.number().min(-1).max(1).optional(),
   place: z.object({ x: num, y: num }).nullable().optional(),
 });
 const limited = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
@@ -66,7 +67,7 @@ export function poolRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/pool/matches/:id', async (req) => ({ match: myMatch(db, await me(req), parse(id, req.params).id) }));
   app.post('/pool/matches/:id/shot', limited(40), async (req) => {
     const b = parse(shotBody, req.body);
-    return takeShot(db, await me(req), parse(id, req.params).id, { dx: b.dx, dy: b.dy, power: b.power, spin: b.spin, place: b.place ?? null }, b.seq);
+    return takeShot(db, await me(req), parse(id, req.params).id, { dx: b.dx, dy: b.dy, power: b.power, spin: b.spin, side: b.side ?? 0, place: b.place ?? null }, b.seq);
   });
   app.post('/pool/matches/:id/cancel', async (req) => {
     cancelMatch(db, await me(req), parse(id, req.params).id);

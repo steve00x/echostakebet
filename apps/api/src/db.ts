@@ -436,41 +436,6 @@ function migrate(db: DB): void {
   // Badges: VIP (gold crown) until this time; blue tick given by the CEO (staff always have it).
   addColumn('users', 'vip_until', 'INTEGER');
   addColumn('users', 'blue_tick', 'INTEGER NOT NULL DEFAULT 0');
-  // Horse racing: free credits (no cash value) and when they were last topped up (Nairobi day number).
-  addColumn('users', 'fun_credits', 'INTEGER');
-  addColumn('users', 'fun_refill_at', 'INTEGER');
-  db.exec(`CREATE TABLE IF NOT EXISTS racing_races (
-    id INTEGER PRIMARY KEY,
-    server_seed TEXT NOT NULL,
-    seed_hash TEXT NOT NULL,
-    off_at INTEGER NOT NULL UNIQUE,
-    ends_at INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('open', 'running', 'done')),
-    runners TEXT NOT NULL,
-    finish TEXT NOT NULL,
-    times TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  )`);
-  db.exec("CREATE INDEX IF NOT EXISTS racing_races_status ON racing_races(status, off_at)");
-  db.exec(`CREATE TABLE IF NOT EXISTS racing_bets (
-    id INTEGER PRIMARY KEY,
-    user_id INTEGER NOT NULL REFERENCES users(id),
-    race_id INTEGER NOT NULL REFERENCES racing_races(id),
-    type TEXT NOT NULL CHECK (type IN ('win', 'place', 'forecast')),
-    picks TEXT NOT NULL,
-    odds REAL NOT NULL,
-    stake INTEGER NOT NULL,
-    currency TEXT NOT NULL CHECK (currency IN ('real', 'free')),
-    potential_win INTEGER NOT NULL,
-    payout INTEGER,
-    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'won', 'lost')),
-    idempotency_key TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    settled_at INTEGER,
-    UNIQUE (user_id, idempotency_key)
-  )`);
-  db.exec('CREATE INDEX IF NOT EXISTS racing_bets_race ON racing_bets(race_id, status)');
-  db.exec('CREATE INDEX IF NOT EXISTS racing_bets_user ON racing_bets(user_id, id)'); // not 'verified': that one means the phone number was confirmed
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

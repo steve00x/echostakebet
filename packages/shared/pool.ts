@@ -83,6 +83,8 @@ export interface Shot {
   power: number;
   /** -1 (draw / backspin) .. 1 (follow / topspin) */
   spin: number;
+  /** -1 (left English) .. 1 (right English): spin about the vertical axis. Optional (0). */
+  side?: number;
   /** Ball in hand: where the cue ball was placed before the shot. */
   place?: Vec | null;
 }
@@ -111,6 +113,11 @@ const BALL_E = 0.95; // ball-ball restitution (phenolic resin)
 const RAIL_E = 0.8; // cushion restitution
 const RAIL_GRIP = 0.95; // speed kept along the cushion
 const RAIL_SPIN = 0.55; // share of the spin a ball keeps off a cushion
+const RAIL_ENGLISH = 0.32; // how strongly side spin bends a cushion rebound
+const SIDE_DECAY = 9; // rad/s² the cloth takes off side spin (it fades slowly)
+const SQUIRT = 0.025; // rad: side spin pushes the cue ball slightly off the aim line
+const MU_BALL = 0.05; // ball-ball friction: "throw" on cut shots and with side spin
+const SOLVER_PASSES = 4; // collision passes per step, so clusters settle without overlap
 const STOP = 0.004; // m/s: counted as stopped
 /** Strongest tip offset (half a radius) gives 1.25x the natural roll spin. */
 const SPIN_MAX = 1.25;
@@ -145,6 +152,8 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
   // Spin about the two table axes (rad/s). Rolling without slip: wy = vx / R, wx = -vy / R.
   const wx = new Float64Array(n);
   const wy = new Float64Array(n);
+  // Side spin (about the vertical axis, rad/s; positive = anticlockwise from above).
+  const wz = new Float64Array(n);
   const cueI = balls.findIndex((b) => b.n === 0);
   const cue = balls[cueI]!;
   if (shot.place) {
@@ -153,8 +162,15 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
     cue.on = true;
   }
   const len = Math.sqrt(shot.dx * shot.dx + shot.dy * shot.dy) || 1;
-  const ux = shot.dx / len;
-  const uy = shot.dy / len;
+  const side = Math.max(-1, Math.min(1, shot.side || 0));
+  // Squirt: an off-centre hit pushes the cue ball a touch the OTHER way (right English: slightly left).
+  // Small-angle turn (positive = anticlockwise = to the left); no trig, so every device agrees exactly.
+  const sq = side * SQUIRT;
+  const ax = shot.dx / len - sq * (shot.dy / len);
+  const ay = shot.dy / len + sq * (shot.dx / len);
+  const al = Math.sqrt(ax * ax + ay * ay);
+  const ux = ax / al;
+  const uy = ay / al;
   const v0 = speedOf(shot.power);
   vx[cueI] = ux * v0;
   vy[cueI] = uy * v0;
@@ -163,6 +179,8 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
   const w0 = (spin * SPIN_MAX * v0) / R;
   wy[cueI] = w0 * ux;
   wx[cueI] = -w0 * uy;
+  // Right English (struck right of centre) spins the ball anticlockwise seen from above (torque = offset x force).
+  wz[cueI] = (side * SPIN_MAX * v0) / R;
 
   const res: SimResult = { balls, firstHit: null, pots: [], railAfterContact: false, railBalls: 0, events: [], duration: 0 };
   const railed = new Set<number>();
@@ -184,11 +202,16 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
       const sy = vy[i]! + R * wx[i]!;
       const slip = Math.sqrt(sx * sx + sy * sy);
       const sp = Math.sqrt(vx[i]! * vx[i]! + vy[i]! * vy[i]!);
+      if (wz[i] !== 0) {
+        const d = SIDE_DECAY * DT;
+        wz[i] = wz[i]! > d ? wz[i]! - d : wz[i]! < -d ? wz[i]! + d : 0;
+      }
       if (sp < STOP && slip < STOP) {
         vx[i] = 0;
         vy[i] = 0;
         wx[i] = 0;
         wy[i] = 0;
+        wz[i] = 0;
         continue;
       }
       moving = true;
@@ -238,6 +261,7 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
           vy[i] = 0;
           wx[i] = 0;
           wy[i] = 0;
+          wz[i] = 0;
           res.pots.push({ n: b.n, pocket: p, t });
           res.events.push({ kind: 'pocket', t, n: b.n, m: p, speed: sp });
           break;
@@ -254,11 +278,17 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
           b.y = HW - R;
           vy[i] = -vy[i]! * RAIL_E;
           vx[i] = vx[i]! * RAIL_GRIP;
+          vx[i] = vx[i]! - RAIL_ENGLISH * R * wz[i]! * (-1);
+          vy[i] = vy[i]! - RAIL_ENGLISH * R * wz[i]! * (0);
+          wz[i] = wz[i]! * 0.6;
           hitRail = true;
         } else if (b.y < -HW + R && vy[i]! < 0) {
           b.y = -HW + R;
           vy[i] = -vy[i]! * RAIL_E;
           vx[i] = vx[i]! * RAIL_GRIP;
+          vx[i] = vx[i]! - RAIL_ENGLISH * R * wz[i]! * (1);
+          vy[i] = vy[i]! - RAIL_ENGLISH * R * wz[i]! * (0);
+          wz[i] = wz[i]! * 0.6;
           hitRail = true;
         }
       }
@@ -268,11 +298,17 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
           b.x = HL - R;
           vx[i] = -vx[i]! * RAIL_E;
           vy[i] = vy[i]! * RAIL_GRIP;
+          vx[i] = vx[i]! - RAIL_ENGLISH * R * wz[i]! * (0);
+          vy[i] = vy[i]! - RAIL_ENGLISH * R * wz[i]! * (1);
+          wz[i] = wz[i]! * 0.6;
           hitRail = true;
         } else if (b.x < -HL + R && vx[i]! < 0) {
           b.x = -HL + R;
           vx[i] = -vx[i]! * RAIL_E;
           vy[i] = vy[i]! * RAIL_GRIP;
+          vx[i] = vx[i]! - RAIL_ENGLISH * R * wz[i]! * (0);
+          vy[i] = vy[i]! - RAIL_ENGLISH * R * wz[i]! * (-1);
+          wz[i] = wz[i]! * 0.6;
           hitRail = true;
         }
       }
@@ -325,7 +361,9 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
       }
     }
 
-    // Ball-ball collisions.
+    // Ball-ball collisions: repeated passes so clusters (the break) separate cleanly in the same step.
+    for (let pass = 0; pass < SOLVER_PASSES; pass++) {
+    let contacts = 0;
     for (let i = 0; i < n; i++) {
       const a = balls[i]!;
       if (!a.on) continue;
@@ -336,6 +374,7 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
         const ddy = b.y - a.y;
         const d2 = ddx * ddx + ddy * ddy;
         if (d2 >= 4 * R * R || d2 < 1e-14) continue;
+        contacts++;
         const d = Math.sqrt(d2);
         const nx = ddx / d;
         const ny = ddy / d;
@@ -353,12 +392,24 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
         vy[i] = vy[i]! - j * ny;
         vx[k] = vx[k]! + j * nx;
         vy[k] = vy[k]! + j * ny;
+        // Throw: the balls grip for an instant. The sliding of the contact points along the
+        // tangent (from the cut and from side spin) nudges the object ball off the pure line.
+        const tx = -ny;
+        const ty = nx;
+        const slipT = (vx[i]! - vx[k]!) * tx + (vy[i]! - vy[k]!) * ty + R * (wz[i]! + wz[k]!);
+        const jt = Math.max(-MU_BALL * j, Math.min(MU_BALL * j, slipT / 6));
+        vx[i] = vx[i]! - jt * tx;
+        vy[i] = vy[i]! - jt * ty;
+        vx[k] = vx[k]! + jt * tx;
+        vy[k] = vy[k]! + jt * ty;
         res.events.push({ kind: a.n === 0 || b.n === 0 ? 'cue' : 'ball', t, n: a.n, m: b.n, speed: rel });
         if (i === cueI || k === cueI) {
           const other = i === cueI ? b : a;
           if (res.firstHit === null) res.firstHit = other.n;
         }
       }
+    }
+    if (!contacts) break;
     }
     if (record && step % per === 0) snap();
   }
@@ -440,7 +491,8 @@ export function targetsFor(state: PoolState, player: 0 | 1): number[] {
 
 /** Checks a shot before simulating it (ball in hand placement, numbers in range). */
 export function validShot(state: PoolState, shot: Shot): string | null {
-  if (![shot.dx, shot.dy, shot.power, shot.spin].every((v) => typeof v === 'number' && Number.isFinite(v))) return 'Invalid shot';
+  if (![shot.dx, shot.dy, shot.power, shot.spin, shot.side ?? 0].every((v) => typeof v === 'number' && Number.isFinite(v))) return 'Invalid shot';
+  if ((shot.side ?? 0) < -1 || (shot.side ?? 0) > 1) return 'Invalid shot';
   if (shot.dx * shot.dx + shot.dy * shot.dy < 1e-8) return 'Aim somewhere';
   if (shot.power < 0 || shot.power > 1 || shot.spin < -1 || shot.spin > 1) return 'Invalid shot';
   if (shot.place) {

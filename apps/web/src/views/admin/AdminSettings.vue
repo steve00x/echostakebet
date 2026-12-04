@@ -381,4 +381,9 @@ h2 {
     grid-column: auto;
   }
 }
+.warnline {
+  margin: 4px 0 10px;
+  color: var(--warn);
+  font-weight: 700;
+}
 </style>

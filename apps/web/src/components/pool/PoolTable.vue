@@ -10,6 +10,7 @@ import { CAMERA_VIEWS, PoolScene, type CameraView, type Look } from '@/pool/scen
 import { canPlace, predictAim, simulate, type Ball, type Shot, type SimEvent, type Vec } from '@shared/pool';
 import { sfx } from '@/utils/gameAudio';
 import { load, save } from '@/utils/storage';
+import { t } from '@/i18n';
 
 const props = withDefaults(
   defineProps<{
@@ -38,6 +39,7 @@ const pullTrack = ref<HTMLElement | null>(null);
 let pullStartY = 0;
 let lastTick = 0;
 const spin = ref(0);
+const side = ref(0);
 const placed = ref<Vec | null>(null);
 const moving = ref(false);
 const haptics = ref<boolean>(load<boolean>('es.pool.haptics', true));
@@ -148,15 +150,24 @@ function nudge(deg: number) {
   const { x, y } = aim.value;
   aim.value = { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) };
 }
+/** Where the tip strikes the cue ball: up/down = follow/draw, left/right = side spin (English). */
 function setSpin(e: PointerEvent) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const k = 1 - ((e.clientY - r.top) / r.height) * 2;
-  spin.value = Math.max(-1, Math.min(1, Math.round(k * 4) / 4));
+  let k = 1 - ((e.clientY - r.top) / r.height) * 2;
+  let s = ((e.clientX - r.left) / r.width) * 2 - 1;
+  // Keep the tip on the ball (inside the circle).
+  const d = Math.sqrt(k * k + s * s);
+  if (d > 1) {
+    k /= d;
+    s /= d;
+  }
+  spin.value = Math.round(k * 4) / 4;
+  side.value = Math.round(s * 4) / 4;
 }
 
 function shoot() {
   if (!props.canShoot || moving.value || power.value < MIN_PULL) return;
-  emit('shoot', { dx: aim.value.x, dy: aim.value.y, power: power.value, spin: spin.value, place: props.ballInHand ? cueBall.value : null });
+  emit('shoot', { dx: aim.value.x, dy: aim.value.y, power: power.value, spin: spin.value, side: side.value, place: props.ballInHand ? cueBall.value : null });
   power.value = 0;
 }
 
@@ -270,7 +281,12 @@ function play(before: Ball[], shot: Shot): Promise<void> {
   });
 }
 defineExpose({ play, busy: moving });
-const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? 'Draw' : 'Centre'));
+const spinLabel = computed(() => {
+  const v = spin.value > 0 ? 'Follow' : spin.value < 0 ? 'Draw' : '';
+  const h = side.value > 0 ? 'Right' : side.value < 0 ? 'Left' : '';
+  // Already translated (each part on its own), e.g. "Follow + Right".
+  return v && h ? `${t(v)} + ${t(h)}` : t(v || h || 'Centre');
+});
 </script>
 
 <template>
@@ -316,9 +332,9 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
           <button type="button" :aria-label="$t('Aim left')" @click="nudge(-0.35)" @dblclick.prevent="nudge(-2)">‹</button>
           <button type="button" :aria-label="$t('Aim right')" @click="nudge(0.35)" @dblclick.prevent="nudge(2)">›</button>
         </div>
-        <button type="button" class="spin" :aria-label="$t('Spin: {s}', { s: $t(spinLabel) })" @pointerdown="setSpin">
-          <span class="dot" :style="{ top: `${50 - spin * 38}%` }" />
-          <span class="sl">{{ $t(spinLabel) }}</span>
+        <button type="button" class="spin" :aria-label="$t('Spin: {s}', { s: spinLabel })" @pointerdown="setSpin">
+          <span class="dot" :style="{ top: `${50 - spin * 38}%`, left: `${50 + side * 38}%` }" />
+          <span class="sl">{{ spinLabel }}</span>
         </button>
         <p class="how small">
           <template v-if="pulling">{{ $t('Power') }} <strong class="num">{{ Math.round(power * 100) }}</strong> · {{ $t('Let go to shoot') }}</template>

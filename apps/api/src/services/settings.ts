@@ -115,9 +115,6 @@ export const settingsSchema = z.object({
   /** VIP membership (gold crown): on/off and the monthly price in KES. */
   vipEnabled: z.boolean(),
   vipPriceKes: z.number().int().min(1).max(100_000),
-  /** Horse racing on/off, and 'free' (free credits for everyone) or 'real' (wallet, for players allowed to bet). */
-  racingEnabled: z.boolean(),
-  racingMode: z.enum(['free', 'real']),
   /** Business M-PESA lines, "key:Label" comma separated (e.g. "A:Line 1 0711…,B:Line 2 0722…"). */
   mpesaLines: z.string().trim().max(300),
   /** M-PESA's daily send limit per business line, to warn before a line runs out (KES, 0 = off). */
@@ -211,8 +208,6 @@ const defaults = (): PlatformSettings => ({
   smsMaxPerHour: 5,
   vipEnabled: true,
   vipPriceKes: 100,
-  racingEnabled: true,
-  racingMode: 'free',
   mpesaLines: '',
   lineDailyLimitKes: 0,
   adminAlertsSms: false,

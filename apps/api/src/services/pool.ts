@@ -317,7 +317,7 @@ export function takeShot(db: DB, userId: number, id: number, shot: Shot, seq: nu
 }
 
 function playShot(db: DB, m: Row, state: PoolState, me: 0 | 1, shot: Shot, now: number) {
-  const clean: Shot = { dx: shot.dx, dy: shot.dy, power: shot.power, spin: shot.spin, place: shot.place && state.ballInHand ? { x: shot.place.x, y: shot.place.y } : null };
+  const clean: Shot = { dx: shot.dx, dy: shot.dy, power: shot.power, spin: shot.spin, side: shot.side ?? 0, place: shot.place && state.ballInHand ? { x: shot.place.x, y: shot.place.y } : null };
   const { state: next, sim, outcome } = applyShot(state, clean);
   const seq = (m.seq as number) + 1;
   tx(db, () => {
