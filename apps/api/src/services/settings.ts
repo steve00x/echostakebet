@@ -112,6 +112,9 @@ export const settingsSchema = z.object({
   smsDailyPerPlayerKes: z.number().int().min(0).max(10_000_000),
   /** More SMS deposits than this for one player within an hour wait for an admin (0 = off). */
   smsMaxPerHour: z.number().int().min(0).max(100),
+  /** VIP membership (gold crown): on/off and the monthly price in KES. */
+  vipEnabled: z.boolean(),
+  vipPriceKes: z.number().int().min(1).max(100_000),
   /** Business M-PESA lines, "key:Label" comma separated (e.g. "A:Line 1 0711…,B:Line 2 0722…"). */
   mpesaLines: z.string().trim().max(300),
   /** M-PESA's daily send limit per business line, to warn before a line runs out (KES, 0 = off). */
@@ -203,6 +206,8 @@ const defaults = (): PlatformSettings => ({
   smsWithdrawalAlerts: true,
   smsDailyPerPlayerKes: 20_000,
   smsMaxPerHour: 5,
+  vipEnabled: true,
+  vipPriceKes: 100,
   mpesaLines: '',
   lineDailyLimitKes: 0,
   adminAlertsSms: false,

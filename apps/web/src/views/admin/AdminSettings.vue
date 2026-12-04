@@ -25,6 +25,7 @@ interface Settings {
   payoutHoursStart: number; payoutHoursEnd: number; payoutLateMinutes: number; withdrawCancelEnabled: boolean; smsWithdrawalAlerts: boolean;
   smsDailyPerPlayerKes: number; smsMaxPerHour: number; mpesaLines: string; lineDailyLimitKes: number; adminAlertsSms: boolean; lowFloatKes: number; forwarderQuietHours: number; oddsCreditsAlert: number; chatNewAccountMinutes: number;
   crashHouseEdge: number; crashMaxWinKes: number; crashMaxRoundPayoutKes: number;
+  vipEnabled: boolean; vipPriceKes: number;
 }
 
 const ui = useUi();
@@ -239,6 +240,13 @@ function reset() {
         <span><strong>Text the player from EchoStake when a withdrawal is sent</strong><span class="muted small">Follows M-PESA's own message automatically. You can also send it from Payouts to send.</span></span>
         <span class="switch"><input v-model="form.smsWithdrawalAlerts" type="checkbox" aria-label="Text the player when a withdrawal is sent" /><span /></span>
       </label>
+      <label class="tg">
+        <span><strong>VIP membership</strong><span class="muted small">Players can buy the gold crown for 30 days from their wallet. It never renews by itself.</span></span>
+        <span class="switch"><input v-model="form.vipEnabled" type="checkbox" aria-label="VIP membership" /><span /></span>
+      </label>
+      <div class="grid">
+        <div class="field"><label for="s-vipp">VIP price per 30 days (KES)</label><input id="s-vipp" v-model.number="form.vipPriceKes" class="input" type="number" min="1" max="100000" /></div>
+      </div>
       <label class="tg">
         <span><strong>Players can cancel a waiting withdrawal</strong><span class="muted small">Only before anyone starts sending it; the money goes straight back to their wallet.</span></span>
         <span class="switch"><input v-model="form.withdrawCancelEnabled" type="checkbox" aria-label="Players can cancel a waiting withdrawal" /><span /></span>

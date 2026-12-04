@@ -4,6 +4,7 @@ import type { AppContext } from '../context.ts';
 import { parse } from '../lib/validate.ts';
 import { forbidden, notFound } from '../lib/errors.ts';
 import { clearRefreshCookie, requireUser } from '../lib/http.ts';
+import { badgeHolders, badgesFor, buyVip, findForBadges, setBadges, vipStatus } from '../services/badges.ts';
 import { config } from '../config.ts';
 import { one, run } from '../db.ts';
 import { acceptCashout, createShare, getBet, listBets, placeBet, shareBet } from '../services/bets.ts';
@@ -47,6 +48,22 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db } = ctx;
 
   // ---- Account ----
+  // ---- Badges: VIP (gold crown, monthly from the wallet) and the blue tick ----
+  app.get('/badges', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req) => {
+    const { ids } = parse(z.object({ ids: z.string().max(2400) }), req.query);
+    return { badges: badgesFor(db, ids.split(',').map(Number)) };
+  });
+  app.get('/vip', async (req) => vipStatus(db, await requireUser(req)));
+  app.post('/vip/subscribe', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => buyVip(db, await requireUser(req), req.ip));
+  // CEO only: give or remove badges, and see who has them.
+  app.get('/admin/badges', async (req) => ({ holders: badgeHolders(db, await requireUser(req)) }));
+  app.get('/admin/badges/find', async (req) => ({ players: findForBadges(db, await requireUser(req), parse(z.object({ q: z.string().max(30) }), req.query).q) }));
+  app.put('/admin/badges/:id', async (req) => {
+    const target = parse(z.object({ id: z.coerce.number().int().positive() }), req.params).id;
+    const b = parse(z.object({ vipDays: z.number().int().min(0).max(3650).optional(), verified: z.boolean().optional() }), req.body);
+    return { badges: setBadges(db, await requireUser(req), target, b, req.ip) };
+  });
+
   app.get('/me', async (req) => ({ user: profile(db, await requireUser(req)) }));
 
   // ---- Username: shown to other players instead of the masked number ----

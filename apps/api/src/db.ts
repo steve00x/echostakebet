@@ -433,6 +433,9 @@ function migrate(db: DB): void {
   addColumn('chat_members', 'muted_until', 'INTEGER');
   addColumn('chat_members', 'pinned_at', 'INTEGER');
   addColumn('chat_members', 'archived', 'INTEGER NOT NULL DEFAULT 0');
+  // Badges: VIP (gold crown) until this time; blue tick given by the CEO (staff always have it).
+  addColumn('users', 'vip_until', 'INTEGER');
+  addColumn('users', 'blue_tick', 'INTEGER NOT NULL DEFAULT 0'); // not 'verified': that one means the phone number was confirmed
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

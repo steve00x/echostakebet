@@ -6,6 +6,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
+import UserBadges from '@/components/ui/UserBadges.vue';
 import { presenceLabel, usePresenceOf, type Presence } from '@/stores/presence';
 import PoolTable from '@/components/pool/PoolTable.vue';
 import PoolBall from '@/components/pool/PoolBall.vue';
@@ -195,7 +196,7 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
         <li v-for="f in shownFriends" :key="f.userId" class="fr">
           <span class="avw"><PlayerAvatar :avatar="f.avatar" :size="40" /><OnlineDot :user-id="f.userId" :size="12" /></span>
           <span class="fn">
-            <strong>{{ f.name }}</strong>
+            <strong>{{ f.name }}<UserBadges :user-id="f.userId" :size="13" /></strong>
             <span class="small" :class="liveOf(f)?.online ? 'is-on' : 'muted'">{{ presenceLabel(liveOf(f)) || $t('Lv {n}', { n: f.level }) }}</span>
           </span>
           <button

@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
+import UserBadges from '@/components/ui/UserBadges.vue';
 import { usePresenceOf } from '@/stores/presence';
 import PoolBall from './PoolBall.vue';
 import type { PoolPlayer } from '@/stores/pool';
@@ -33,7 +34,7 @@ const cleared = computed(() => props.group !== null && nums.value.every((n) => !
       <transition name="emo"><span v-if="emote" class="emo">{{ emote }}</span></transition>
     </span>
     <span class="who">
-      <strong>{{ player?.name ?? '…' }}<span v-if="player?.bot" class="bot">{{ $t('Computer') }}</span></strong>
+      <strong>{{ player?.name ?? '…' }}<UserBadges v-if="!player?.bot" :user-id="player?.userId" :size="13" /><span v-if="player?.bot" class="bot">{{ $t('Computer') }}</span></strong>
       <span class="meta small">
         <span class="lvl">{{ $t('Lv {n}', { n: player?.level ?? 1 }) }}</span>
         <span v-if="player?.streak && player.streak >= 2" class="streak">🔥 {{ player.streak }}</span>

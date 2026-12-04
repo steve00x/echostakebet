@@ -15,7 +15,8 @@ export type LedgerKind =
   | 'virtual_payout'
   | 'casino_stake'
   | 'casino_payout'
-  | 'adjustment';
+  | 'adjustment'
+  | 'vip_subscription';
 
 export function balance(db: DB, userId: number): number {
   return Number(one(db, 'SELECT COALESCE(SUM(amount), 0) AS b FROM ledger WHERE user_id = ?', userId)?.b ?? 0);
