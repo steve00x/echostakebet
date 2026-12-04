@@ -1,5 +1,41 @@
 // Aggregates for the user and admin dashboards. All amounts are integer cents.
 import { all, one, type DB } from '../db.ts';
+import { onlineCount } from './presence.ts';
+
+/**
+ * "Right now" for the admin dashboard: who's on, VIP, pool, chat moderation and
+ * today's money - the things the team checks several times a day.
+ */
+export function liveNow(db: DB, now = Date.now()) {
+  const today = dayStart(now);
+  const n = (sql: string, ...p: (string | number)[]) => Number(one(db, sql, ...p)?.n ?? 0);
+  return {
+    online: onlineCount(),
+    active24h: n('SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND last_seen_at > ?', now - DAY),
+    signupsToday: n('SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND created_at >= ?', today),
+    vip: {
+      members: n('SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND vip_until > ?', now),
+      revenue30d: n("SELECT COALESCE(-SUM(amount), 0) AS n FROM ledger WHERE kind = 'vip_subscription' AND created_at >= ?", now - 30 * DAY),
+      verified: n("SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND (role = 'admin' OR blue_tick = 1)"),
+    },
+    pool: {
+      playing: n("SELECT COUNT(*) AS n FROM pool_matches WHERE status = 'playing'"),
+      waiting: n("SELECT COUNT(*) AS n FROM pool_matches WHERE status = 'waiting'"),
+      finishedToday: n("SELECT COUNT(*) AS n FROM pool_matches WHERE status = 'finished' AND finished_at >= ?", today),
+      playersToday: n("SELECT COUNT(DISTINCT u) AS n FROM (SELECT p1 AS u FROM pool_matches WHERE created_at >= ? UNION SELECT p2 FROM pool_matches WHERE created_at >= ? AND p2 IS NOT NULL)", today, today),
+    },
+    chat: {
+      messagesToday: n('SELECT COUNT(*) AS n FROM chat_messages WHERE created_at >= ? AND event IS NULL', today),
+      openFlags: n("SELECT COUNT(*) AS n FROM chat_flags WHERE status = 'open'"),
+      openReports: n("SELECT COUNT(*) AS n FROM chat_reports WHERE status = 'open'"),
+    },
+    money: {
+      depositsToday: n("SELECT COALESCE(SUM(amount), 0) AS n FROM payments WHERE direction = 'deposit' AND status = 'completed' AND completed_at >= ?", today),
+      withdrawalsToday: n("SELECT COALESCE(SUM(amount), 0) AS n FROM payments WHERE direction = 'withdrawal' AND status = 'completed' AND completed_at >= ?", today),
+      withdrawalsWaiting: n("SELECT COUNT(*) AS n FROM payments WHERE direction = 'withdrawal' AND status = 'pending'"),
+    },
+  };
+}
 
 const EAT_OFFSET_MS = 3 * 3600_000;
 const DAY = 86_400_000;
@@ -146,6 +182,7 @@ export function adminOverview(db: DB, now = Date.now(), days = 14) {
   const staked = Number(ledger.staked);
   const paid = Number(ledger.paid);
   return {
+    live: liveNow(db, now),
     activeUsers7d: activeUsers,
     dailyActivity: series(activity, days, now, ['bets', 'signups']),
     topCompetitions,

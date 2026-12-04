@@ -53,6 +53,13 @@ export function presenceLeave(db: DB, userId: number, socketId: string, now = Da
   changed(db, userId, was, now);
 }
 
+/** How many players have the app open in the foreground right now. */
+export function onlineCount() {
+  let n = 0;
+  for (const id of live.keys()) if (isOnline(id)) n++;
+  return n;
+}
+
 /** For tests. */
 export function resetPresence() {
   live.clear();

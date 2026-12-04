@@ -17,6 +17,13 @@ interface Overview {
   daily: { day: string; staked: number; paid: number }[];
   dailyPayments: { day: string; deposits: number; withdrawals: number }[];
   bySport: { sport: string; staked: number }[];
+  live: {
+    online: number; active24h: number; signupsToday: number;
+    vip: { members: number; revenue30d: number; verified: number };
+    pool: { playing: number; waiting: number; finishedToday: number; playersToday: number };
+    chat: { messagesToday: number; openFlags: number; openReports: number };
+    money: { depositsToday: number; withdrawalsToday: number; withdrawalsWaiting: number };
+  };
 }
 
 const o = ref<Overview | null>(null);
@@ -50,6 +57,43 @@ const count = (v: number) => v.toLocaleString();
   <div class="ov">
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <p v-if="updated" class="muted small">Auto-refreshes every 30 s · updated {{ updated.toLocaleTimeString() }}</p>
+
+    <!-- Right now: what the team checks through the day. -->
+    <section v-if="o?.live" class="now">
+      <h2 class="now-h"><span class="dot" />Right now</h2>
+      <div class="now-grid">
+        <div class="tile on">
+          <span class="lbl">Players online</span>
+          <strong class="num big">{{ count(o.live.online) }}</strong>
+          <span class="sub">{{ count(o.live.active24h) }} active in 24 h · {{ count(o.live.signupsToday) }} new today</span>
+        </div>
+        <div class="tile gold">
+          <span class="lbl">👑 VIP members</span>
+          <strong class="num big">{{ count(o.live.vip.members) }}</strong>
+          <span class="sub">{{ formatKES(o.live.vip.revenue30d) }} VIP income, 30 days · {{ count(o.live.vip.verified) }} blue ticks</span>
+        </div>
+        <div class="tile">
+          <span class="lbl">🎱 Pool</span>
+          <strong class="num big">{{ count(o.live.pool.playing) }} <small>playing</small></strong>
+          <span class="sub">{{ count(o.live.pool.waiting) }} waiting · {{ count(o.live.pool.finishedToday) }} games today · {{ count(o.live.pool.playersToday) }} players</span>
+        </div>
+        <RouterLink to="/admin/chat" class="tile" :class="{ alert: o.live.chat.openFlags + o.live.chat.openReports > 0 }">
+          <span class="lbl">💬 Chat</span>
+          <strong class="num big">{{ count(o.live.chat.messagesToday) }} <small>messages today</small></strong>
+          <span class="sub">{{ o.live.chat.openFlags }} flagged · {{ o.live.chat.openReports }} reports to review</span>
+        </RouterLink>
+        <div class="tile">
+          <span class="lbl">Money today</span>
+          <strong class="num big">{{ formatKES(o.live.money.depositsToday) }} <small>in</small></strong>
+          <span class="sub">{{ formatKES(o.live.money.withdrawalsToday) }} paid out</span>
+        </div>
+        <RouterLink to="/admin/payments" class="tile" :class="{ alert: o.live.money.withdrawalsWaiting > 0 }">
+          <span class="lbl">Withdrawals waiting</span>
+          <strong class="num big">{{ count(o.live.money.withdrawalsWaiting) }}</strong>
+          <span class="sub">Open the payout queue →</span>
+        </RouterLink>
+      </div>
+    </section>
 
     <section class="kpis">
       <template v-if="!o"><div v-for="i in 8" :key="i" class="skeleton" style="height: 96px; border-radius: var(--r-lg)" /></template>
@@ -131,6 +175,87 @@ const count = (v: number) => v.toLocaleString();
 }
 .ov > p {
   margin: -6px 0 0;
+}
+.now {
+  margin-bottom: 16px;
+}
+.now-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--fs-lg);
+}
+.now-h .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5);
+  animation: now-pulse 2s ease-out infinite;
+}
+.now-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+.tile .lbl {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tile .big {
+  font-size: 26px;
+  font-weight: 800;
+}
+.tile .big small {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.tile .sub {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.tile.on {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+.tile.on .big {
+  color: #22c55e;
+}
+.tile.gold {
+  border-color: rgba(214, 180, 106, 0.5);
+}
+.tile.gold .big {
+  color: #e6c987;
+}
+.tile.alert {
+  border-color: rgba(240, 180, 76, 0.6);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+}
+.tile.alert .big {
+  color: var(--warn);
+}
+@keyframes now-pulse {
+  70% {
+    box-shadow: 0 0 0 7px rgba(34, 197, 94, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+  }
 }
 .kpis {
   display: grid;

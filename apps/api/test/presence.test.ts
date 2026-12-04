@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { one } from '../src/db.ts';
+import { one, run } from '../src/db.ts';
 import { presenceActive, presenceJoin, presenceLeave, resetPresence } from '../src/services/presence.ts';
 import { makeApp, registerUser } from './helpers.ts';
 
@@ -97,5 +97,23 @@ describe('pool friends and challenges', () => {
     const res = await req(a.token, 'POST', '/pool/challenge', { userId: c.userId });
     expect(res.statusCode).toBe(403);
     expect((await req(a.token, 'GET', '/pool/me')).json().current).toBeNull();
+  });
+});
+
+describe('admin "right now" panel', () => {
+  it('counts players online, VIP members and chat messages today', async () => {
+    const { t, req, a, b } = await setup();
+    run(t.db, "UPDATE users SET role = 'admin', admin_role = 'ceo' WHERE id = ?", a.userId);
+    run(t.db, 'UPDATE users SET vip_until = ? WHERE id = ?', Date.now() + 86_400_000, b.userId);
+    presenceJoin(b.userId, 'sock-b');
+    const { id: dm } = (await req(a.token, 'POST', '/chat/dm', { username: 'Baraka' })).json();
+    await req(a.token, 'POST', `/chat/${dm}/messages`, { body: 'Habari' });
+    const live = (await req(a.token, 'GET', '/admin/overview')).json().live;
+    expect(live.online).toBe(1);
+    expect(live.vip.members).toBe(1);
+    expect(live.chat.messagesToday).toBe(1);
+    expect(live.vip.verified).toBeGreaterThanOrEqual(1); // the admin's blue tick
+    // Players can't see it.
+    expect((await req(b.token, 'GET', '/admin/overview')).statusCode).toBe(403);
   });
 });
