@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
+import { useBadges } from '@/stores/badges';
 import { usePresenceOf } from '@/stores/presence';
 import PoolBall from './PoolBall.vue';
 import type { PoolPlayer } from '@/stores/pool';
@@ -20,11 +21,14 @@ const ring = computed(() => (left.value === null ? 1 : Math.min(1, left.value / 
 const nums = computed(() => (props.group === 'solids' ? [1, 2, 3, 4, 5, 6, 7] : props.group === 'stripes' ? [9, 10, 11, 12, 13, 14, 15] : []));
 const isOn = (n: number) => props.balls.some((b) => b.n === n && b.on);
 const cleared = computed(() => props.group !== null && nums.value.every((n) => !isOn(n)));
+// VIP members get a gold name and a crown frame.
+const badgeStore = useBadges();
+const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 </script>
 
 <template>
   <div class="pbar" :class="[{ active, you }, side]">
-    <span class="av">
+    <span class="av" :class="{ 'vip-frame': !player?.bot && vipOf(player?.userId) }">
       <svg v-if="active" class="clock" viewBox="0 0 44 44" aria-hidden="true">
         <circle cx="22" cy="22" r="20" class="track" />
         <circle cx="22" cy="22" r="20" class="run" :class="{ low: (left ?? 99) <= 10 }" :style="{ strokeDashoffset: `${125.66 * (1 - ring)}` }" />
@@ -34,7 +38,7 @@ const cleared = computed(() => props.group !== null && nums.value.every((n) => !
       <transition name="emo"><span v-if="emote" class="emo">{{ emote }}</span></transition>
     </span>
     <span class="who">
-      <strong>{{ player?.name ?? '…' }}<UserBadges v-if="!player?.bot" :user-id="player?.userId" :size="13" /><span v-if="player?.bot" class="bot">{{ $t('Computer') }}</span></strong>
+      <strong><span :class="{ 'vip-name': !player?.bot && vipOf(player?.userId) }">{{ player?.name ?? '…' }}</span><UserBadges v-if="!player?.bot" :user-id="player?.userId" :size="13" /><span v-if="player?.bot" class="bot">{{ $t('Computer') }}</span></strong>
       <span class="meta small">
         <span class="lvl">{{ $t('Lv {n}', { n: player?.level ?? 1 }) }}</span>
         <span v-if="player?.streak && player.streak >= 2" class="streak">🔥 {{ player.streak }}</span>

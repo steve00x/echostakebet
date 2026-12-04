@@ -63,4 +63,23 @@ describe('VIP membership and badges', () => {
     expect((await req(ceo.token, 'PUT', `/admin/badges/${player.userId}`, { vipDays: 0, verified: false })).json().badges).toEqual({ vip: false, verified: false });
     expect((await req(ceo.token, 'PUT', `/admin/badges/${finance.userId}`, { verified: false })).statusCode).toBe(409);
   });
+
+  it('VIP unlocks the VIP cue and cloth; when VIP ends they go back to the defaults', async () => {
+    const { t, req, ceo, player } = await setup();
+    const equip = (item: string) => req(player.token, 'POST', `/pool/items/${item}/equip`);
+    const prof = async () => (await req(player.token, 'GET', '/pool/me')).json().profile;
+    expect((await equip('cue-vip-crown')).statusCode).toBe(403);
+    expect((await prof()).owned).not.toContain('cue-vip-crown');
+    expect((await req(player.token, 'POST', '/pool/items/cue-vip-crown/buy')).json().error.message).toBe('For VIP members only');
+
+    await req(ceo.token, 'PUT', `/admin/badges/${player.userId}`, { vipDays: 30 });
+    expect((await equip('cue-vip-crown')).statusCode).toBe(200);
+    expect((await equip('cloth-vip-royal')).statusCode).toBe(200);
+    expect((await prof()).equipped).toMatchObject({ cue: 'cue-vip-crown', cloth: 'cloth-vip-royal' });
+
+    run(t.db, 'UPDATE users SET vip_until = ? WHERE id = ?', Date.now() - 1000, player.userId);
+    const p = await prof();
+    expect(p.vip).toBe(false);
+    expect(p.equipped).toMatchObject({ cue: 'cue-maple', cloth: 'cloth-emerald' });
+  });
 });

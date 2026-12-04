@@ -3,7 +3,7 @@
 // Built for ordinary Android phones: capped pixel ratio, one shadow-casting
 // light, shared geometry, and textures drawn once on a canvas (no downloads).
 import * as THREE from 'three';
-import { POCKETS, TABLE, type AimHit, type Ball, type SimEvent, type Vec } from '@shared/pool';
+import { FRAME_STRIDE as FS, POCKETS, TABLE, type AimHit, type Ball, type SimEvent, type Vec } from '@shared/pool';
 import { itemById } from '@shared/pool-items';
 
 const R = TABLE.ballR;
@@ -477,6 +477,7 @@ export class PoolScene {
   /** Called each frame of a shot with the balls' combined speed (m/s); 0 when they stop. */
   onRoll: ((speed: number) => void) | null = null;
   private lastFi = -1;
+  private lastT = -1;
   /** Showcase (lobby preview): camera distance that fits the whole table in the frame. */
   private showDist = 2.9;
   private lowEnd: boolean;
@@ -1131,25 +1132,35 @@ export class PoolScene {
     if (!this.playing) return;
     const p = this.playing;
     this.lastFi = -1;
+    this.lastT = -1;
     this.onRoll?.(0);
     this.applyFrame(p.frames[p.frames.length - 1]!, p.order, false);
     this.playing = null;
     p.done();
   }
 
-  private applyFrame(f: number[], order: number[], rollAndDrop: boolean) {
+  /**
+   * Shows the balls at a moment of the shot: positions blended between the two
+   * recorded frames around it (smooth at any screen refresh rate), and each ball
+   * turned by its real spin - so a stunned cue ball visibly skids, a drawn one
+   * spins backwards while still moving forwards, and rolling balls roll true.
+   */
+  private applyFrame(f: number[], order: number[], rollAndDrop: boolean, next?: number[], frac = 0, dt = 0) {
+    const axis = new THREE.Vector3();
     order.forEach((n, i) => {
       const m = this.balls.get(n);
       if (!m) return;
-      const x = f[i * 3]!;
-      const y = f[i * 3 + 1]!;
-      const on = f[i * 3 + 2] === 1;
-      const last = this.lastPos.get(n);
-      if (rollAndDrop && last && on) {
-        const dx = x - last.x;
-        const dz = y - last.y;
-        const d = Math.sqrt(dx * dx + dz * dz);
-        if (d > 1e-6) m.rotateOnWorldAxis(new THREE.Vector3(dz / d, 0, -dx / d), d / R);
+      const o = i * FS;
+      const on = f[o + 2] === 1;
+      const blend = next && next[o + 2] === 1 && on ? frac : 0;
+      const x = f[o]! + (blend ? (next![o]! - f[o]!) * blend : 0);
+      const y = f[o + 1]! + (blend ? (next![o + 1]! - f[o + 1]!) * blend : 0);
+      if (rollAndDrop && on && dt > 0) {
+        // Physics spin (about the table's x and y) to 3D: (-wx, 0, -wy).
+        const wxp = f[o + 3]! + (blend ? (next![o + 3]! - f[o + 3]!) * blend : 0);
+        const wyp = f[o + 4]! + (blend ? (next![o + 4]! - f[o + 4]!) * blend : 0);
+        const w = Math.sqrt(wxp * wxp + wyp * wyp);
+        if (w > 1e-4) m.rotateOnWorldAxis(axis.set(-wxp / w, 0, -wyp / w), w * dt);
       }
       if (on) {
         m.position.set(x, R, y);
@@ -1493,16 +1504,21 @@ export class PoolScene {
       const p = this.playing;
       const t = ((now - p.t0) / 1000) * p.speed;
       if (t >= 0) {
-        const fi = Math.min(p.frames.length - 1, Math.floor(t * 60));
-        this.applyFrame(p.frames[fi]!, p.order, true);
+        const ft = t * 60;
+        const fi = Math.min(p.frames.length - 1, Math.floor(ft));
+        const nxt = fi + 1 < p.frames.length ? p.frames[fi + 1] : undefined;
+        // Real (shot) time since the last drawn moment, for turning the balls by their spin.
+        const simDt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT));
+        this.lastT = t;
+        this.applyFrame(p.frames[fi]!, p.order, true, nxt, ft - fi, simDt);
         if (this.onRoll && fi !== this.lastFi && fi > 0) {
           const a = p.frames[fi]!;
           const b = p.frames[fi - 1]!;
           let v = 0;
           for (let i = 0; i < p.order.length; i++) {
-            if (a[i * 3 + 2] !== 1) continue;
-            const dx = a[i * 3]! - b[i * 3]!;
-            const dy = a[i * 3 + 1]! - b[i * 3 + 1]!;
+            if (a[i * FS + 2] !== 1) continue;
+            const dx = a[i * FS]! - b[i * FS]!;
+            const dy = a[i * FS + 1]! - b[i * FS + 1]!;
             v += Math.sqrt(dx * dx + dy * dy) * 60;
           }
           this.onRoll(v * p.speed);
@@ -1516,6 +1532,7 @@ export class PoolScene {
         if (fi >= p.frames.length - 1) {
           this.playing = null;
           this.lastFi = -1;
+          this.lastT = -1;
           this.onRoll?.(0);
           p.done();
         }

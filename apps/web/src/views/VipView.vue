@@ -109,6 +109,12 @@ onMounted(() => {
         {{ st.until ? $t('Add {d} more days', { d: st.days }) : $t('Become VIP') }}
       </button>
       <p v-else-if="st" class="muted small">{{ $t('VIP membership is not available right now.') }}</p>
+      <ul class="perks">
+        <li>👑 {{ $t('Gold crown next to your name') }}</li>
+        <li>✨ {{ $t('Your name in gold in chats and pool') }}</li>
+        <li>🟡 {{ $t('A gold ring and crown on your avatar') }}</li>
+        <li>🎱 {{ $t('The VIP Crown cue and VIP Royal Emerald cloth in Pool') }}</li>
+      </ul>
       <ul class="small muted terms">
         <li>{{ $t('Paid from your EchoStake wallet. Top up with M-Pesa first if needed.') }}</li>
         <li>{{ $t('It does not renew by itself: you choose when to extend it.') }}</li>
@@ -196,6 +202,15 @@ onMounted(() => {
   border-radius: var(--pill);
   background: rgba(57, 221, 160, 0.12);
   color: #39dda0;
+  font-weight: 700;
+}
+.perks {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  text-align: left;
   font-weight: 700;
 }
 .terms {

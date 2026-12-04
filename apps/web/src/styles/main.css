@@ -955,3 +955,30 @@ h2 {
     display: none;
   }
 }
+
+/* VIP members: a gold name and a gold ring with a little crown on the avatar. */
+.vip-name {
+  background: var(--gold-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+.vip-frame .pa {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px #d6b46a, 0 0 12px rgba(214, 180, 106, 0.45) !important;
+}
+.vip-frame::before {
+  content: '👑';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%) rotate(-14deg);
+  font-size: 12px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+}
+.vip-lock {
+  color: #e6c987 !important;
+  text-decoration: none;
+}

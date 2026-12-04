@@ -96,7 +96,7 @@ async function equip(i: PoolItem) {
     busyItem.value = null;
   }
 }
-const lockText = (i: PoolItem) => (i.level ? t('Level {n}', { n: i.level }) : i.achievement ? t('Achievement') : `🪙 ${i.price.toLocaleString()}`);
+const lockText = (i: PoolItem) => (i.vip ? t('VIP only') : i.level ? t('Level {n}', { n: i.level }) : i.achievement ? t('Achievement') : `🪙 ${i.price.toLocaleString()}`);
 
 // ---------- history ----------
 interface Past { id: number; mode: string; opponent: PoolPlayer | null; won: boolean; reason: string | null; myPots: number; theirPots: number; at: number }
@@ -243,6 +243,7 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
             <span v-if="equipped(i)" class="eqd small">✓ {{ $t('Equipped') }}</span>
             <button v-else-if="owned(i)" class="gold sm" :disabled="busyItem === i.id" @click="equip(i)">{{ $t('Equip') }}</button>
             <button v-else-if="i.price > 0" class="dark sm" :disabled="busyItem === i.id || (prof?.coins ?? 0) < i.price" @click="buy(i)">{{ lockText(i) }}</button>
+            <RouterLink v-else-if="i.vip" to="/vip" class="lock small vip-lock">👑 {{ lockText(i) }}</RouterLink>
             <span v-else class="lock small">🔒 {{ lockText(i) }}</span>
           </div>
         </article>

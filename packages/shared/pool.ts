@@ -88,12 +88,31 @@ export const MAX_SPEED = 6.6; // m/s, a hard break
 export const MIN_SPEED = 0.35;
 const DT = 1 / 480;
 const MAX_TIME = 18;
-const ROLL_DECEL = 0.42; // m/s² while rolling on the cloth
-const SLIDE_DECEL = 1.9; // m/s² extra while the cue ball still slides (just after a hard hit)
-const BALL_E = 0.94; // ball-ball restitution
-const RAIL_E = 0.76; // cushion restitution
-const RAIL_GRIP = 0.94; // speed kept along the cushion
+/*
+ * Real billiard-ball physics (the standard two-phase model):
+ *  - Sliding: while the cloth contact point slips, sliding friction (mu_s * g)
+ *    slows the ball AND turns it until it rolls naturally (the slip dies 3.5x
+ *    faster than the speed). A centre-ball "stun" hit starts with no spin, so
+ *    on a full hit the cue ball stops dead; backspin pulls it back (draw);
+ *    topspin drives it on (follow). Object balls leave a collision without
+ *    spin, skid, then roll on at about 5/7 of their speed.
+ *  - Rolling: a much smaller rolling resistance, so balls carry a long way.
+ *  - Cushions take energy out and scrub off part of the spin.
+ * Only + - * / and sqrt are used, so server and phones get identical results.
+ */
+const G = 9.81;
+const MU_SLIDE = 0.2; // ball-cloth sliding friction
+const SLIDE_DECEL = MU_SLIDE * G; // m/s² while sliding
+const ROLL_DECEL = 0.17; // m/s² rolling resistance of a fast cloth
+const BALL_E = 0.95; // ball-ball restitution (phenolic resin)
+const RAIL_E = 0.8; // cushion restitution
+const RAIL_GRIP = 0.95; // speed kept along the cushion
+const RAIL_SPIN = 0.55; // share of the spin a ball keeps off a cushion
 const STOP = 0.004; // m/s: counted as stopped
+/** Strongest tip offset (half a radius) gives 1.25x the natural roll spin. */
+const SPIN_MAX = 1.25;
+/** Values per ball in a recorded frame: x, y, on, spin x, spin y (rad/s). */
+export const FRAME_STRIDE = 5;
 
 export interface PotEvent { n: number; pocket: number; t: number }
 export interface SimEvent { kind: 'ball' | 'rail' | 'pocket' | 'cue'; t: number; n: number; m?: number; speed: number }
@@ -108,7 +127,7 @@ export interface SimResult {
   railBalls: number;
   events: SimEvent[];
   duration: number;
-  /** Positions sampled at 60 fps for the replay: frames[f][i] = [x, y, on] of balls[i]. */
+  /** Sampled at 60 fps for the replay: frames[f][i*5..] = x, y, on, spin x, spin y of balls[i]. */
   frames?: number[][];
 }
 
@@ -120,6 +139,9 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
   const n = balls.length;
   const vx = new Float64Array(n);
   const vy = new Float64Array(n);
+  // Spin about the two table axes (rad/s). Rolling without slip: wy = vx / R, wx = -vy / R.
+  const wx = new Float64Array(n);
+  const wy = new Float64Array(n);
   const cueI = balls.findIndex((b) => b.n === 0);
   const cue = balls[cueI]!;
   if (shot.place) {
@@ -133,14 +155,16 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
   const v0 = speedOf(shot.power);
   vx[cueI] = ux * v0;
   vy[cueI] = uy * v0;
+  // The tip's height on the ball sets top (follow) or back (draw) spin; centre = none (stun).
   const spin = Math.max(-1, Math.min(1, shot.spin || 0));
-  let spinLeft = spin !== 0; // follow / draw applies once, at the first contact
-  let sliding = 0.12 + 0.18 * Math.max(0, Math.min(1, shot.power)); // seconds of slide before rolling
+  const w0 = (spin * SPIN_MAX * v0) / R;
+  wy[cueI] = w0 * ux;
+  wx[cueI] = -w0 * uy;
 
   const res: SimResult = { balls, firstHit: null, pots: [], railAfterContact: false, railBalls: 0, events: [], duration: 0 };
   const railed = new Set<number>();
   const frames: number[][] | undefined = record ? [] : undefined;
-  const snap = () => frames!.push(balls.flatMap((b) => [b.x, b.y, b.on ? 1 : 0]));
+  const snap = () => frames!.push(balls.flatMap((b, i) => [b.x, b.y, b.on ? 1 : 0, wx[i]!, wy[i]!]));
   if (record) snap();
 
   let t = 0;
@@ -152,21 +176,46 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
     for (let i = 0; i < n; i++) {
       const b = balls[i]!;
       if (!b.on) continue;
+      // Slip of the contact point on the cloth.
+      const sx = vx[i]! - R * wy[i]!;
+      const sy = vy[i]! + R * wx[i]!;
+      const slip = Math.sqrt(sx * sx + sy * sy);
       const sp = Math.sqrt(vx[i]! * vx[i]! + vy[i]! * vy[i]!);
-      if (sp < STOP) {
+      if (sp < STOP && slip < STOP) {
         vx[i] = 0;
         vy[i] = 0;
+        wx[i] = 0;
+        wy[i] = 0;
         continue;
       }
       moving = true;
-      const decel = ROLL_DECEL + (i === cueI && sliding > 0 ? SLIDE_DECEL : 0);
-      const ns = Math.max(0, sp - decel * DT);
-      vx[i] = (vx[i]! / sp) * ns;
-      vy[i] = (vy[i]! / sp) * ns;
+      if (slip > STOP) {
+        // Sliding: friction against the slip slows the ball and spins it up towards rolling.
+        const fx = sx / slip;
+        const fy = sy / slip;
+        if (slip <= 3.5 * SLIDE_DECEL * DT) {
+          // Reaches natural roll within this step: speed loses 2/7 of the slip.
+          vx[i] = vx[i]! - (2 / 7) * sx;
+          vy[i] = vy[i]! - (2 / 7) * sy;
+          wy[i] = vx[i]! / R;
+          wx[i] = -vy[i]! / R;
+        } else {
+          vx[i] = vx[i]! - SLIDE_DECEL * fx * DT;
+          vy[i] = vy[i]! - SLIDE_DECEL * fy * DT;
+          wx[i] = wx[i]! - ((2.5 * SLIDE_DECEL) / R) * fy * DT;
+          wy[i] = wy[i]! + ((2.5 * SLIDE_DECEL) / R) * fx * DT;
+        }
+      } else {
+        // Rolling: a little resistance; the spin follows the speed.
+        const ns = Math.max(0, sp - ROLL_DECEL * DT);
+        vx[i] = sp > 0 ? (vx[i]! / sp) * ns : 0;
+        vy[i] = sp > 0 ? (vy[i]! / sp) * ns : 0;
+        wy[i] = vx[i]! / R;
+        wx[i] = -vy[i]! / R;
+      }
       b.x += vx[i]! * DT;
       b.y += vy[i]! * DT;
     }
-    if (sliding > 0) sliding -= DT;
     if (!moving) break;
 
     // Pockets, cushions and jaws.
@@ -184,6 +233,8 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
           b.on = false;
           vx[i] = 0;
           vy[i] = 0;
+          wx[i] = 0;
+          wy[i] = 0;
           res.pots.push({ n: b.n, pocket: p, t });
           res.events.push({ kind: 'pocket', t, n: b.n, m: p, speed: sp });
           break;
@@ -257,9 +308,13 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
         res.events.push({ kind: 'pocket', t, n: b.n, m: best, speed: 0 });
         vx[i] = 0;
         vy[i] = 0;
+        wx[i] = 0;
+        wy[i] = 0;
         continue;
       }
       if (hitRail) {
+        wx[i] = wx[i]! * RAIL_SPIN;
+        wy[i] = wy[i]! * RAIL_SPIN;
         const sp = Math.sqrt(vx[i]! * vx[i]! + vy[i]! * vy[i]!);
         res.events.push({ kind: 'rail', t, n: b.n, speed: sp });
         if (res.firstHit !== null) res.railAfterContact = true;
@@ -289,7 +344,7 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
         b.x += nx * push;
         b.y += ny * push;
         if (rel <= 0) continue;
-        const cueBefore = i === cueI || k === cueI ? Math.sqrt(vx[cueI]! * vx[cueI]! + vy[cueI]! * vy[cueI]!) : 0;
+        // Equal masses: the normal part of the speed passes across; spin stays with each ball.
         const j = ((1 + BALL_E) / 2) * rel;
         vx[i] = vx[i]! - j * nx;
         vy[i] = vy[i]! - j * ny;
@@ -299,14 +354,6 @@ export function simulate(start: Ball[], shot: Shot, record = false): SimResult {
         if (i === cueI || k === cueI) {
           const other = i === cueI ? b : a;
           if (res.firstHit === null) res.firstHit = other.n;
-          // Follow and draw: after the first contact the cue ball keeps rolling on, or comes back.
-          if (spinLeft) {
-            spinLeft = false;
-            const kick = spin * cueBefore * (spin > 0 ? 0.55 : 0.75);
-            vx[cueI] = vx[cueI]! + ux * kick;
-            vy[cueI] = vy[cueI]! + uy * kick;
-            sliding = 0;
-          }
         }
       }
     }

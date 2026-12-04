@@ -48,10 +48,20 @@ const parse = <T>(s: unknown, d: T): T => {
   }
 };
 
+/** VIP right now (gold crown): unlocks the VIP-only cue and cloth. */
+const isVip = (db: DB, userId: number, now = Date.now()) => ((one(db, 'SELECT vip_until FROM users WHERE id = ?', userId)?.vip_until ?? 0) as number) > now;
+/** What's equipped, with VIP-only items swapped back to the defaults once VIP has ended. */
+function effectiveEquipped(raw: string | null, vip: boolean) {
+  const eq = { ...DEFAULT_ITEMS, ...parse<Record<string, string>>(raw, {}) } as Record<string, string>;
+  for (const k of Object.keys(eq)) if (!vip && itemById(eq[k]!)?.vip) eq[k] = (DEFAULT_ITEMS as Record<string, string>)[k]!;
+  return eq as typeof DEFAULT_ITEMS & Record<string, string>;
+}
+
 export function poolProfile(db: DB, userId: number) {
   const u = getActiveUser(db, userId);
   const p = profileRow(db, userId);
-  const equipped = { ...DEFAULT_ITEMS, ...parse<Record<string, string>>(p.equipped, {}) };
+  const vip = isVip(db, userId);
+  const equipped = effectiveEquipped(p.equipped, vip);
   return {
     userId,
     name: (u.username as string | null) ?? maskPhone(u.phone),
@@ -66,24 +76,25 @@ export function poolProfile(db: DB, userId: number) {
     bestStreak: p.best_streak as number,
     accuracy: p.shots ? Math.round(((p.pots as number) / (p.shots as number)) * 100) : null,
     practice: { shots: p.practice_shots as number, pots: p.practice_pots as number },
-    owned: unlockedItems(p),
+    owned: unlockedItems(p, vip),
+    vip,
     equipped,
     achievements: parse<string[]>(p.achievements, []),
   };
 }
 
 /** Free items, items bought, and items unlocked by level or achievement. */
-function unlockedItems(p: Row): string[] {
+function unlockedItems(p: Row, vip = false): string[] {
   const bought = parse<string[]>(p.owned, []);
   const ach = parse<string[]>(p.achievements, []);
   const lvl = levelOf(p.xp);
-  return POOL_ITEMS.filter((i) => (i.price === 0 && !i.level && !i.achievement) || bought.includes(i.id) || (i.level && lvl >= i.level) || (i.achievement && ach.includes(i.achievement))).map((i) => i.id);
+  return POOL_ITEMS.filter((i) => (i.vip ? vip : (i.price === 0 && !i.level && !i.achievement) || bought.includes(i.id) || (i.level && lvl >= i.level) || (i.achievement && ach.includes(i.achievement)))).map((i) => i.id);
 }
 
 export function buyItem(db: DB, userId: number, itemId: string) {
   const item = itemById(itemId);
   if (!item) throw notFound('Item not found');
-  if (item.price <= 0) throw badRequest('NOT_FOR_SALE', item.level ? `Unlocks at level ${item.level}` : 'Unlocked by an achievement');
+  if (item.price <= 0) throw badRequest('NOT_FOR_SALE', item.vip ? 'For VIP members only' : item.level ? `Unlocks at level ${item.level}` : 'Unlocked by an achievement');
   tx(db, () => {
     const p = profileRow(db, userId);
     const owned = parse<string[]>(p.owned, []);
@@ -98,7 +109,7 @@ export function equipItem(db: DB, userId: number, itemId: string) {
   const item = itemById(itemId);
   if (!item) throw notFound('Item not found');
   const p = profileRow(db, userId);
-  if (!unlockedItems(p).includes(itemId)) throw forbidden('LOCKED', 'Unlock it first');
+  if (!unlockedItems(p, isVip(db, userId)).includes(itemId)) throw forbidden('LOCKED', item.vip ? 'For VIP members only' : 'Unlock it first');
   const eq = { ...parse<Record<string, string>>(p.equipped, {}), [item.kind]: itemId };
   run(db, 'UPDATE pool_profiles SET equipped = ?, updated_at = ? WHERE user_id = ?', JSON.stringify(eq), Date.now(), userId);
   return poolProfile(db, userId);
@@ -143,7 +154,7 @@ function playerCard(db: DB, s: Seat, level?: number) {
   if (!s.userId) return null;
   const u = one(db, 'SELECT id, username, phone, avatar FROM users WHERE id = ?', s.userId)!;
   const p = profileRow(db, s.userId);
-  return { userId: s.userId, name: (u.username as string | null) ?? maskPhone(u.phone), avatar: avatarOf(u.id, u.avatar), level: levelOf(p.xp), rating: p.rating as number, bot: false, streak: p.streak as number, equipped: { ...DEFAULT_ITEMS, ...parse<Record<string, string>>(p.equipped, {}) } };
+  return { userId: s.userId, name: (u.username as string | null) ?? maskPhone(u.phone), avatar: avatarOf(u.id, u.avatar), level: levelOf(p.xp), rating: p.rating as number, bot: false, streak: p.streak as number, equipped: effectiveEquipped(p.equipped, isVip(db, s.userId)) };
 }
 
 export function matchDTO(db: DB, m: Row, viewer?: number) {

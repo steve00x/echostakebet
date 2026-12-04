@@ -8,6 +8,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
+import { useBadges } from '@/stores/badges';
 import { presenceLabel, usePresenceOf } from '@/stores/presence';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
@@ -562,6 +563,9 @@ const rows = computed(() =>
   }),
 );
 const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.other?.blocked);
+// VIP members get a gold name and a crown frame.
+const badgeStore = useBadges();
+const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 </script>
 
 <template>
@@ -570,10 +574,10 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
       <RouterLink to="/chat" class="back" :aria-label="$t('Back to chats')"><AppIcon name="chevron-left" :size="22" /></RouterLink>
       <template v-if="conv">
         <button type="button" class="who-btn" :aria-label="conv.kind === 'group' ? $t('Group info and members') : $t('Chat info')" @click="infoOpen = true">
-          <span v-if="conv.kind === 'dm'" class="avw"><PlayerAvatar :avatar="conv.avatar" :size="38" /><OnlineDot :user-id="conv.other?.id" :size="11" /></span>
+          <span v-if="conv.kind === 'dm'" class="avw" :class="{ 'vip-frame': vipOf(conv.other?.id) }"><PlayerAvatar :avatar="conv.avatar" :size="38" /><OnlineDot :user-id="conv.other?.id" :size="11" /></span>
           <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
           <span class="title">
-            <strong>{{ conv.name }}<UserBadges v-if="conv.kind === 'dm'" :user-id="conv.other?.id" :size="15" /></strong>
+            <strong><span :class="{ 'vip-name': conv.kind === 'dm' && vipOf(conv.other?.id) }">{{ conv.name }}</span><UserBadges v-if="conv.kind === 'dm'" :user-id="conv.other?.id" :size="15" /></strong>
             <span v-if="typingLine" class="small typing">{{ typingLine }}</span>
             <span v-else-if="otherStatus" class="small presence" :class="{ on: presence.of(conv.other?.id)?.online }">{{ otherStatus }}</span>
             <span v-else class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
@@ -650,7 +654,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
             <PlayerAvatar v-if="conv?.kind === 'group' && !mine(r.m)" :avatar="r.m.avatar" :size="28" class="mav" :class="{ ghost: !r.showName }" />
             <span class="bcol">
             <button class="bubble" :class="{ del: r.m.deleted, hid: r.m.hidden }" @click="!r.m.deleted && (picked = r.m)">
-              <span v-if="r.showName" class="who">{{ r.m.username }}<UserBadges :user-id="r.m.userId" :size="12" /></span>
+              <span v-if="r.showName" class="who"><span :class="{ 'vip-name': vipOf(r.m.userId) }">{{ r.m.username }}</span><UserBadges :user-id="r.m.userId" :size="12" /></span>
               <span v-if="r.m.reply && !r.m.deleted && !r.m.hidden" class="quoted" role="link" @click.stop="jumpTo(r.m.reply.id)">
                 <strong>{{ r.m.reply.username }}</strong><span>{{ quoteText(r.m.reply) }}</span>
               </span>
@@ -839,12 +843,12 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
           <div v-for="m in conv.memberList" :key="m.id" class="mem">
             <button v-if="m.id !== auth.user?.id && !m.blockedByMe" type="button" class="mtap" :aria-label="$t('Message {name} privately', { name: m.username ?? '' })" :disabled="opening === m.id" @click="messageMember(m)">
               <span class="avw"><PlayerAvatar :avatar="m.avatar" :size="34" /><OnlineDot :user-id="m.id" :size="10" /></span>
-              <span class="mn"><strong>{{ m.username }}<UserBadges :user-id="m.id" :size="13" /></strong><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
+              <span class="mn"><strong><span :class="{ 'vip-name': vipOf(m.id) }">{{ m.username }}</span><UserBadges :user-id="m.id" :size="13" /></strong><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
               <span class="dm small"><AppIcon name="chat" :size="15" /> {{ $t('Message') }}</span>
             </button>
             <template v-else>
               <PlayerAvatar :avatar="m.avatar" :size="34" />
-              <span class="mn"><strong>{{ m.username }}<UserBadges :user-id="m.id" :size="13" /></strong><span v-if="m.id === auth.user?.id" class="small muted"> · {{ $t('You') }}</span><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
+              <span class="mn"><strong><span :class="{ 'vip-name': vipOf(m.id) }">{{ m.username }}</span><UserBadges :user-id="m.id" :size="13" /></strong><span v-if="m.id === auth.user?.id" class="small muted"> · {{ $t('You') }}</span><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
             </template>
             <template v-if="m.id !== auth.user?.id">
               <button v-if="conv.role === 'owner'" class="btn btn-ghost btn-sm" @click="setRole(m, m.role === 'admin' ? 'member' : 'admin')">{{ m.role === 'admin' ? $t('Remove admin') : $t('Make admin') }}</button>

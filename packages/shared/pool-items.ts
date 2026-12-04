@@ -11,6 +11,8 @@ export interface PoolItem {
   /** Or unlocked by reaching a level / earning an achievement. */
   level?: number;
   achievement?: string;
+  /** Only for VIP members (gold crown); goes back to the default when VIP ends. */
+  vip?: boolean;
   /** Look: colours used by the 3D table and the previews. */
   colors: { main: string; accent: string; extra?: string };
   blurb: string;
@@ -23,12 +25,14 @@ export const POOL_ITEMS: PoolItem[] = [
   { id: 'cue-emerald', kind: 'cue', name: 'Emerald Royale', price: 1400, colors: { main: '#075b3c', accent: '#d6b46a' }, blurb: 'Deep emerald lacquer, gold inlays.' },
   { id: 'cue-ivory', kind: 'cue', name: 'Ivory Crown', price: 2200, colors: { main: '#f5f1e7', accent: '#d6b46a' }, blurb: 'Ivory finish with a gold crown joint.' },
   { id: 'cue-sovereign', kind: 'cue', name: 'Gold Sovereign', price: 0, level: 12, colors: { main: '#d6b46a', accent: '#101412' }, blurb: 'Unlocked at level 12.' },
+  { id: 'cue-vip-crown', kind: 'cue', name: 'VIP Crown', price: 0, vip: true, colors: { main: '#0b0d0c', accent: '#d6b46a', extra: '#39dda0' }, blurb: 'Black lacquer with gold crown rings. VIP members only.' },
   { id: 'cue-champion', kind: 'cue', name: 'Champion', price: 0, achievement: 'champion', colors: { main: '#101412', accent: '#d6b46a', extra: '#39dda0' }, blurb: 'Win a tournament to unlock.' },
   // Cloths
   { id: 'cloth-emerald', kind: 'cloth', name: 'Emerald', price: 0, colors: { main: '#075b3c', accent: '#0d8a5b' }, blurb: 'Deep tournament emerald.' },
   { id: 'cloth-midnight', kind: 'cloth', name: 'Midnight', price: 500, colors: { main: '#11233a', accent: '#1d3a5c' }, blurb: 'Deep blue for late-night games.' },
   { id: 'cloth-burgundy', kind: 'cloth', name: 'Royal Burgundy', price: 900, colors: { main: '#5c1426', accent: '#7a1d34' }, blurb: 'Rich burgundy, gold trim.' },
   { id: 'cloth-onyx', kind: 'cloth', name: 'Onyx & Gold', price: 2400, colors: { main: '#16191a', accent: '#262b2c', extra: '#d6b46a' }, blurb: 'Black cloth for the high rollers.' },
+  { id: 'cloth-vip-royal', kind: 'cloth', name: 'VIP Royal Emerald', price: 0, vip: true, colors: { main: '#04442c', accent: '#0f7a52', extra: '#d6b46a' }, blurb: 'The deepest emerald, lit like a private club. VIP members only.' },
   { id: 'cloth-mint', kind: 'cloth', name: 'Mint Glow', price: 0, level: 6, colors: { main: '#0e6e57', accent: '#39dda0' }, blurb: 'Unlocked at level 6.' },
   // Ball sets
   { id: 'balls-classic', kind: 'balls', name: 'Classic', price: 0, colors: { main: '#f5f1e7', accent: '#101412' }, blurb: 'Tournament-standard colours.' },

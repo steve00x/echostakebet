@@ -8,6 +8,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
+import { useBadges } from '@/stores/badges';
 import { usePresenceOf } from '@/stores/presence';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import UsernameSheet from '@/components/UsernameSheet.vue';
@@ -197,6 +198,9 @@ const preview = (c: Conv) => {
   return who + what;
 };
 const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
+// VIP members get a gold name and a crown frame.
+const badgeStore = useBadges();
+const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 </script>
 
 <template>
@@ -265,10 +269,10 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         </button>
         <p v-if="showArchived && !shown.length" class="small muted arch-empty">{{ $t('No archived chats.') }}</p>
         <RouterLink v-for="c in shown" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
-          <span v-if="c.kind === 'dm'" class="avw"><PlayerAvatar :avatar="c.avatar" :size="46" /><OnlineDot :user-id="c.other?.id" :size="13" /></span>
+          <span v-if="c.kind === 'dm'" class="avw" :class="{ 'vip-frame': vipOf(c.other?.id) }"><PlayerAvatar :avatar="c.avatar" :size="46" /><OnlineDot :user-id="c.other?.id" :size="13" /></span>
           <GroupAvatar v-else :id="c.id" :photo-at="c.photoAt" :size="46" />
           <span class="mid">
-            <span class="top"><strong>{{ c.name }}<UserBadges v-if="c.kind === 'dm'" :user-id="c.other?.id" :size="14" /></strong><span class="small muted when"><span v-if="c.muted" class="flag" :title="$t('Muted')" :aria-label="$t('Muted')">🔕</span><span v-if="c.pinned" class="flag" :title="$t('Pinned')" :aria-label="$t('Pinned')">📌</span>{{ timeAgo(c.lastAt) }}</span></span>
+            <span class="top"><strong><span :class="{ 'vip-name': c.kind === 'dm' && vipOf(c.other?.id) }">{{ c.name }}</span><UserBadges v-if="c.kind === 'dm'" :user-id="c.other?.id" :size="14" /></strong><span class="small muted when"><span v-if="c.muted" class="flag" :title="$t('Muted')" :aria-label="$t('Muted')">🔕</span><span v-if="c.pinned" class="flag" :title="$t('Pinned')" :aria-label="$t('Pinned')">📌</span>{{ timeAgo(c.lastAt) }}</span></span>
             <span class="small prev" :class="{ muted: !c.unread }">{{ c.other?.blocked ? $t('Blocked') : preview(c) }}</span>
           </span>
           <span v-if="c.unread" class="badge num">{{ c.unread > 99 ? '99+' : c.unread }}</span>

@@ -7,6 +7,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
+import { useBadges } from '@/stores/badges';
 import { presenceLabel, usePresenceOf, type Presence } from '@/stores/presence';
 import PoolTable from '@/components/pool/PoolTable.vue';
 import PoolBall from '@/components/pool/PoolBall.vue';
@@ -120,6 +121,9 @@ const modes = computed(() => [
   { key: 'cues', title: t('Cue Collection'), sub: t('Cues, cloths and ball sets to unlock'), icon: '✨', click: () => router.push('/pool/cues') },
 ]);
 const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
+// VIP members get a gold name and a crown frame.
+const badgeStore = useBadges();
+const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 </script>
 
 <template>
@@ -194,9 +198,9 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
       </div>
       <ul v-else class="flist">
         <li v-for="f in shownFriends" :key="f.userId" class="fr">
-          <span class="avw"><PlayerAvatar :avatar="f.avatar" :size="40" /><OnlineDot :user-id="f.userId" :size="12" /></span>
+          <span class="avw" :class="{ 'vip-frame': vipOf(f.userId) }"><PlayerAvatar :avatar="f.avatar" :size="40" /><OnlineDot :user-id="f.userId" :size="12" /></span>
           <span class="fn">
-            <strong>{{ f.name }}<UserBadges :user-id="f.userId" :size="13" /></strong>
+            <strong><span :class="{ 'vip-name': vipOf(f.userId) }">{{ f.name }}</span><UserBadges :user-id="f.userId" :size="13" /></strong>
             <span class="small" :class="liveOf(f)?.online ? 'is-on' : 'muted'">{{ presenceLabel(liveOf(f)) || $t('Lv {n}', { n: f.level }) }}</span>
           </span>
           <button
