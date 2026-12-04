@@ -8,6 +8,7 @@
 //  - brand-new accounts can't call yet (settings.callsMinAccountHours);
 //  - a few calls per hour at most; a player already on a call is busy;
 //  - either side can report a call afterwards: it goes straight to moderators.
+import { createHmac } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.ts';
 import { bus } from '../lib/events.ts';
@@ -25,18 +26,31 @@ export const CALLS_PER_HOUR = 15;
 /** Calls nobody hung up (both phones lost) are closed after this. */
 const MAX_CALL_MS = 3 * 3600_000;
 
+/** How long relay credentials handed to a phone stay valid. */
+export const TURN_TTL_S = 6 * 3600;
+
 /**
  * Connection helpers for WebRTC. Free public STUN servers work for most
- * connections; a TURN relay (for networks that block direct connections) can be
- * added later through the environment, without code changes.
+ * connections. A TURN relay (for networks that block direct connections) is
+ * added through the environment, without code changes:
+ *  - TURN_URLS + TURN_SECRET (recommended, coturn "use-auth-secret"): each
+ *    player gets temporary credentials that expire, so nobody can reuse them;
+ *  - or TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL (one fixed login).
+ * Phones try a direct connection first and only use the relay when needed.
  */
-export function iceServers() {
+export function iceServers(userId = 0, now = Date.now()) {
   const list: { urls: string[]; username?: string; credential?: string }[] = [
     { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   ];
-  const urls = process.env.TURN_URLS;
-  if (urls && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
-    list.push({ urls: urls.split(',').map((u) => u.trim()).filter(Boolean), username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  const urls = (process.env.TURN_URLS ?? '').split(',').map((u) => u.trim()).filter(Boolean);
+  if (!urls.length) return list;
+  const secret = process.env.TURN_SECRET;
+  if (secret) {
+    // coturn's REST-API scheme: username = "<expiry unix time>:<player>", password = HMAC-SHA1(secret, username).
+    const username = `${Math.floor(now / 1000) + TURN_TTL_S}:${userId}`;
+    list.push({ urls, username, credential: createHmac('sha1', secret).update(username).digest('base64') });
+  } else if (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    list.push({ urls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
   }
   return list;
 }
@@ -95,7 +109,7 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
     bus.publish('call', { userIds: [other.id as number], event: 'call:incoming', payload: call });
     // Their phone rings even when the app is closed (as a notification).
     sendPush(db, other.id as number, { kind: 'chat', title: `📞 ${me.username} is calling you`, body: 'Tap to answer on EchoStake', link: `/chat/${convId}?call=${id}`, tag: `call-${id}` }).catch(() => undefined);
-    return { call, ice: iceServers() };
+    return { call, ice: iceServers(callerId, now) };
   });
 }
 
@@ -112,7 +126,7 @@ export function answerCall(db: DB, userId: number, callId: number, now = Date.no
   run(db, "UPDATE chat_calls SET status = 'active', answered_at = ? WHERE id = ?", now, callId);
   const call = callDTO(db, getCall(db, callId)!);
   bus.publish('call', { userIds: [c.caller_id as number], event: 'call:answered', payload: call });
-  return { call, ice: iceServers() };
+  return { call, ice: iceServers(userId, now) };
 }
 
 function finish(db: DB, c: Row, status: 'ended' | 'missed' | 'declined', by: number | null, now: number) {
@@ -152,7 +166,7 @@ export function relayTarget(db: DB, userId: number, callId: number): number | nu
 /** A call ringing for me, or my call in progress (e.g. after opening the app from the notification). */
 export function currentCall(db: DB, userId: number, now = Date.now()) {
   const c = live(db, userId, now);
-  return c ? { call: callDTO(db, c), ice: iceServers() } : { call: null, ice: iceServers() };
+  return { call: c ? callDTO(db, c) : null, ice: iceServers(userId, now) };
 }
 
 /** Report a call to the moderators (calls aren't recorded, so the report is what they act on). */

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { one } from '../src/db.ts';
 import { bus } from '../src/lib/events.ts';
 import { updateSettings } from '../src/services/settings.ts';
-import { callsTick, RING_MS, relayTarget } from '../src/services/calls.ts';
+import { createHmac } from 'node:crypto';
+import { callsTick, iceServers, RING_MS, relayTarget, TURN_TTL_S } from '../src/services/calls.ts';
 import { makeApp, registerUser } from './helpers.ts';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -101,5 +102,28 @@ describe('voice calls', () => {
     expect((await req(b.token, 'POST', `/calls/${call.id}/report`, { reason: 'He threatened me' })).statusCode).toBe(200);
     expect(one(t.db, 'SELECT reported_by, report_reason FROM chat_calls WHERE id = ?', call.id)).toEqual({ reported_by: b.userId, report_reason: 'He threatened me' });
     expect((await req(c.token, 'POST', `/calls/${call.id}/report`, { reason: 'nosy' })).statusCode).toBe(404);
+  });
+});
+
+describe('call relay (TURN) credentials', () => {
+  it('without a relay configured, phones only get the free STUN servers', () => {
+    const saved = { ...process.env };
+    delete process.env.TURN_URLS;
+    expect(iceServers(5)).toHaveLength(1);
+    process.env = saved;
+  });
+
+  it('with a shared secret, each player gets temporary credentials coturn can check', () => {
+    const saved = { ...process.env };
+    process.env.TURN_URLS = 'turn:relay.example:3478?transport=udp, turn:relay.example:3478?transport=tcp';
+    process.env.TURN_SECRET = 'test-secret-not-real';
+    const now = 1_800_000_000_000;
+    const turn = iceServers(42, now)[1]!;
+    expect(turn.urls).toEqual(['turn:relay.example:3478?transport=udp', 'turn:relay.example:3478?transport=tcp']);
+    expect(turn.username).toBe(`${1_800_000_000 + TURN_TTL_S}:42`);
+    expect(turn.credential).toBe(createHmac('sha1', 'test-secret-not-real').update(turn.username!).digest('base64'));
+    // Different players get different credentials.
+    expect(iceServers(43, now)[1]!.credential).not.toBe(turn.credential);
+    process.env = saved;
   });
 });
