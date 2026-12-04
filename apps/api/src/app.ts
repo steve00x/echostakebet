@@ -21,6 +21,7 @@ import { adminTeamRoutes } from './routes/admin-team.ts';
 import { adminOpsRoutes } from './routes/admin-ops.ts';
 import { chatRoutes } from './routes/chat.ts';
 import { poolRoutes } from './routes/pool.ts';
+import { racingRoutes } from './routes/racing.ts';
 import { followMpesaWithEchoStakeSms } from './services/payout-queue.ts';
 import { followAdminAlerts } from './services/admin-alerts.ts';
 import { requireUser } from './lib/http.ts';
@@ -107,6 +108,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
       adminOpsRoutes(api, ctx);
       chatRoutes(api, ctx);
       poolRoutes(api, ctx);
+      racingRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );

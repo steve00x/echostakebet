@@ -1,5 +1,6 @@
 import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
+import { racingTick } from './services/racing.ts';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
@@ -131,6 +132,15 @@ const poolTimer = setInterval(() => {
   }
 }, 1000);
 poolTimer.unref?.();
+// Horse racing: schedule, start and settle races.
+const racingTimer = setInterval(() => {
+  try {
+    racingTick(db);
+  } catch (e) {
+    console.error('[racing] tick failed', e);
+  }
+}, 1000);
+racingTimer.unref?.();
 crash.start();
 virtuals.start();
 feed?.start();
