@@ -586,6 +586,9 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
           </span>
         </button>
         <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Voice call')" :title="$t('Voice call')" @click="calls.start(conv.id)"><AppIcon name="phone" :size="19" /></button>
+        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Video call')" :title="$t('Video call')" @click="calls.start(conv.id, true)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5" /><path d="M16 10l6-3v10l-6-3" /></svg>
+        </button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
       </template>
     </header>

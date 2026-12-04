@@ -1574,4 +1574,13 @@ export const SW: Record<string, string> = {
   'e.g. threats, abuse, a scam': 'k.m. vitisho, matusi, utapeli',
   'Missed voice call from {a}': 'Simu ya sauti uliyokosa kutoka kwa {a}',
   'Couldn\'t connect the call. Try again on Wi-Fi.': 'Imeshindikana kuunganisha simu. Jaribu tena kwenye Wi-Fi.',
+  'Incoming video call': 'Simu ya video inaingia',
+  'Video call': 'Simu ya video',
+  'EchoStake video call': 'Simu ya video ya EchoStake',
+  'Camera off': 'Zima kamera',
+  'Camera on': 'Washa kamera',
+  'Switch camera': 'Badilisha kamera',
+  'Flip': 'Geuza',
+  'Could not switch camera': 'Imeshindikana kubadilisha kamera',
+  'Missed video call from {a}': 'Simu ya video uliyokosa kutoka kwa {a}',
 };

@@ -546,7 +546,7 @@ export type ChatEvent =
   /** A pool challenge: the friend taps Join to sit down at the table. */
   | { type: 'pool_invite'; code: string }
   /** A voice call between the two (how it ended, and how long it lasted). */
-  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number };
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean };
 
 /** The notice as text (the app shows the same wording, translated). */
 export function eventText(e: ChatEvent, actor: string | null): string {
@@ -563,7 +563,10 @@ export function eventText(e: ChatEvent, actor: string | null): string {
     case 'owner': return `${e.name} is now the group owner`;
     case 'renamed': return `${a} renamed the group to "${e.name}"`;
     case 'pool_invite': return `${a} sent a pool challenge`;
-    case 'call': return e.status === 'ended' ? `Voice call · ${Math.floor((e.seconds ?? 0) / 60)}:${String((e.seconds ?? 0) % 60).padStart(2, '0')}` : e.status === 'declined' ? 'Call declined' : `Missed voice call from ${a}`;
+    case 'call': {
+      const kind = e.video ? 'video' : 'voice';
+      return e.status === 'ended' ? `${e.video ? 'Video' : 'Voice'} call · ${Math.floor((e.seconds ?? 0) / 60)}:${String((e.seconds ?? 0) % 60).padStart(2, '0')}` : e.status === 'declined' ? 'Call declined' : `Missed ${kind} call from ${a}`;
+    }
     case 'description': return `${a} changed the group description`;
     case 'photo': return `${a} changed the group photo`;
     case 'photo_removed': return `${a} removed the group photo`;

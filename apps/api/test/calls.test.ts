@@ -105,6 +105,20 @@ describe('voice calls', () => {
   });
 });
 
+describe('video calls', () => {
+  it('a video call rings as video, and its chat notice and missed-call alert say so', async () => {
+    const { t, req, b, dm, a, lastNotice } = await setup();
+    const call = (await req(a.token, 'POST', `/chat/${dm}/call`, { video: true })).json().call;
+    expect(call).toMatchObject({ video: true, status: 'ringing' });
+    expect((await req(b.token, 'GET', '/calls/current')).json().call.video).toBe(true);
+    callsTick(t.db, call.startedAt + RING_MS + 1);
+    expect(await lastNotice(b.token, dm)).toMatchObject({ type: 'call', status: 'missed', video: true });
+    expect(one(t.db, 'SELECT title FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1', b.userId)!.title).toBe('Missed video call from Amina');
+    // Voice stays voice.
+    expect((await req(a.token, 'POST', `/chat/${dm}/call`)).json().call.video).toBe(false);
+  });
+});
+
 describe('call relay (TURN) credentials', () => {
   it('without a relay configured, phones only get the free STUN servers', () => {
     const saved = { ...process.env };

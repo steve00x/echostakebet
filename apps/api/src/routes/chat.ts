@@ -47,7 +47,10 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { conversation: conversation(db, userId, convId) };
   });
   // ---- Voice calls (private chats only) ----
-  app.post('/chat/:id/call', limited(10), async (req) => startCall(db, await me(req), parse(id, req.params).id));
+  app.post('/chat/:id/call', limited(10), async (req) => {
+    const b = parse(z.object({ video: z.boolean().optional() }), req.body ?? {});
+    return startCall(db, await me(req), parse(id, req.params).id, Date.now(), !!b.video);
+  });
   app.get('/calls/current', async (req) => currentCall(db, await me(req)));
   app.post('/calls/:id/answer', async (req) => answerCall(db, await me(req), parse(id, req.params).id));
   app.post('/calls/:id/end', async (req) => ({ call: endCall(db, await me(req), parse(id, req.params).id) }));

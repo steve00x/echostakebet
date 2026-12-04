@@ -12,7 +12,7 @@ export type ChatEvent =
   /** A pool challenge card (Join button). */
   | { type: 'pool_invite'; code: string }
   /** A voice call (how it ended, how long). */
-  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number };
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean };
 
 export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
@@ -110,7 +110,10 @@ export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?:
     case 'pool_invite': return t('{a} sent a pool challenge', { a });
     case 'call': {
       const s = e.seconds ?? 0;
-      return e.status === 'ended' ? `📞 ${t('Voice call')} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : e.status === 'declined' ? `📞 ${t('Call declined')}` : `📞 ${t('Missed voice call from {a}', { a })}`;
+      const ic = e.video ? '📹' : '📞';
+      return e.status === 'ended'
+        ? `${ic} ${e.video ? t('Video call') : t('Voice call')} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+        : e.status === 'declined' ? `${ic} ${t('Call declined')}` : `${ic} ${e.video ? t('Missed video call from {a}', { a }) : t('Missed voice call from {a}', { a })}`;
     }
     case 'description': return t('{a} changed the group description', { a });
     case 'photo': return t('{a} changed the group photo', { a });

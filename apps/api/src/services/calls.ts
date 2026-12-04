@@ -65,6 +65,7 @@ export function callDTO(db: DB, c: Row) {
     id: c.id as number,
     conversationId: c.conversation_id as number,
     status: c.status as 'ringing' | 'active' | 'ended' | 'missed' | 'declined',
+    video: c.video === 1,
     caller: person(db, c.caller_id as number),
     callee: person(db, c.callee_id as number),
     startedAt: c.started_at as number,
@@ -82,7 +83,7 @@ const live = (db: DB, userId: number, now: number) =>
   );
 
 /** Start a call in a private chat. */
-export function startCall(db: DB, callerId: number, convId: number, now = Date.now()) {
+export function startCall(db: DB, callerId: number, convId: number, now = Date.now(), video = false) {
   const s = getSettings(db);
   if (!s.callsEnabled) throw forbidden('CALLS_OFF', 'Calls are switched off right now.');
   const me = chatUser(db, callerId, now);
@@ -104,11 +105,11 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
   return tx(db, () => {
     if (live(db, callerId, now)) throw conflict('IN_CALL', 'You are already on a call');
     if (live(db, other.id as number, now)) throw conflict('BUSY', `${other.username} is on another call`);
-    const { id } = run(db, "INSERT INTO chat_calls (conversation_id, caller_id, callee_id, status, started_at) VALUES (?, ?, ?, 'ringing', ?)", convId, callerId, other.id, now);
+    const { id } = run(db, "INSERT INTO chat_calls (conversation_id, caller_id, callee_id, status, started_at, video) VALUES (?, ?, ?, 'ringing', ?, ?)", convId, callerId, other.id, now, video ? 1 : 0);
     const call = callDTO(db, getCall(db, id)!);
     bus.publish('call', { userIds: [other.id as number], event: 'call:incoming', payload: call });
     // Their phone rings even when the app is closed (as a notification).
-    sendPush(db, other.id as number, { kind: 'chat', title: `📞 ${me.username} is calling you`, body: 'Tap to answer on EchoStake', link: `/chat/${convId}?call=${id}`, tag: `call-${id}` }).catch(() => undefined);
+    sendPush(db, other.id as number, { kind: 'chat', title: video ? `📹 ${me.username} is video calling you` : `📞 ${me.username} is calling you`, body: 'Tap to answer on EchoStake', link: `/chat/${convId}?call=${id}`, tag: `call-${id}` }).catch(() => undefined);
     return { call, ice: iceServers(callerId, now) };
   });
 }
@@ -133,11 +134,11 @@ function finish(db: DB, c: Row, status: 'ended' | 'missed' | 'declined', by: num
   const changed = run(db, "UPDATE chat_calls SET status = ?, ended_at = ? WHERE id = ? AND status IN ('ringing', 'active')", status, now, c.id);
   if (!Number(changed.changes)) return;
   const seconds = status === 'ended' && c.answered_at ? Math.max(0, Math.round((now - (c.answered_at as number)) / 1000)) : undefined;
-  postEvent(db, c.conversation_id as number, c.caller_id as number, { type: 'call', status, ...(seconds !== undefined ? { seconds } : {}) }, now);
+  postEvent(db, c.conversation_id as number, c.caller_id as number, { type: 'call', status, ...(seconds !== undefined ? { seconds } : {}), ...(c.video === 1 ? { video: true } : {}) }, now);
   const call = callDTO(db, getCall(db, c.id as number)!);
   const others = [c.caller_id as number, c.callee_id as number].filter((id) => id !== by);
   bus.publish('call', { userIds: others, event: 'call:ended', payload: call });
-  if (status === 'missed') notify(db, c.callee_id as number, { kind: 'system', title: `Missed call from ${call.caller.username}`, body: 'Open the chat to call back.', link: `/chat/${c.conversation_id}` }, now);
+  if (status === 'missed') notify(db, c.callee_id as number, { kind: 'system', title: `Missed ${call.video ? 'video ' : ''}call from ${call.caller.username}`, body: 'Open the chat to call back.', link: `/chat/${c.conversation_id}` }, now);
 }
 
 /** Hang up (or cancel while it's still ringing). */

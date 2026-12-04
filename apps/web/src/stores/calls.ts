@@ -11,7 +11,7 @@ import { t } from '@/i18n';
 
 export interface CallPerson { id: number; username: string; avatar: string }
 export interface CallDTO {
-  id: number; conversationId: number; status: 'ringing' | 'active' | 'ended' | 'missed' | 'declined';
+  id: number; conversationId: number; status: 'ringing' | 'active' | 'ended' | 'missed' | 'declined'; video: boolean;
   caller: CallPerson; callee: CallPerson; startedAt: number; answeredAt: number | null; endedAt: number | null;
 }
 type Ice = RTCIceServer[];
@@ -26,6 +26,12 @@ export const useCalls = defineStore('calls', () => {
   const connectedAt = ref<number | null>(null);
   const endedText = ref('');
   const now = ref(Date.now());
+  // Video calls: the two camera streams (shown by the call screen), camera on/off and which camera.
+  const localStream = ref<MediaStream | null>(null);
+  const remoteStream = ref<MediaStream | null>(null);
+  const cameraOn = ref(true);
+  const facing = ref<'user' | 'environment'>('user');
+  const isVideo = computed(() => !!call.value?.video);
   let ice: Ice = [];
   let pc: RTCPeerConnection | null = null;
   let mic: MediaStream | null = null;
@@ -119,20 +125,30 @@ export const useCalls = defineStore('calls', () => {
       .catch(() => undefined);
   }
 
-  async function getMic() {
-    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  /** Microphone (and camera for a video call). Modest video size keeps mobile data low. */
+  async function getMic(video = false) {
+    mic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: video ? { facingMode: facing.value, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } : false,
+    });
+    localStream.value = video ? mic : null;
+    cameraOn.value = video;
   }
 
   async function startPeer(isCaller: boolean) {
     try {
-      if (!mic) await getMic();
+      if (!mic) await getMic(isVideo.value);
       pc = new RTCPeerConnection({ iceServers: ice });
       for (const tr of mic!.getTracks()) pc.addTrack(tr, mic!);
       pc.onicecandidate = (e) => e.candidate && send({ type: 'candidate', candidate: e.candidate.toJSON() });
       pc.ontrack = (e) => {
+        const stream = e.streams[0] ?? new MediaStream([e.track]);
+        remoteStream.value = stream;
+        // Video calls play sound through the video on the call screen; voice calls through a hidden player.
+        if (isVideo.value) return;
         audio ??= new Audio();
         audio.autoplay = true;
-        audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+        audio.srcObject = stream;
         void audio.play().catch(() => undefined);
       };
       pc.onconnectionstatechange = () => {
@@ -149,7 +165,7 @@ export const useCalls = defineStore('calls', () => {
         }
       };
       if (isCaller) {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true });
+        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: isVideo.value });
         await pc.setLocalDescription(offer);
         send({ type: 'offer', sdp: offer.sdp });
       }
@@ -190,11 +206,12 @@ export const useCalls = defineStore('calls', () => {
   }
 
   // ---- actions ----
-  async function start(conversationId: number) {
+  async function start(conversationId: number, video = false) {
     if (phase.value !== 'idle' && phase.value !== 'ended') return;
     try {
-      await getMic(); // ask for the microphone first, so answering connects at once
-      const r = await post<{ call: CallDTO; ice: Ice }>(`/chat/${conversationId}/call`);
+      facing.value = 'user';
+      await getMic(video); // ask for the microphone (and camera) first, so answering connects at once
+      const r = await post<{ call: CallDTO; ice: Ice }>(`/chat/${conversationId}/call`, { video });
       ice = r.ice;
       call.value = r.call;
       phase.value = 'outgoing';
@@ -210,7 +227,8 @@ export const useCalls = defineStore('calls', () => {
     ring(false);
     phase.value = 'connecting';
     try {
-      await getMic();
+      facing.value = 'user';
+      await getMic(call.value.video);
       const r = await post<{ call: CallDTO; ice: Ice }>(`/calls/${call.value.id}/answer`);
       ice = r.ice;
       call.value = r.call;
@@ -231,6 +249,65 @@ export const useCalls = defineStore('calls', () => {
       /* already over */
     }
   }
+  /** Turn your camera off and on (the other person sees your avatar meanwhile). */
+  function toggleCamera() {
+    cameraOn.value = !cameraOn.value;
+    for (const tr of mic?.getVideoTracks() ?? []) tr.enabled = cameraOn.value;
+  }
+  /** Switch between the front and back camera. */
+  /**
+   * Switch between the front and back camera. Many Android phones can only have
+   * one camera open, so the current one is released first; we insist on the
+   * other camera, fall back to picking it from the camera list, and if all else
+   * fails reopen the camera we had (so the picture never just goes black).
+   */
+  let flipping = false;
+  async function flipCamera() {
+    if (!mic || !isVideo.value || flipping) return;
+    flipping = true;
+    const next = facing.value === 'user' ? 'environment' : 'user';
+    const size = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
+    const sender = pc?.getSenders().find((x) => x.track?.kind === 'video') ?? null;
+    const old = mic.getVideoTracks();
+    const oldId = old[0]?.getSettings().deviceId;
+    for (const o of old) {
+      o.stop();
+      mic.removeTrack(o);
+    }
+    const open = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video });
+    let cam: MediaStream | null = null;
+    let usedNext = true;
+    try {
+      cam = await open({ ...size, facingMode: { exact: next } });
+    } catch {
+      try {
+        const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        const other = devices.find((d) => d.deviceId && d.deviceId !== oldId);
+        if (other) cam = await open({ ...size, deviceId: { exact: other.deviceId } });
+      } catch {
+        cam = null;
+      }
+    }
+    if (!cam) {
+      // Couldn't reach the other camera: put the one we had back.
+      usedNext = false;
+      try {
+        cam = await open({ ...size, ...(oldId ? { deviceId: { exact: oldId } } : { facingMode: facing.value }) });
+      } catch {
+        cam = null;
+      }
+      ui.toast(t('Could not switch camera'), 'error');
+    }
+    if (cam) {
+      const track = cam.getVideoTracks()[0]!;
+      track.enabled = cameraOn.value;
+      await sender?.replaceTrack(track).catch(() => undefined);
+      mic.addTrack(track);
+      if (usedNext) facing.value = next;
+      localStream.value = new MediaStream(mic.getTracks());
+    }
+    flipping = false;
+  }
   function toggleMute() {
     muted.value = !muted.value;
     for (const tr of mic?.getAudioTracks() ?? []) tr.enabled = !muted.value;
@@ -247,6 +324,7 @@ export const useCalls = defineStore('calls', () => {
   function stopMic() {
     for (const tr of mic?.getTracks() ?? []) tr.stop();
     mic = null;
+    localStream.value = null;
   }
   function finish(text: string) {
     ring(false);
@@ -257,6 +335,7 @@ export const useCalls = defineStore('calls', () => {
     pc = null;
     stopMic();
     if (audio) audio.srcObject = null;
+    remoteStream.value = null;
     queue = [];
     pendingCandidates = [];
     remoteSet = false;
@@ -270,5 +349,5 @@ export const useCalls = defineStore('calls', () => {
     call.value = null;
   }
 
-  return { phase, call, peer, muted, timer, endedText, init, start, answer, hangUp, toggleMute, report, dismiss };
+  return { phase, call, peer, muted, timer, endedText, localStream, remoteStream, cameraOn, facing, isVideo, init, start, answer, hangUp, toggleMute, toggleCamera, flipCamera, report, dismiss };
 });
