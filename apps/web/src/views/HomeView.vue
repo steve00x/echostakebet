@@ -107,7 +107,43 @@ const heading = computed(() => (leagueName.value ? tr('{league} games', { league
 
 <style scoped>
 .home {
-  gap: 26px;
+  gap: 30px;
+}
+.home :deep(.section-head) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.home :deep(.section-head h2) {
+  position: relative;
+  padding-left: 12px;
+  font-size: var(--fs-xl);
+}
+/* A small gold bar before each section title. */
+.home :deep(.section-head h2)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--gold-grad);
+}
+.home :deep(.section-link) {
+  color: var(--coral);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+@media (max-width: 640px) {
+  .home {
+    gap: 22px;
+  }
+  .home :deep(.section-head h2) {
+    font-size: var(--fs-lg);
+  }
 }
 .top-football h2 {
   display: inline-flex;

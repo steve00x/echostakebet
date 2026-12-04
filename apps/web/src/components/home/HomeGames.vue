@@ -1,19 +1,19 @@
 <script setup lang="ts">
 // Home games row: category tabs with counts and a scrollable row of game tiles.
 import { computed, ref } from 'vue';
-import AppIcon from '../AppIcon.vue';
+import GameArt, { type ArtKey } from './GameArt.vue';
 
 type Cat = 'all' | 'crash' | 'originals' | 'virtuals';
-interface Tile { to: string; name: string; sub: string; cat: Exclude<Cat, 'all'>; art: string; icon?: string; isNew?: boolean }
+interface Tile { to: string; name: string; sub: string; cat: Exclude<Cat, 'all'>; art: ArtKey; badge?: 'NEW' | 'HOT'; featured?: boolean }
 const TILES: Tile[] = [
-  { to: '/crash', name: 'Crash', sub: 'Ride the rocket', cat: 'crash', art: 'url(/crash-hero.jpg) 60% center / cover' },
-  { to: '/pool', name: 'Pool', sub: '3D 8-ball, free', cat: 'originals', art: 'radial-gradient(circle at 50% 45%, #0a7a50, #075b3c 55%, #101412)', icon: 'pool', isNew: true },
-  { to: '/ludo', name: 'Ludo', sub: 'Beat the computer', cat: 'originals', art: 'conic-gradient(from 45deg, #e5402f 0 25%, #2fb36b 0 50%, #f2b42a 0 75%, #2f7de0 0)', icon: 'gamepad', isNew: true },
-  { to: '/casino?game=wheel', name: 'Spin & Win', sub: 'Spin the wheel', cat: 'originals', art: 'repeating-conic-gradient(from 9deg, #8b5cf6 0 18deg, #2c2442 18deg 36deg, #ff6a3d 36deg 54deg, #2c2442 54deg 72deg)', icon: 'refresh', isNew: true },
-  { to: '/casino?game=dice', name: 'Dice', sub: 'Two dice, pick a total', cat: 'originals', art: 'linear-gradient(135deg, #6d4ae0, #3b2a8f)', icon: 'dice' },
-  { to: '/casino?game=mines', name: 'Mines', sub: 'Find the gems', cat: 'originals', art: 'linear-gradient(135deg, #1a1430, #3a3157)', icon: 'gem' },
-  { to: '/casino?game=roll', name: 'Number Roll', sub: 'Roll under or over', cat: 'originals', art: 'linear-gradient(135deg, #2c2442, #5b3fd6)', icon: 'chart' },
-  { to: '/virtuals', name: 'Virtual football', sub: 'Every 3 minutes', cat: 'virtuals', art: 'linear-gradient(135deg, #1c7a48, #0f4a2c)', icon: 'soccer' },
+  { to: '/pool', name: 'Pool', sub: '3D 8-ball, free', cat: 'originals', art: 'pool', badge: 'NEW', featured: true },
+  { to: '/crash', name: 'Crash', sub: 'Ride the rocket', cat: 'crash', art: 'crash', badge: 'HOT' },
+  { to: '/ludo', name: 'Ludo', sub: 'Beat the computer', cat: 'originals', art: 'ludo', badge: 'NEW' },
+  { to: '/casino?game=wheel', name: 'Spin & Win', sub: 'Spin the wheel', cat: 'originals', art: 'wheel', badge: 'HOT' },
+  { to: '/casino?game=dice', name: 'Dice', sub: 'Two dice, pick a total', cat: 'originals', art: 'dice' },
+  { to: '/casino?game=mines', name: 'Mines', sub: 'Find the gems', cat: 'originals', art: 'mines' },
+  { to: '/casino?game=roll', name: 'Number Roll', sub: 'Roll under or over', cat: 'originals', art: 'roll' },
+  { to: '/virtuals', name: 'Virtual football', sub: 'Every 3 minutes', cat: 'virtuals', art: 'virtuals' },
 ];
 const cat = ref<Cat>('all');
 const tabs = computed(() => [
@@ -37,10 +37,11 @@ const shown = computed(() => (cat.value === 'all' ? TILES : TILES.filter((t) => 
       </button>
     </div>
     <div class="row">
-      <RouterLink v-for="g in shown" :key="g.to" :to="g.to" class="tile">
-        <span class="art" :style="{ background: g.art }">
-          <AppIcon v-if="g.icon" :name="g.icon" :size="34" />
-          <span v-if="g.isNew" class="new">{{ $t('NEW') }}</span>
+      <RouterLink v-for="g in shown" :key="g.to" :to="g.to" class="tile" :class="{ featured: g.featured }">
+        <span class="art">
+          <GameArt :game="g.art" />
+          <span class="sheen" aria-hidden="true" />
+          <span v-if="g.badge" class="badge" :class="g.badge.toLowerCase()">{{ g.badge === 'HOT' ? '🔥 ' : '' }}{{ $t(g.badge) }}</span>
         </span>
         <strong>{{ $t(g.name) }}</strong>
         <span class="small muted">{{ $t(g.sub) }}</span>
@@ -79,9 +80,13 @@ const shown = computed(() => (cat.value === 'all' ? TILES : TILES.filter((t) => 
   font-size: var(--fs-sm);
 }
 .tab.on {
-  background: var(--surface-3);
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  background: var(--gold-grad);
+  color: #15110a;
+  border-color: transparent;
+}
+.tab.on .n {
+  background: rgba(0, 0, 0, 0.18);
+  color: #15110a;
 }
 .n {
   min-width: 22px;
@@ -99,7 +104,7 @@ const shown = computed(() => (cat.value === 'all' ? TILES : TILES.filter((t) => 
   scroll-snap-type: x proximity;
 }
 .tile {
-  flex: 0 0 132px;
+  flex: 0 0 148px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -107,33 +112,71 @@ const shown = computed(() => (cat.value === 'all' ? TILES : TILES.filter((t) => 
   text-decoration: none;
   scroll-snap-align: start;
 }
+/* Premium card: same size for every game, gold hairline frame, lit artwork. */
 .art {
   position: relative;
-  height: 132px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  margin-bottom: 4px;
-  box-shadow: 0 8px 18px rgb(0 0 0 / 0.25);
-  transition: transform 0.2s var(--ease);
+  height: 148px;
+  border-radius: 18px;
+  overflow: hidden;
+  margin-bottom: 6px;
+  background: #050706;
+  border: 1px solid rgba(214, 180, 106, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 10px 24px rgba(0, 0, 0, 0.45);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s, border-color 0.25s;
 }
-.art :deep(svg) {
-  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.5));
+.art :deep(.ga) {
+  transition: transform 0.5s var(--ease);
 }
-.tile:hover .art {
-  transform: translateY(-3px);
+/* A soft light sweeping across the card on hover. */
+.sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 244, 210, 0.16) 48%, transparent 62%);
+  transform: translateX(-110%);
+  transition: transform 0.7s var(--ease);
+  pointer-events: none;
 }
-.new {
+.tile:hover .art,
+.tile:focus-visible .art {
+  transform: translateY(-4px);
+  border-color: rgba(214, 180, 106, 0.6);
+  box-shadow: 0 0 0 1px rgba(214, 180, 106, 0.25), 0 16px 32px rgba(0, 0, 0, 0.5), 0 0 26px rgba(214, 180, 106, 0.16);
+}
+.tile:hover .art :deep(.ga) {
+  transform: scale(1.06);
+}
+.tile:hover .sheen {
+  transform: translateX(110%);
+}
+.tile.featured .art {
+  border-color: rgba(214, 180, 106, 0.55);
+  box-shadow: 0 0 0 1px rgba(214, 180, 106, 0.18), 0 12px 28px rgba(0, 0, 0, 0.5), 0 0 22px rgba(57, 221, 160, 0.12);
+}
+.badge {
   position: absolute;
   top: 8px;
-  right: 8px;
-  padding: 2px 8px;
+  left: 8px;
+  padding: 3px 9px;
   border-radius: var(--pill);
-  background: #ff7a1a;
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.badge.new {
+  background: var(--gold-grad);
+  color: #15110a;
+}
+.badge.hot {
+  background: linear-gradient(135deg, #ff8a3d, #e5402f);
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .art,
+  .art :deep(.ga),
+  .sheen {
+    transition: none;
+  }
 }
 .tile strong {
   font-size: var(--fs-md);

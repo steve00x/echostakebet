@@ -42,12 +42,14 @@ async function copy(text: string, what: string) {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 34px;
-  padding: 6px 16px;
-  background: linear-gradient(90deg, #0f7a3f, #13995c 50%, #0f7a3f);
-  color: #fff;
-  font-size: var(--fs-sm);
+  min-height: 28px;
+  padding: 4px 16px;
+  background: linear-gradient(90deg, #06140e, #0b3a27 50%, #06140e);
+  border-bottom: 1px solid rgba(214, 180, 106, 0.18);
+  color: rgba(247, 245, 239, 0.88);
+  font-size: var(--fs-xs);
   font-weight: 600;
+  letter-spacing: 0.01em;
   text-align: center;
 }
 .txt {
@@ -56,7 +58,8 @@ async function copy(text: string, what: string) {
 }
 .txt strong {
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+  color: #e6c987;
 }
 .acc {
   margin-left: 6px;
@@ -64,20 +67,22 @@ async function copy(text: string, what: string) {
 .go {
   font-weight: 800;
   margin-left: 4px;
+  color: #e6c987;
 }
 .ico {
   flex: none;
   opacity: 0.9;
+  color: #39dda0;
 }
 .cp {
   flex: none;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   border: 0;
-  background: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.1);
   color: #fff;
 }
 .cp:hover {
@@ -85,8 +90,7 @@ async function copy(text: string, what: string) {
 }
 @media (max-width: 480px) {
   .paybill {
-    font-size: var(--fs-xs);
-    padding: 5px 10px;
+    padding: 4px 10px;
   }
 }
 </style>

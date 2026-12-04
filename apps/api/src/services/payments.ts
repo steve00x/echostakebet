@@ -418,7 +418,7 @@ export async function initiateWithdrawal(db: DB, provider: PaymentProvider, user
   });
   audit(db, userId, reasons.length ? 'withdrawal_held' : 'withdrawal_initiated', { paymentId, amount, reasons: reasons.length ? reasons : undefined }, ip, now);
   if (reasons.length) {
-    notify(db, userId, { kind: 'wallet', title: 'Withdrawal being checked', body: `Your withdrawal of ${formatKES(amount)} is being checked by our team and will be sent soon.`, link: '/account/transactions' }, now);
+    notify(db, userId, { kind: 'wallet', title: 'Withdrawal being checked', body: `Your withdrawal of ${formatKES(amount)} is being checked by our team and will be sent soon.`, link: '/account/withdraw' }, now);
     return getPayment(db, userId, paymentId);
   }
   if (byHand) {
@@ -516,7 +516,7 @@ export function notifyWithdrawalPaid(db: DB, userId: number, amount: number, pho
   notify(db, userId, {
     kind: 'wallet', title: 'Withdrawal sent',
     body: `Your withdrawal of ${formatKES(amount)} has been sent to ${maskPhone(phone)}. M-PESA ref ${receipt}.`,
-    link: '/account/transactions', event: 'withdrawal_paid',
+    link: '/account/withdraw', event: 'withdrawal_paid',
   }, now);
   const p = one(db, "SELECT id FROM payments WHERE receipt = ? AND direction = 'withdrawal' AND user_id = ?", receipt, userId);
   if (p) bus.publish('withdrawal:paid', { db, paymentId: p.id as number });
@@ -568,7 +568,7 @@ function failWithdrawal(db: DB, paymentId: number, reason: string, now: number) 
     if (!p) return;
     run(db, "UPDATE payments SET status = 'failed', failure_reason = ?, completed_at = ? WHERE id = ?", reason, now, p.id);
     post(db, p.user_id, p.amount, 'withdrawal_reversal', `payment:${p.id}`, `Withdrawal reversed: ${reason}`, now);
-    notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal reversed', body: `${formatKES(p.amount)} was returned to your wallet.`, link: '/account/transactions' }, now);
+    notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal reversed', body: `${formatKES(p.amount)} was returned to your wallet.`, link: '/account/withdraw' }, now);
   });
 }
 

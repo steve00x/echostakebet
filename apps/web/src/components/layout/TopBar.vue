@@ -61,9 +61,11 @@ function search() {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border-bottom: 1px solid var(--hairline);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 .inner {
   max-width: 1360px;
@@ -115,8 +117,9 @@ function search() {
   gap: 4px;
   padding: 4px 4px 4px 16px;
   border-radius: var(--pill);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--emerald-grad);
+  border: 1px solid var(--hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 .bal {
   display: flex;
@@ -144,8 +147,14 @@ function search() {
   color: var(--muted);
 }
 .bal .num {
-  font-weight: 700;
-  font-size: 14px;
+  font-weight: 800;
+  font-size: 15px;
+  color: #fff;
+  letter-spacing: 0.01em;
+}
+:root[data-theme='light'] .bal .num,
+:root[data-theme='light'] .bal-label {
+  color: #fff;
 }
 .topup {
   display: inline-flex;
@@ -154,10 +163,43 @@ function search() {
   height: 34px;
   padding: 0 14px 0 10px;
   border-radius: var(--pill);
-  background: var(--coral);
-  color: var(--coral-ink);
+  background: var(--gold-grad);
+  color: #15110a;
   font-weight: 800;
   font-size: var(--fs-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px rgba(214, 180, 106, 0.3);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s, filter 0.2s;
+}
+/* A slow sheen across the Deposit button. */
+.topup::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: topup-sheen 5s ease-in-out infinite;
+}
+.topup:hover {
+  filter: brightness(1.06);
+}
+.topup:active {
+  transform: scale(0.96);
+}
+@keyframes topup-sheen {
+  0%,
+  70% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topup::after {
+    animation: none;
+  }
 }
 .icon-btn {
   display: inline-grid;
@@ -166,7 +208,17 @@ function search() {
   height: 40px;
   border-radius: 50%;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.2s, color 0.2s, transform 0.15s;
+}
+.icon-btn:hover {
+  border-color: var(--hairline);
+  color: var(--coral);
+}
+.icon-btn:active {
+  transform: scale(0.94);
 }
 .mobile-only {
   display: none;

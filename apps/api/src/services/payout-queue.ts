@@ -18,7 +18,7 @@ import { getSettings } from './settings.ts';
 import { notifyWithdrawalPaid, resolveStuckWithdrawal } from './payments.ts';
 import { notify } from './notifications.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
-import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
+import { localPhone, maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
 
 const RECEIPT = /^[A-Z0-9]{8,12}$/;
 
@@ -152,6 +152,10 @@ export function claimPayout(db: DB, id: number, adminId: number, now = Date.now(
       throw conflict('ALREADY_SENDING', `${who ? localPhone(who.phone) : 'Another admin'} is already sending this one`);
     }
     run(db, "UPDATE payments SET manual_state = 'sending', manual_by = ?, manual_at = ? WHERE id = ?", adminId, now, id);
+    // Tell the player once (not again if the same admin re-opens it).
+    if (p.manual_state !== 'sending') {
+      notify(db, p.user_id, { kind: 'wallet', title: 'Withdrawal being sent', body: `We're sending your ${formatKES(p.amount)} to M-PESA now.`, link: '/account/withdraw' }, now);
+    }
     return { phone: localPhone(p.phone), amount: p.amount as number };
   });
 }
@@ -198,6 +202,67 @@ export function cancelWithdrawal(db: DB, userId: number, id: number, ip: string 
     notify(db, userId, { kind: 'wallet', title: 'Withdrawal cancelled', body: `${formatKES(p.amount)} is back in your wallet.`, link: '/account/transactions' }, now);
     return { amount: p.amount as number };
   });
+}
+
+export type WithdrawalStage = 'checking' | 'queued' | 'sending' | 'sent' | 'failed';
+
+/**
+ * The player's withdrawal tracker: everything still on its way plus those
+ * finished in the last 30 days, each with where it is now and when each step
+ * happened (Requested → Checked → In the queue → Sending → Received).
+ */
+export function myWithdrawals(db: DB, userId: number, now = Date.now()) {
+  const s = getSettings(db);
+  const rows = all(
+    db,
+    `SELECT * FROM payments WHERE user_id = ? AND direction = 'withdrawal' AND (status = 'pending' OR completed_at > ?)
+      ORDER BY id DESC LIMIT 15`,
+    userId, now - 30 * 24 * 3600_000,
+  );
+  return {
+    items: rows.map((p) => {
+      const manual = p.manual_state != null || p.manual_at != null;
+      const stage: WithdrawalStage = p.status === 'completed'
+        ? 'sent'
+        : p.status === 'failed'
+          ? 'failed'
+          : p.review_status === 'held'
+            ? 'checking'
+            : p.manual_state === 'queued'
+              ? 'queued'
+              : 'sending';
+      // In the queue: how many are ahead (the same order admins send them in).
+      const ahead = stage === 'queued'
+        ? Number(one(
+          db,
+          `SELECT COUNT(*) AS n FROM payments WHERE direction = 'withdrawal' AND status = 'pending' AND manual_state IS NOT NULL AND id != ?
+            AND (COALESCE(reviewed_at, created_at) < ? OR (COALESCE(reviewed_at, created_at) = ? AND id < ?))`,
+          p.id, p.reviewed_at ?? p.created_at, p.reviewed_at ?? p.created_at, p.id,
+        )!.n)
+        : null;
+      const reason = (p.failure_reason ?? null) as string | null;
+      return {
+        id: p.id as number,
+        amount: p.amount as number,
+        to: maskPhone(p.phone),
+        stage,
+        /** Went through a security check by our team. */
+        checked: p.review_status != null,
+        /** Sent by hand from the business line (has a queue), or straight to M-PESA. */
+        manual,
+        requestedAt: p.created_at as number,
+        checkedAt: p.review_status === 'approved' ? ((p.reviewed_at ?? null) as number | null) : null,
+        sendingAt: (manual ? p.manual_at : p.review_status ? p.reviewed_at : p.created_at) as number | null ?? null,
+        doneAt: (p.completed_at ?? null) as number | null,
+        receipt: stage === 'sent' ? ((p.receipt ?? null) as string | null) : null,
+        outcome: stage !== 'failed' ? null : reason === 'Cancelled by you' ? 'cancelled' : p.review_status === 'rejected' ? 'declined' : 'reversed',
+        reason: stage === 'failed' ? reason : null,
+        ahead,
+        canCancel: stage !== 'failed' && stage !== 'sent' && s.withdrawCancelEnabled && (p.manual_state === 'queued' || (p.review_status === 'held' && !p.first_approved_by)),
+      };
+    }),
+    hours: s.darajaEnabled ? null : { start: s.payoutHoursStart, end: s.payoutHoursEnd },
+  };
 }
 
 /** The player's withdrawals still waiting, for the Withdraw page. */

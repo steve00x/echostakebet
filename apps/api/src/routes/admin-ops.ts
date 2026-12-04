@@ -25,7 +25,7 @@ import { ingestPastedSms, ingestSms, recentSms } from '../services/sms-deposits.
 import { moveDeposit } from '../services/paybill.ts';
 import { claimDeposit, claimsToReview, myClaims, rejectClaim } from '../services/deposit-claims.ts';
 import { applyStatement, previewStatement } from '../services/statement-import.ts';
-import { cancelWithdrawal, claimNext, payoutReport, claimPayout, dismissSent, linkSent, markPayoutSent, myPendingWithdrawals, payoutQueue, recentlySent, refundPayout, releasePayout, sendWithdrawalMessage } from '../services/payout-queue.ts';
+import { cancelWithdrawal, claimNext, payoutReport, claimPayout, dismissSent, linkSent, markPayoutSent, myPendingWithdrawals, myWithdrawals, payoutQueue, recentlySent, refundPayout, releasePayout, sendWithdrawalMessage } from '../services/payout-queue.ts';
 import { balance } from '../services/wallet.ts';
 import { one } from '../db.ts';
 
@@ -151,6 +151,8 @@ export function adminOpsRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   // Player side: what's waiting, and cancelling before anyone starts sending.
   app.get('/wallet/withdrawals/pending', async (req) => myPendingWithdrawals(db, await me(req)));
+  // The withdrawal tracker: on the way, plus the last 30 days, step by step.
+  app.get('/wallet/withdrawals/track', async (req) => myWithdrawals(db, await me(req)));
   app.post('/wallet/withdrawals/:id/cancel', async (req) => {
     const userId = await me(req);
     const r = cancelWithdrawal(db, userId, parse(idParam, req.params).id, req.ip);

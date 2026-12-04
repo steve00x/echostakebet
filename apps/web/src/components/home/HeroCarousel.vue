@@ -5,13 +5,14 @@
 // tab is hidden; respects reduced motion.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
+import GameArt from './GameArt.vue';
 import { get } from '@/api/client';
 import type { JackpotView, Promotion } from '@/api/types';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { formatKES } from '@/utils/format';
 
-interface Slide { key: string; eyebrow: string; title: string; text: string; cta: string; to: string; theme: string; hue?: number; art: 'jackpot' | 'live' | 'crash' | 'offer'; image?: string | null }
+interface Slide { key: string; eyebrow: string; title: string; text: string; cta: string; to: string; theme: string; hue?: number; art: 'jackpot' | 'live' | 'crash' | 'offer' | 'pool'; image?: string | null }
 
 const auth = useAuth();
 const ui = useUi();
@@ -35,7 +36,8 @@ const slides = computed<Slide[]>(() => {
     key: 'live', eyebrow: liveCount.value ? `${liveCount.value} matches live now` : 'Live betting',
     title: 'Bet as it happens.', text: 'Prices move with every attack. Cash out whenever you like.', cta: 'Go to live', to: '/live', theme: 'violet', art: 'live',
   });
-  list.push({ key: 'crash', eyebrow: 'Crash', title: 'Cash out before it crashes.', text: 'Two bets a round, auto cash-out and provably fair results.', cta: 'Play Crash', to: '/crash', theme: 'coral', art: 'crash', image: '/crash-hero.jpg' });
+  list.push({ key: 'pool', eyebrow: 'EchoStake Pool', title: 'Real 3D pool. Free to play.', text: 'Challenge friends online, climb the rankings and win the crown.', cta: 'Play Pool', to: '/pool', theme: 'emerald', art: 'pool' });
+  list.push({ key: 'crash', eyebrow: 'Crash', title: 'Cash out before it crashes.', text: 'Two bets a round, auto cash-out and provably fair results.', cta: 'Play Crash', to: '/crash', theme: 'coral', art: 'crash' });
   for (const p of promos.value.slice(0, 3)) {
     list.push({ key: `p-${p.slug}`, eyebrow: 'Offer', title: p.title, text: p.summary, cta: p.ctaLabel || 'See offer', to: p.ctaLink || `/promotions/${p.slug}`, theme: 'offer', hue: p.hue, art: 'offer', image: p.image });
   }
@@ -86,7 +88,7 @@ const onTouchEnd = (e: TouchEvent) => {
         v-for="(s, i) in slides"
         :key="s.key"
         class="slide"
-        :class="[`t-${s.theme}`, { pic: s.image }]"
+        :class="[`t-${s.theme}`, { pic: s.image, on: i === index }]"
         :style="{ ...(s.hue != null ? { '--h': s.hue } : {}), ...(s.image ? { '--img': `url(${s.image})` } : {}) }"
         role="group"
         aria-roledescription="slide"
@@ -100,28 +102,8 @@ const onTouchEnd = (e: TouchEvent) => {
           <p>{{ $t(s.text) }}</p>
           <RouterLink :to="s.to" class="btn cta">{{ $t(s.cta) }} <AppIcon name="chevron-right" :size="16" /></RouterLink>
         </div>
-        <!-- Decorative artwork, drawn in code so there are no image assets to license. -->
-        <svg v-if="!s.image" class="art" viewBox="0 0 300 220" aria-hidden="true">
-          <template v-if="s.art === 'jackpot'">
-            <circle cx="190" cy="110" r="92" class="ring r1" /><circle cx="190" cy="110" r="66" class="ring r2" /><circle cx="190" cy="110" r="40" class="ring r3" />
-            <path d="M160 92h60v14a30 30 0 0 1-60 0zM172 140h36v10h-36zM182 128h16v12h-16z" class="solid" />
-            <path d="M160 96h-12a14 14 0 0 0 14 18M220 96h12a14 14 0 0 1-14 18" class="stroke" />
-          </template>
-          <template v-else-if="s.art === 'crash'">
-            <path d="M20 200 C110 196 170 160 260 40" class="curve" />
-            <circle cx="260" cy="40" r="12" class="solid" /><circle cx="260" cy="40" r="26" class="ring r2" /><circle cx="260" cy="40" r="42" class="ring r3" />
-          </template>
-          <template v-else-if="s.art === 'live'">
-            <rect x="60" y="40" width="220" height="140" rx="10" class="ring r2" />
-            <line x1="170" y1="40" x2="170" y2="180" class="ring r2" /><circle cx="170" cy="110" r="26" class="ring r2" />
-            <circle cx="214" cy="88" r="9" class="solid pulse-dot" />
-          </template>
-          <template v-else>
-            <rect x="120" y="50" width="130" height="120" rx="14" class="solid" opacity="0.9" />
-            <path d="M120 92h130M185 50v120" class="stroke dark" />
-            <path d="M185 50c-12-26-48-26-40 0M185 50c12-26 48-26 40 0" class="stroke" />
-          </template>
-        </svg>
+        <!-- Cinematic artwork, drawn in code (no image files to license). -->
+        <div v-if="!s.image" class="art" aria-hidden="true"><GameArt :game="s.art" /></div>
       </article>
     </div>
 
@@ -371,6 +353,123 @@ p {
     transition: none;
   }
   .pulse-dot {
+    animation: none;
+  }
+}
+
+/* ---------- EchoStake 2.0: cinematic banners ---------- */
+.hero {
+  border: 1px solid var(--hairline);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+.slide {
+  min-height: 270px;
+  color: #fff;
+  transition: opacity 0.6s var(--ease);
+}
+.slide:not(.on) {
+  opacity: 0.35;
+}
+.t-brand,
+.t-violet,
+.t-emerald {
+  background: radial-gradient(120% 140% at 85% 15%, rgba(20, 160, 107, 0.42), transparent 60%), linear-gradient(120deg, #030504, #0a1f17 60%, #0d3a28);
+}
+.t-gold {
+  background: radial-gradient(120% 140% at 85% 15%, rgba(214, 180, 106, 0.38), transparent 60%), linear-gradient(120deg, #040302, #1d1609 60%, #2b2010);
+  color: #fff;
+}
+.t-coral {
+  background: radial-gradient(120% 140% at 85% 15%, rgba(242, 160, 60, 0.3), transparent 60%), linear-gradient(120deg, #030504, #12100a 60%, #2a1a0c);
+}
+.t-offer {
+  background: radial-gradient(120% 140% at 85% 15%, hsl(calc(var(--h) * 1deg) 70% 45% / 0.35), transparent 60%), linear-gradient(120deg, #030504, hsl(calc(var(--h) * 1deg) 45% 14%));
+}
+/* The artwork fills the right side and fades into the dark copy side. */
+.art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 60%;
+  height: 100%;
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 38%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 38%);
+}
+.art :deep(.ga) {
+  width: 100%;
+  height: 100%;
+  transform-origin: 60% 50%;
+}
+/* Slow "Ken Burns" push-in on the slide being shown. */
+.slide.on .art :deep(.ga) {
+  animation: hero-kb 9s ease-out forwards;
+}
+@keyframes hero-kb {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+.copy {
+  max-width: 440px;
+}
+.eyebrow {
+  padding: 4px 10px;
+  border-radius: var(--pill);
+  background: rgba(214, 180, 106, 0.14);
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  color: #e6c987;
+  opacity: 1;
+}
+h2 {
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.6);
+}
+p {
+  color: rgba(247, 245, 239, 0.82);
+  opacity: 1;
+}
+.cta,
+.t-gold .cta {
+  background: var(--gold-grad);
+  color: #15110a;
+  border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 24px rgba(214, 180, 106, 0.28);
+}
+.cta:hover,
+.t-gold .cta:hover {
+  background: var(--gold-grad) !important;
+  filter: brightness(1.06);
+}
+.nav {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(214, 180, 106, 0.3);
+}
+.dot {
+  background: rgba(255, 255, 255, 0.28);
+}
+.dot.on::after {
+  background: var(--gold-grad);
+}
+@media (max-width: 640px) {
+  .slide {
+    min-height: 280px;
+  }
+  /* Phones: the artwork sits behind the copy, fading towards the bottom-left. */
+  .art {
+    width: 100%;
+    right: 0;
+    bottom: 0;
+    opacity: 0.6;
+    -webkit-mask-image: linear-gradient(200deg, #000 20%, transparent 85%);
+    mask-image: linear-gradient(200deg, #000 20%, transparent 85%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slide.on .art :deep(.ga) {
     animation: none;
   }
 }

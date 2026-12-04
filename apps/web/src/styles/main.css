@@ -1,39 +1,45 @@
 /* ==========================================================================
-   EchoStake design system
+   EchoStake design system 2.0 (premium)
    Concept: "resonance" - ripples, pulses and a stacked-bar "E" mark.
-   Palette: ink-violet surfaces, Signal Coral (brand/action), Pulse Violet (live),
-   Prize Gold (jackpot). Type: Space Grotesk (display + numbers), Manrope (UI).
+   Palette: matte black, deep emerald surfaces, champagne gold (brand/action;
+   kept under the old "--coral" token names so every screen follows), emerald
+   mint (live; the old "--violet" tokens), clean white type.
+   Type: Space Grotesk (display + numbers), Manrope (UI).
    ========================================================================== */
 
 :root,
 :root[data-theme='dark'] {
-  --bg: #0f0c17;
-  --surface: #181325;
-  --surface-2: #211a31;
-  --surface-3: #2b2340;
-  --border: #322a48;
-  --text: #f1eef8;
-  --muted: #a59cbc;
-  --faint: #6f6688;
+  --bg: #070908;
+  --surface: #0f1613;
+  --surface-2: #15211c;
+  --surface-3: #1c2c25;
+  --border: #233a30;
+  --text: #f7f5ef;
+  --muted: #a7b4ad;
+  --faint: #66756d;
 
-  --coral: #ff6a3d;
-  --coral-strong: #ff5226;
-  --coral-ink: #1f0a02;
-  --coral-soft: rgba(255, 106, 61, 0.14);
-  --violet: #9b7bff;
-  --violet-soft: rgba(155, 123, 255, 0.16);
-  --gold: #ffc24b;
-  --gold-ink: #2a1a00;
+  --coral: #d6b46a;
+  --coral-strong: #e6c987;
+  --coral-ink: #15110a;
+  --coral-soft: rgba(214, 180, 106, 0.14);
+  --violet: #39dda0;
+  --violet-soft: rgba(57, 221, 160, 0.14);
+  --gold: #e6c987;
+  --gold-ink: #15110a;
 
   --success: #2fd38a;
-  --danger: #ff4d6d;
-  --warn: #ffb02e;
+  --danger: #ff5a6e;
+  --warn: #f0b44c;
 
-  --odds-bg: #241d35;
-  --odds-hover: #2f2645;
-  --rail-bg: #0b0912;
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --glow: 0 0 0 1px rgba(255, 106, 61, 0.35), 0 8px 24px rgba(255, 106, 61, 0.25);
+  --odds-bg: #13201a;
+  --odds-hover: #1a2d24;
+  --rail-bg: #050706;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --glow: 0 0 0 1px rgba(214, 180, 106, 0.4), 0 8px 26px rgba(214, 180, 106, 0.22);
+  /* Premium extras */
+  --gold-grad: linear-gradient(135deg, #f3dfa6 0%, #d6b46a 45%, #a8823a 100%);
+  --emerald-grad: linear-gradient(160deg, #0d3a28 0%, #0a1f17 55%, #08110d 100%);
+  --hairline: rgba(214, 180, 106, 0.22);
 
   /* Chart series (validated: CVD + contrast on --surface) */
   --series-1: #338ced;
@@ -51,14 +57,17 @@
   --muted: #645b78;
   --faint: #9a92ad;
 
-  --coral: #e5502a;
-  --coral-strong: #cc4220;
+  --coral: #075b3c;
+  --coral-strong: #0a6e49;
   --coral-ink: #ffffff;
-  --coral-soft: rgba(229, 80, 42, 0.1);
-  --violet: #6d4ae0;
-  --violet-soft: rgba(109, 74, 224, 0.1);
-  --gold: #c98a0b;
+  --coral-soft: rgba(7, 91, 60, 0.1);
+  --violet: #0b8a5c;
+  --violet-soft: rgba(11, 138, 92, 0.1);
+  --gold: #a8823a;
   --gold-ink: #ffffff;
+  --gold-grad: linear-gradient(135deg, #c9a24f 0%, #a8823a 55%, #8a6a2c 100%);
+  --emerald-grad: linear-gradient(160deg, #0b5c3d 0%, #075b3c 60%, #063f2a 100%);
+  --hairline: rgba(168, 130, 58, 0.3);
 
   --success: #13995c;
   --danger: #d92d50;
@@ -68,7 +77,7 @@
   --odds-hover: #e7e2f0;
   --rail-bg: #1a1526;
   --shadow: 0 12px 32px rgba(26, 21, 38, 0.12);
-  --glow: 0 0 0 1px rgba(229, 80, 42, 0.3), 0 8px 24px rgba(229, 80, 42, 0.18);
+  --glow: 0 0 0 1px rgba(7, 91, 60, 0.3), 0 8px 24px rgba(7, 91, 60, 0.16);
 
   --series-1: #257de0;
   --series-2: #f47230;
@@ -76,9 +85,9 @@
 }
 
 :root {
-  --r-sm: 8px;
-  --r: 12px;
-  --r-lg: 18px;
+  --r-sm: 10px;
+  --r: 14px;
+  --r-lg: 20px;
   --pill: 999px;
   --topbar-h: 64px;
   --rail-w: 92px;
@@ -894,4 +903,37 @@ button.chip {
   position: relative;
   display: inline-grid;
   flex: none;
+}
+
+/* ---------- Premium 2.0: lighting and depth ---------- */
+/* A soft emerald glow from the top of the page, like a lamp over a table. */
+:root:not([data-theme='light']) body {
+  background:
+    radial-gradient(1200px 520px at 50% -180px, rgba(13, 90, 60, 0.32), transparent 70%),
+    radial-gradient(900px 400px at 100% 0%, rgba(214, 180, 106, 0.05), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root:not([data-theme='light']) .card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 88%, #0f3d2b) 0%, var(--surface) 140px);
+  border-color: color-mix(in srgb, var(--border) 85%, #d6b46a);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+/* The main action: a champagne-gold gradient with a soft sheen. */
+.btn-primary {
+  background: var(--gold-grad);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(214, 180, 106, 0.18);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--gold-grad);
+  filter: brightness(1.07);
+}
+:root[data-theme='light'] .btn-primary {
+  background: var(--emerald-grad);
+  box-shadow: 0 6px 16px rgba(7, 91, 60, 0.2);
+}
+h1,
+h2 {
+  letter-spacing: -0.015em;
 }

@@ -309,3 +309,51 @@ describe('M-PESA statement import', () => {
     expect((await req(admin.token, 'POST', '/admin/payments/statement/preview', { csv: 'just some text\nwith no columns' })).json().error.code).toBe('BAD_STATEMENT');
   });
 });
+
+describe('withdrawal tracker', () => {
+  it('follows a withdrawal step by step: queue position, being sent (with a notification), received with the M-PESA code', async () => {
+    const { t, admin, player, hook, req } = await setup();
+    const p2 = await registerUser(t, '0722222223');
+    fund(t.db, player.userId, 1000);
+    fund(t.db, p2.userId, 1000);
+    const track = async (token = player.token) => (await req(token, 'GET', '/wallet/withdrawals/track')).json();
+    await req(p2.token, 'POST', '/wallet/withdrawals', { amount: 100 }); // ahead in the queue
+    const w = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 300 })).json().payment;
+
+    let item = (await track()).items[0];
+    expect(item).toMatchObject({ id: w.id, amount: 30_000, stage: 'queued', manual: true, checked: false, ahead: 1, canCancel: true, receipt: null, outcome: null });
+    expect(item.to).toMatch(/^07.*678$/);
+    expect(item.to).not.toBe('0712345678');
+
+    // The one ahead goes first; then ours is picked up: "being sent", and the player hears about it once.
+    await req(admin.token, 'POST', '/admin/withdrawals/next');
+    await hook(SENT('QTRK000001', '100.00', '0722222223'));
+    expect((await track()).items[0].ahead).toBe(0);
+    await req(admin.token, 'POST', '/admin/withdrawals/next');
+    await req(admin.token, 'POST', '/admin/withdrawals/next'); // same admin again: no second notification
+    item = (await track()).items[0];
+    expect(item).toMatchObject({ stage: 'sending', canCancel: false, ahead: null });
+    expect(item.sendingAt).toBeGreaterThan(0);
+    expect(all(t.db, "SELECT title FROM notifications WHERE user_id = ? AND title = 'Withdrawal being sent'", player.userId)).toHaveLength(1);
+
+    // Paid: received, with the M-PESA code, and the notification opens the tracker.
+    await hook(SENT('QTRK000002', '300.00', '0712345678'));
+    item = (await track()).items[0];
+    expect(item).toMatchObject({ stage: 'sent', receipt: 'QTRK000002', canCancel: false });
+    expect(item.doneAt).toBeGreaterThanOrEqual(item.sendingAt);
+    expect(one(t.db, "SELECT link FROM notifications WHERE user_id = ? AND title = 'Withdrawal sent'", player.userId)!.link).toBe('/account/withdraw');
+    // Only your own withdrawals.
+    expect((await track(p2.token)).items.map((i: { id: number }) => i.id)).not.toContain(w.id);
+  });
+
+  it('shows cancelled withdrawals with what happened, and leaves out ones older than 30 days', async () => {
+    const { t, player, req } = await setup();
+    fund(t.db, player.userId, 1000);
+    const w = (await req(player.token, 'POST', '/wallet/withdrawals', { amount: 200 })).json().payment;
+    await req(player.token, 'POST', `/wallet/withdrawals/${w.id}/cancel`);
+    const items = (await req(player.token, 'GET', '/wallet/withdrawals/track')).json().items;
+    expect(items[0]).toMatchObject({ id: w.id, stage: 'failed', outcome: 'cancelled', reason: 'Cancelled by you', canCancel: false });
+    run(t.db, 'UPDATE payments SET completed_at = ? WHERE id = ?', Date.now() - 31 * 24 * 3600_000, w.id);
+    expect((await req(player.token, 'GET', '/wallet/withdrawals/track')).json().items).toHaveLength(0);
+  });
+});
