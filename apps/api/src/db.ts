@@ -436,6 +436,21 @@ function migrate(db: DB): void {
   // Badges: VIP (gold crown) until this time; blue tick given by the CEO (staff always have it).
   addColumn('users', 'vip_until', 'INTEGER');
   addColumn('users', 'blue_tick', 'INTEGER NOT NULL DEFAULT 0');
+  // Voice calls between players who already chat privately (WebRTC; the server only passes the setup messages).
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_calls (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    caller_id INTEGER NOT NULL REFERENCES users(id),
+    callee_id INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL CHECK (status IN ('ringing', 'active', 'ended', 'missed', 'declined')),
+    started_at INTEGER NOT NULL,
+    answered_at INTEGER,
+    ended_at INTEGER,
+    reported_by INTEGER,
+    report_reason TEXT
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_calls_caller ON chat_calls(caller_id, started_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS chat_calls_status ON chat_calls(status)');
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

@@ -12,6 +12,8 @@ export interface BusEvents {
   'admin:sms': { db: object; phones: string[]; text: string };
   /** A chat message (new, deleted) for these members' private rooms. */
   chat: { userIds: number[]; event: 'chat:message' | 'chat:deleted' | 'chat:read' | 'chat:edited' | 'chat:reaction'; payload: unknown };
+  /** Voice calls: ringing, answered, ended (to the players' private rooms). */
+  call: { userIds: number[]; event: 'call:incoming' | 'call:answered' | 'call:ended'; payload: unknown };
   /** Pool matches: updates for the players' private rooms. */
   pool: { userIds: number[]; event: string; payload: unknown };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };

@@ -1,5 +1,6 @@
 import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
+import { callsTick, relayTarget } from './services/calls.ts';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
@@ -88,6 +89,14 @@ io.on('connection', (socket) => {
   if (uid) {
     presenceJoin(uid, socket.id);
     socket.on('presence:active', (active: unknown) => presenceActive(db, uid, socket.id, active !== false));
+    // Voice calls: pass connection messages (offer, answer, network routes) to the other person in the call only.
+    socket.on('call:signal', (msg: unknown) => {
+      const m = msg as { callId?: unknown; data?: unknown } | null;
+      if (!m || typeof m.callId !== 'number' || !Number.isInteger(m.callId)) return;
+      if (JSON.stringify(m.data ?? null).length > 20_000) return;
+      const to = relayTarget(db, uid, m.callId);
+      if (to) io.to(`user:${to}`).emit('call:signal', { callId: m.callId, data: m.data });
+    });
     socket.on('disconnect', () => presenceLeave(db, uid, socket.id));
   }
   let lastTyping = 0;
@@ -112,6 +121,9 @@ bus.on('notify', ({ userId, event, notification }) => {
 bus.on('chat', ({ userIds, event, payload }) => {
   for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
 });
+bus.on('call', ({ userIds, event, payload }) => {
+  for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
+});
 bus.on('pool', ({ userIds, event, payload }) => {
   for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
 });
@@ -126,6 +138,7 @@ engine.start();
 const poolTimer = setInterval(() => {
   try {
     poolTick(db);
+    callsTick(db);
   } catch (e) {
     console.error('[pool] tick failed', e);
   }

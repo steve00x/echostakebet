@@ -28,7 +28,7 @@ const DAY = 24 * 3600_000;
 
 // ---------- who may chat ----------
 
-function chatUser(db: DB, userId: number, now = Date.now()): Row {
+export function chatUser(db: DB, userId: number, now = Date.now()): Row {
   if (!getSettings(db).chatEnabled) throw forbidden('CHAT_PAUSED', 'Chat is paused right now. Please check back soon.');
   const u = getActiveUser(db, userId);
   if (!u.username) throw forbidden('USERNAME_REQUIRED', 'Choose a username first: other players see it instead of your number.');
@@ -72,7 +72,7 @@ export function acceptChatTerms(db: DB, userId: number, ip: string | null, now =
   audit(db, userId, 'chat_terms_accepted', null, ip, now);
 }
 
-const blocked = (db: DB, a: number, b: number) =>
+export const blocked = (db: DB, a: number, b: number) =>
   !!one(db, 'SELECT 1 AS x FROM chat_blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', a, b, b, a);
 
 function member(db: DB, convId: number, userId: number): Row {
@@ -544,7 +544,9 @@ export type ChatEvent =
   | { type: 'renamed'; name: string }
   | { type: 'settings'; changes: string[] }
   /** A pool challenge: the friend taps Join to sit down at the table. */
-  | { type: 'pool_invite'; code: string };
+  | { type: 'pool_invite'; code: string }
+  /** A voice call between the two (how it ended, and how long it lasted). */
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number };
 
 /** The notice as text (the app shows the same wording, translated). */
 export function eventText(e: ChatEvent, actor: string | null): string {
@@ -561,6 +563,7 @@ export function eventText(e: ChatEvent, actor: string | null): string {
     case 'owner': return `${e.name} is now the group owner`;
     case 'renamed': return `${a} renamed the group to "${e.name}"`;
     case 'pool_invite': return `${a} sent a pool challenge`;
+    case 'call': return e.status === 'ended' ? `Voice call · ${Math.floor((e.seconds ?? 0) / 60)}:${String((e.seconds ?? 0) % 60).padStart(2, '0')}` : e.status === 'declined' ? 'Call declined' : `Missed voice call from ${a}`;
     case 'description': return `${a} changed the group description`;
     case 'photo': return `${a} changed the group photo`;
     case 'photo_removed': return `${a} removed the group photo`;
@@ -568,7 +571,8 @@ export function eventText(e: ChatEvent, actor: string | null): string {
   }
 }
 
-function postEvent(db: DB, convId: number, actorId: number, e: ChatEvent, now: number) {
+/** A notice in the chat (group changes, pool challenges, calls). */
+export function postEvent(db: DB, convId: number, actorId: number, e: ChatEvent, now: number) {
   const { id } = run(db, "INSERT INTO chat_messages (conversation_id, user_id, body, event, created_at) VALUES (?, ?, '', ?, ?)", convId, actorId, JSON.stringify(e), now);
   run(db, 'UPDATE chat_conversations SET last_message_at = ? WHERE id = ?', now, convId);
   run(db, 'UPDATE chat_members SET last_read_id = MAX(last_read_id, ?) WHERE conversation_id = ? AND user_id = ?', id, convId, actorId);

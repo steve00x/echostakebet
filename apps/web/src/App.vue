@@ -6,6 +6,8 @@ import { useNotifications } from './stores/notifications';
 import { useRoute, useRouter } from 'vue-router';
 import AppRail from './components/layout/AppRail.vue';
 import TopBar from './components/layout/TopBar.vue';
+import CallOverlay from './components/chat/CallOverlay.vue';
+import { useCalls } from './stores/calls';
 import BottomNav from './components/layout/BottomNav.vue';
 import MenuSheet from './components/layout/MenuSheet.vue';
 import AppFooter from './components/layout/AppFooter.vue';
@@ -30,6 +32,9 @@ const auth = useAuth();
 const route = useRoute();
 // Into or out of a full-screen game: swap pages instantly. A fade would show the
 // nearly empty page behind the game (just the footer) for a moment.
+// Voice calls: start listening once logged in.
+const calls = useCalls();
+watch(() => auth.loggedIn, (on) => on && calls.init(), { immediate: true });
 const instantSwap = ref(false);
 const router = useRouter();
 // On first load the page waits for the login check and its code; until then show
@@ -146,6 +151,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <MenuSheet />
     <WalletSheet />
     <HelpChat v-if="!immersive" />
+    <CallOverlay />
     <ToastStack />
   </div>
 </template>

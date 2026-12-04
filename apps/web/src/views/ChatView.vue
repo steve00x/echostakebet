@@ -10,6 +10,7 @@ import OnlineDot from '@/components/ui/OnlineDot.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
 import { useBadges } from '@/stores/badges';
 import { presenceLabel, usePresenceOf } from '@/stores/presence';
+import { useCalls } from '@/stores/calls';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
@@ -41,6 +42,7 @@ const ui = useUi();
 const chat = useChat();
 const id = computed(() => Number(route.params.id));
 const conv = ref<Conv | null>(null);
+const calls = useCalls();
 const msgs = ref<ChatMessage[]>([]);
 const more = ref(false);
 const text = ref('');
@@ -583,6 +585,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             <span v-else class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
           </span>
         </button>
+        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Voice call')" :title="$t('Voice call')" @click="calls.start(conv.id)"><AppIcon name="phone" :size="19" /></button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
       </template>
     </header>

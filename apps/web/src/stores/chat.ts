@@ -10,7 +10,9 @@ export type ChatEvent =
   | { type: 'renamed'; name: string }
   | { type: 'settings'; changes: string[] }
   /** A pool challenge card (Join button). */
-  | { type: 'pool_invite'; code: string };
+  | { type: 'pool_invite'; code: string }
+  /** A voice call (how it ended, how long). */
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number };
 
 export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
@@ -106,6 +108,10 @@ export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?:
     case 'owner': return t('{b} is now the group owner', { b: e.name });
     case 'renamed': return t('{a} renamed the group to "{b}"', { a, b: e.name });
     case 'pool_invite': return t('{a} sent a pool challenge', { a });
+    case 'call': {
+      const s = e.seconds ?? 0;
+      return e.status === 'ended' ? `📞 ${t('Voice call')} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : e.status === 'declined' ? `📞 ${t('Call declined')}` : `📞 ${t('Missed voice call from {a}', { a })}`;
+    }
     case 'description': return t('{a} changed the group description', { a });
     case 'photo': return t('{a} changed the group photo', { a });
     case 'photo_removed': return t('{a} removed the group photo', { a });
