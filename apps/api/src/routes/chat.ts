@@ -5,6 +5,7 @@ import type { AppContext } from '../context.ts';
 import { parse } from '../lib/validate.ts';
 import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
+import { presenceFor } from '../services/presence.ts';
 import {
   acceptChatTerms, addMembers, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
@@ -29,8 +30,13 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   app.put('/chat/privacy', async (req) => {
     const userId = await me(req);
-    setChatPrivacy(db, userId, parse(z.object({ findByPhone: z.boolean().optional(), readReceipts: z.boolean().optional() }), req.body), req.ip);
+    setChatPrivacy(db, userId, parse(z.object({ findByPhone: z.boolean().optional(), readReceipts: z.boolean().optional(), showOnline: z.boolean().optional() }), req.body), req.ip);
     return chatStatus(db, userId);
+  });
+  // Online / "active 5 min ago" for players you know (chat members, recent pool opponents).
+  app.get('/presence', limited(120), async (req) => {
+    const { ids } = parse(z.object({ ids: z.string().max(1200) }), req.query);
+    return { presence: presenceFor(db, await me(req), ids.split(',').map(Number)) };
   });
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
   app.get('/chat/players', limited(60), async (req) => ({ players: findPlayers(db, await me(req), parse(z.object({ q: z.string().max(20) }), req.query).q) }));

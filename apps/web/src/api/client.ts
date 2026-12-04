@@ -18,6 +18,13 @@ export class ApiError extends Error {
 
 let accessToken: string | null = null;
 let refreshing: Promise<boolean> | null = null;
+/** The account that came back with the last session refresh (saves a separate /me call). */
+let refreshedUser: unknown = null;
+export const takeRefreshedUser = <T>() => {
+  const u = refreshedUser as T | null;
+  refreshedUser = null;
+  return u;
+};
 let onSessionLost: (() => void) | null = null;
 
 export const setAccessToken = (t: string | null) => {
@@ -54,6 +61,7 @@ export function refreshSession(): Promise<boolean> {
       if (!r.ok || r.status === 204) return false;
       const data = await r.json();
       accessToken = data.accessToken;
+      refreshedUser = data.user ?? null;
       return true;
     } catch {
       return false;

@@ -49,12 +49,14 @@ export function chatStatus(db: DB, userId: number, now = Date.now()) {
     banReason: u.chat_banned_until && u.chat_banned_until > now ? ((u.chat_ban_reason ?? null) as string | null) : null,
     findByPhone: (u.chat_findable_by_phone ?? 1) === 1,
     readReceipts: (u.chat_read_receipts ?? 1) === 1,
+    showOnline: (u.chat_show_online ?? 1) === 1,
   };
 }
 
 /** Chat privacy: being found by your full phone number, and read receipts (off: you neither send nor see them). */
-export function setChatPrivacy(db: DB, userId: number, p: { findByPhone?: boolean; readReceipts?: boolean }, ip: string | null, now = Date.now()) {
+export function setChatPrivacy(db: DB, userId: number, p: { findByPhone?: boolean; readReceipts?: boolean; showOnline?: boolean }, ip: string | null, now = Date.now()) {
   getActiveUser(db, userId);
+  if (p.showOnline !== undefined) run(db, 'UPDATE users SET chat_show_online = ? WHERE id = ?', p.showOnline ? 1 : 0, userId);
   if (p.findByPhone !== undefined) run(db, 'UPDATE users SET chat_findable_by_phone = ? WHERE id = ?', p.findByPhone ? 1 : 0, userId);
   if (p.readReceipts !== undefined) run(db, 'UPDATE users SET chat_read_receipts = ? WHERE id = ?', p.readReceipts ? 1 : 0, userId);
   audit(db, userId, 'chat_privacy', p, ip, now);
@@ -534,7 +536,9 @@ export type ChatEvent =
   | { type: 'added'; names: string[] }
   | { type: 'removed' | 'promoted' | 'demoted' | 'admitted' | 'owner'; name: string }
   | { type: 'renamed'; name: string }
-  | { type: 'settings'; changes: string[] };
+  | { type: 'settings'; changes: string[] }
+  /** A pool challenge: the friend taps Join to sit down at the table. */
+  | { type: 'pool_invite'; code: string };
 
 /** The notice as text (the app shows the same wording, translated). */
 export function eventText(e: ChatEvent, actor: string | null): string {
@@ -550,6 +554,7 @@ export function eventText(e: ChatEvent, actor: string | null): string {
     case 'admitted': return `${a} let ${e.name} in`;
     case 'owner': return `${e.name} is now the group owner`;
     case 'renamed': return `${a} renamed the group to "${e.name}"`;
+    case 'pool_invite': return `${a} sent a pool challenge`;
     case 'description': return `${a} changed the group description`;
     case 'photo': return `${a} changed the group photo`;
     case 'photo_removed': return `${a} removed the group photo`;
@@ -564,6 +569,29 @@ function postEvent(db: DB, convId: number, actorId: number, e: ChatEvent, now: n
   const msg = messageDTO(one(db, `${MSG_SELECT} WHERE m.id = ?`, id)!);
   bus.publish('chat', { userIds: memberIds(db, convId), event: 'chat:message', payload: { ...msg, reactions: [] } });
 }
+/**
+ * A pool challenge card in the private chat with this player (opened if needed),
+ * plus a notification so their phone buzzes even when the app is closed.
+ */
+export function sendPoolInvite(db: DB, userId: number, to: { userId?: number; username?: string }, code: string, now = Date.now()) {
+  const me = chatUser(db, userId, now);
+  const t = to.userId
+    ? one(db, 'SELECT id, username FROM users WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL', to.userId)
+    : playerByUsername(db, to.username ?? '');
+  if (!t) throw notFound('Player not found');
+  if (t.id === userId) throw badRequest('SELF', "You can't challenge yourself");
+  if (blocked(db, userId, t.id)) throw forbidden('BLOCKED', "You can't message this player");
+  const key = [userId, t.id].sort((a, b) => a - b).join(':');
+  let conv = one(db, 'SELECT id FROM chat_conversations WHERE dm_key = ?', key)?.id as number | undefined;
+  if (!conv) {
+    if (!t.username) throw badRequest('NO_USERNAME', "This player hasn't chosen a username yet");
+    conv = openDm(db, userId, { username: t.username as string }, now);
+  }
+  postEvent(db, conv, userId, { type: 'pool_invite', code }, now);
+  notify(db, t.id, { kind: 'system', title: `${me.username} challenged you to pool`, body: 'Tap to open the chat and join the table.', link: `/chat/${conv}` }, now);
+  return conv;
+}
+
 const nameOf = (db: DB, userId: number) => (one(db, 'SELECT username FROM users WHERE id = ?', userId)?.username ?? 'a player') as string;
 
 // ---------- messages ----------

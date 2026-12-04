@@ -1,4 +1,5 @@
 import { Server as SocketServer } from 'socket.io';
+import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
@@ -82,6 +83,13 @@ io.use(async (socket, next) => {
 });
 // "Typing…": a signed-in member tells the others in that chat (at most every 2 s).
 io.on('connection', (socket) => {
+  // Online status: this tab counts while it's connected and in the foreground.
+  const uid = socket.data.userId as number | undefined;
+  if (uid) {
+    presenceJoin(uid, socket.id);
+    socket.on('presence:active', (active: unknown) => presenceActive(db, uid, socket.id, active !== false));
+    socket.on('disconnect', () => presenceLeave(db, uid, socket.id));
+  }
   let lastTyping = 0;
   socket.on('chat:typing', (convId: unknown) => {
     const userId = socket.data.userId as number | undefined;

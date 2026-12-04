@@ -888,3 +888,10 @@ button.chip {
     min-height: 40px;
   }
 }
+
+/* An avatar with an online dot on its corner. */
+.avw {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}

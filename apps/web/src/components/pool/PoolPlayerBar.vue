@@ -2,11 +2,14 @@
 // A player in a match: avatar, name, level, their group's balls, and the turn clock.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import OnlineDot from '@/components/ui/OnlineDot.vue';
+import { usePresenceOf } from '@/stores/presence';
 import PoolBall from './PoolBall.vue';
 import type { PoolPlayer } from '@/stores/pool';
 import type { Ball, Group } from '@shared/pool';
 
 const props = withDefaults(defineProps<{ player: PoolPlayer | null; group: Group | null; balls: Ball[]; active: boolean; turnEndsAt?: number | null; turnSeconds?: number; you?: boolean; emote?: string | null; side?: 'top' | 'bottom' }>(), { turnEndsAt: null, turnSeconds: 40, you: false, emote: null, side: 'top' });
+usePresenceOf(() => [props.you || props.player?.bot ? null : props.player?.userId]);
 const now = ref(Date.now());
 let t: ReturnType<typeof setInterval>;
 onMounted(() => (t = setInterval(() => (now.value = Date.now()), 250)));
@@ -26,6 +29,7 @@ const cleared = computed(() => props.group !== null && nums.value.every((n) => !
         <circle cx="22" cy="22" r="20" class="run" :class="{ low: (left ?? 99) <= 10 }" :style="{ strokeDashoffset: `${125.66 * (1 - ring)}` }" />
       </svg>
       <PlayerAvatar :avatar="player?.avatar ?? 'a01'" :size="38" />
+      <OnlineDot v-if="!you && !player?.bot" :user-id="player?.userId" :size="11" />
       <transition name="emo"><span v-if="emote" class="emo">{{ emote }}</span></transition>
     </span>
     <span class="who">

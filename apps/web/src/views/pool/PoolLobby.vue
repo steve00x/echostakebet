@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // EchoStake Pool: the landing screen.
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import OnlineDot from '@/components/ui/OnlineDot.vue';
+import { presenceLabel, usePresenceOf, type Presence } from '@/stores/presence';
 import PoolTable from '@/components/pool/PoolTable.vue';
 import PoolBall from '@/components/pool/PoolBall.vue';
 import { ApiError, get, post } from '@/api/client';
@@ -24,8 +26,42 @@ const busy = ref<string | null>(null);
 interface Past { id: number; mode: string; opponent: PoolPlayer | null; won: boolean; reason: string | null; myPots: number; theirPots: number; at: number }
 const recent = ref<Past[]>([]);
 
+// Friends to challenge: chat contacts and recent opponents, online first.
+interface Friend { userId: number; name: string; username: string | null; avatar: string; level: number; chat: boolean; presence: Presence | null }
+const friends = ref<Friend[]>([]);
+const presence = usePresenceOf(() => friends.value.map((f) => f.userId));
+const liveOf = (f: Friend) => presence.of(f.userId) ?? f.presence;
+const shownFriends = computed(() =>
+  [...friends.value].sort((a, b) => Number(!!liveOf(b)?.online) - Number(!!liveOf(a)?.online)).slice(0, 8),
+);
+const onlineCount = computed(() => friends.value.filter((f) => liveOf(f)?.online).length);
+async function loadFriends() {
+  if (!auth.loggedIn) return;
+  try {
+    friends.value = (await get<{ friends: Friend[] }>('/pool/friends')).friends;
+  } catch {
+    /* keep the last list */
+  }
+}
+const friendsTimer = setInterval(loadFriends, 60_000);
+onBeforeUnmount(() => clearInterval(friendsTimer));
+async function challenge(f: Friend) {
+  if (needLogin()) return;
+  busy.value = `ch-${f.userId}`;
+  try {
+    const { match } = await post<{ match: PoolMatch }>('/pool/challenge', { userId: f.userId });
+    ui.toast(t('Challenge sent to {name}. Waiting for them to join…', { name: f.name }), 'success');
+    router.push(`/pool/match/${match.id}`);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not send the challenge'), 'error');
+  } finally {
+    busy.value = null;
+  }
+}
+
 onMounted(async () => {
   if (!auth.loggedIn) return;
+  void loadFriends();
   try {
     await pool.loadMe();
     recent.value = (await get<{ matches: Past[] }>('/pool/history')).matches.slice(0, 5);
@@ -144,6 +180,35 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
         <span class="mt"><strong>{{ m.title }}</strong><span class="small">{{ m.sub }}</span></span>
         <AppIcon name="chevron-right" :size="18" class="mc" />
       </button>
+    </section>
+
+    <section v-if="auth.loggedIn" class="panel friends">
+      <div class="fh">
+        <h2>{{ $t('Friends') }}</h2>
+        <span v-if="onlineCount" class="small on-count"><i class="dot" />{{ $t('{n} online', { n: onlineCount }) }}</span>
+      </div>
+      <div v-if="!friends.length" class="empty-p small">
+        <AppIcon name="users" :size="22" />
+        <span>{{ $t('Chat with players or play a few matches: they appear here so you can challenge them.') }}</span>
+      </div>
+      <ul v-else class="flist">
+        <li v-for="f in shownFriends" :key="f.userId" class="fr">
+          <span class="avw"><PlayerAvatar :avatar="f.avatar" :size="40" /><OnlineDot :user-id="f.userId" :size="12" /></span>
+          <span class="fn">
+            <strong>{{ f.name }}</strong>
+            <span class="small" :class="liveOf(f)?.online ? 'is-on' : 'muted'">{{ presenceLabel(liveOf(f)) || $t('Lv {n}', { n: f.level }) }}</span>
+          </span>
+          <button
+            class="ch"
+            :class="{ hot: liveOf(f)?.online }"
+            :disabled="!!busy || (!f.username && !f.chat)"
+            :title="!f.username && !f.chat ? $t('They need a username first') : ''"
+            @click="challenge(f)"
+          >
+            🎱 {{ $t('Challenge') }}
+          </button>
+        </li>
+      </ul>
     </section>
 
     <section v-if="auth.loggedIn" class="lower">
@@ -507,6 +572,74 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
   border-radius: 20px;
   background: rgba(16, 20, 18, 0.75);
   border: 1px solid rgba(245, 241, 231, 0.08);
+}
+.friends .fh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.on-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #22c55e;
+  font-weight: 800;
+}
+.on-count .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+.flist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+.fr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(245, 241, 231, 0.04);
+}
+.fn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fn strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-on {
+  color: #22c55e;
+  font-weight: 700;
+}
+.ch {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(214, 180, 106, 0.45);
+  background: rgba(214, 180, 106, 0.1);
+  color: var(--gd);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.ch.hot {
+  border: 0;
+  background: linear-gradient(135deg, #e9cf8d, #d6b46a 50%, #a9873d);
+  color: #101412;
+}
+.ch:disabled {
+  opacity: 0.5;
 }
 .panel h2 {
   margin: 0 0 10px;

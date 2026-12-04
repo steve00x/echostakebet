@@ -7,7 +7,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import { CAMERA_VIEWS, PoolScene, type CameraView, type Look } from '@/pool/scene';
-import { canPlace, predictAim, simulate, type Ball, type Shot, type Vec } from '@shared/pool';
+import { canPlace, predictAim, simulate, type Ball, type Shot, type SimEvent, type Vec } from '@shared/pool';
 import { sfx } from '@/utils/gameAudio';
 import { load, save } from '@/utils/storage';
 
@@ -72,6 +72,7 @@ function refreshAim() {
 
 onMounted(() => {
   scene = new PoolScene(canvas.value!, props.look, props.showcase ? 'showcase' : 'play', view.value);
+  if (!props.showcase) scene.onRoll = (v) => sfx.poolRoll(v);
   scene.setBalls(props.balls);
   refreshAim();
   const ro = new ResizeObserver(() => scene?.resize());
@@ -84,6 +85,7 @@ const onVisible = () => {
   if (document.visibilityState !== 'visible') scene?.finishNow();
 };
 onBeforeUnmount(() => {
+  sfx.poolRoll(0);
   document.removeEventListener('visibilitychange', onVisible);
   scene?.dispose();
   scene = null;
@@ -199,30 +201,72 @@ function pullKey(e: KeyboardEvent) {
   e.preventDefault();
 }
 
+// ---------- replay ----------
+/** The last shot played, and whether it potted an object ball (worth a replay). */
+let lastShot: { before: Ball[]; shot: Shot } | null = null;
+const canReplay = ref(false);
+const replaying = ref(false);
+let replayHide: ReturnType<typeof setTimeout> | undefined;
+function offerReplay(potted: boolean) {
+  clearTimeout(replayHide);
+  canReplay.value = potted && !props.showcase;
+  if (potted) replayHide = setTimeout(() => (canReplay.value = false), 9000);
+}
+/** The last shot again, at half speed, from the cinematic camera. */
+function replay() {
+  if (!scene || !lastShot || moving.value) return;
+  const { before, shot } = lastShot;
+  canReplay.value = false;
+  replaying.value = true;
+  moving.value = true;
+  const back = view.value;
+  scene.setView('cinematic');
+  scene.setAim(null, 0, null);
+  scene.setBalls(before.map((b) => (b.n === 0 && shot.place ? { ...b, x: shot.place.x, y: shot.place.y, on: true } : b)));
+  const sim = simulate(before, shot, true);
+  sfx.poolCue(shot.power);
+  scene.play(sim.frames!, sim.balls.map((b) => b.n), sim.events, shot.power, () => {
+    replaying.value = false;
+    moving.value = false;
+    scene?.setView(back);
+    scene?.setBalls(props.balls);
+    refreshAim();
+  }, soundFor, 0.5);
+}
+let lastRail = 0;
+function soundFor(ev: SimEvent) {
+  const pan = scene?.panOf(ev.n) ?? 0;
+  if (ev.kind === 'ball' || ev.kind === 'cue') sfx.poolClack(ev.speed, pan);
+  else if (ev.kind === 'rail' && Math.abs(ev.t - lastRail) > 0.03) {
+    lastRail = ev.t;
+    sfx.poolRail(ev.speed, pan);
+  } else if (ev.kind === 'pocket') {
+    sfx.poolPocket(pan);
+    if (!replaying.value) buzz(25);
+  }
+}
+
 /** Replays a shot from `before` (the result the server or practice decided). */
 function play(before: Ball[], shot: Shot): Promise<void> {
   return new Promise((resolve) => {
     if (!scene) return resolve();
+    // A new shot ends a replay at once.
+    if (replaying.value) scene.finishNow();
+    clearTimeout(replayHide);
+    canReplay.value = false;
+    lastShot = { before, shot };
     moving.value = true;
     scene.setBalls(before.map((b) => (b.n === 0 && shot.place ? { ...b, x: shot.place.x, y: shot.place.y, on: true } : b)));
     const sim = simulate(before, shot, true);
     sfx.poolCue(shot.power);
     buzz(10);
-    let lastRail = 0;
+    lastRail = 0;
     scene.play(sim.frames!, sim.balls.map((b) => b.n), sim.events, shot.power, () => {
       moving.value = false;
       placed.value = null;
+      offerReplay(sim.pots.some((p) => p.n !== 0));
       resolve();
-    }, (ev) => {
-      if (ev.kind === 'ball' || ev.kind === 'cue') sfx.poolClack(ev.speed);
-      else if (ev.kind === 'rail' && ev.t - lastRail > 0.03) {
-        lastRail = ev.t;
-        sfx.poolRail(ev.speed);
-      } else if (ev.kind === 'pocket') {
-        sfx.poolPocket();
-        buzz(25);
-      }
-    });
+    }, soundFor);
   });
 }
 defineExpose({ play, busy: moving });
@@ -234,6 +278,10 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
     <div class="stage">
       <canvas ref="canvas" class="cv" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" />
       <template v-if="!showcase">
+        <transition name="rp">
+          <button v-if="canReplay && !moving" type="button" class="replay" @click="replay">▶ {{ $t('Replay') }}</button>
+        </transition>
+        <span v-if="replaying" class="replay-tag small" role="status">{{ $t('Replay · slow motion') }}</span>
         <div class="views" role="group" :aria-label="$t('Camera')">
           <button v-for="v in CAMERA_VIEWS" :key="v" type="button" :class="{ on: view === v }" :aria-pressed="view === v" @click="view = v">{{ $t(VIEW_LABELS[v]) }}</button>
         </div>
@@ -328,6 +376,42 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
+}
+.replay,
+.replay-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 900;
+}
+.replay {
+  border: 0;
+  background: linear-gradient(135deg, #e9cf8d, #d6b46a 50%, #a9873d);
+  color: #101412;
+  box-shadow: 0 6px 18px rgba(214, 180, 106, 0.35);
+}
+.replay-tag {
+  background: rgba(10, 12, 11, 0.72);
+  border: 1px solid rgba(214, 180, 106, 0.4);
+  color: #d6b46a;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.rp-enter-active,
+.rp-leave-active {
+  transition: opacity 0.25s, transform 0.25s;
+}
+.rp-enter-from,
+.rp-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 .views {
   position: absolute;

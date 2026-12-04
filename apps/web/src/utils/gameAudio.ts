@@ -86,6 +86,63 @@ function noise(o: Out, at: number, dur: number, gain = 0.15, type: BiquadFilterT
 
 const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
+/**
+ * A struck object as a few ringing partials ("modes"), each a sine that starts at
+ * once and dies away exponentially: [frequency Hz, ring time s, loudness].
+ * Real balls and cue tips ring like this, which is what makes hits sound solid
+ * rather than like plain noise. A little random detune keeps every hit different.
+ */
+function strike(at: number, modes: [number, number, number][], gain: number, pan = 0) {
+  const a = ctx!;
+  const out = a.createGain();
+  out.gain.value = gain;
+  let dest: AudioNode = sfxBus!;
+  if (pan && a.createStereoPanner) {
+    const p = a.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(sfxBus!);
+    dest = p;
+  }
+  out.connect(dest);
+  const wob = 1 + (Math.random() - 0.5) * 0.04;
+  for (const [f, ring, g] of modes) {
+    const osc = a.createOscillator();
+    const env = a.createGain();
+    osc.frequency.value = f * wob;
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.exponentialRampToValueAtTime(g, at + 0.0015);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + ring);
+    osc.connect(env).connect(out);
+    osc.start(at);
+    osc.stop(at + ring + 0.02);
+  }
+}
+
+// ---- Rolling balls: a continuous low rumble that follows how fast they move ----
+let roll: { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode } | null = null;
+function rollNode() {
+  const a = ctx!;
+  if (roll) return roll;
+  if (!noiseBuf) {
+    noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = a.createBufferSource();
+  src.buffer = noiseBuf;
+  src.loop = true;
+  const f = a.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 220;
+  f.Q.value = 2.2;
+  const g = a.createGain();
+  g.gain.value = 0;
+  src.connect(f).connect(g).connect(sfxBus!);
+  src.start();
+  roll = { src, f, g };
+  return roll;
+}
+
 /** Runs a sound effect if sound is on. */
 function fx(play: (t: number) => void) {
   if (!soundOn.value) return;
@@ -201,31 +258,50 @@ export const sfx = {
   coins: () => fx((t) => {
     for (let i = 0; i < 8; i++) tone('sfx', 1800 + Math.random() * 1400, t + i * 0.05, 0.09, 'triangle', 0.04);
   }),
-  // ---- Pool (all synthesised: a cue tip, phenolic balls, rubber cushions, a pocket) ----
-  /** The cue tip striking the cue ball: a short woody knock, louder with power. */
+  // ---- Pool (synthesised from how the real things ring: a leather tip, phenolic
+  // resin balls, rubber cushions on a wooden rail, a leather-lined pocket) ----
+  /** The cue tip striking the cue ball: a tight leather "tock" with a woody body; harder = brighter. */
   poolCue: (power = 0.5) => fx((t) => {
-    const g = 0.06 + power * 0.14;
-    noise('sfx', t, 0.05, g, 'bandpass', 1200 + power * 900);
-    tone('sfx', 220 + power * 80, t, 0.06, 'triangle', g * 0.6, 140);
+    const p = Math.max(0.05, Math.min(1, power));
+    noise('sfx', t, 0.006, 0.12 + p * 0.25, 'bandpass', 2600 + p * 1600);
+    strike(t, [[820 + p * 160, 0.05, 0.5], [1650 + p * 200, 0.03, 0.28], [2900, 0.016, 0.16], [190, 0.07, 0.3]], 0.16 + p * 0.3);
   }),
-  /** Two balls colliding: a bright click; harder hits are louder and crisper. */
-  poolClack: (speed = 1) => fx((t) => {
-    const k = Math.max(0.05, Math.min(1, speed / 4));
-    noise('sfx', t, 0.035, 0.05 + k * 0.3, 'highpass', 2600 + k * 2400);
-    tone('sfx', 3400 + k * 900, t, 0.03, 'sine', 0.03 + k * 0.08, 2600);
+  /** Two balls colliding: the sharp, glassy click of phenolic resin. Harder = louder and crisper. */
+  poolClack: (speed = 1, pan = 0) => fx((t) => {
+    const k = Math.max(0.04, Math.min(1, speed / 4));
+    noise('sfx', t, 0.004, 0.08 + k * 0.35, 'highpass', 3500 + k * 3000);
+    strike(t, [[2350, 0.045, 0.6], [3920, 0.03, 0.42], [6150, 0.018, 0.26 * (0.4 + k)], [8800, 0.01, 0.12 * k]], 0.08 + k * 0.42, pan);
   }),
-  /** A ball against a cushion: a soft rubbery thump. */
-  poolRail: (speed = 1) => fx((t) => {
-    const k = Math.max(0.05, Math.min(1, speed / 4));
-    noise('sfx', t, 0.09, 0.04 + k * 0.14, 'lowpass', 700 + k * 600, 200);
-    tone('sfx', 130, t, 0.08, 'sine', 0.03 + k * 0.06, 80);
+  /** A ball against a cushion: a rubbery thump with the wooden rail behind it. */
+  poolRail: (speed = 1, pan = 0) => fx((t) => {
+    const k = Math.max(0.04, Math.min(1, speed / 4));
+    noise('sfx', t, 0.05, 0.05 + k * 0.16, 'lowpass', 600 + k * 700, 180);
+    strike(t, [[118, 0.11, 0.7], [236, 0.06, 0.3], [540, 0.035, 0.18 * (0.5 + k)]], 0.07 + k * 0.3, pan);
   }),
-  /** Into a pocket: a hollow thud and a short roll. */
-  poolPocket: () => fx((t) => {
-    tone('sfx', 160, t, 0.16, 'sine', 0.16, 70);
-    noise('sfx', t + 0.02, 0.22, 0.08, 'bandpass', 500, 300);
-    for (let i = 0; i < 3; i++) noise('sfx', t + 0.12 + i * 0.07, 0.04, 0.03, 'bandpass', 900 - i * 120);
+  /** Into a pocket: a soft thud in the leather, then the ball knocking as it settles. */
+  poolPocket: (pan = 0) => fx((t) => {
+    strike(t, [[92, 0.16, 0.8], [180, 0.08, 0.3]], 0.32, pan);
+    noise('sfx', t, 0.12, 0.09, 'lowpass', 700, 150);
+    let at = t + 0.1;
+    let g = 0.13;
+    for (let i = 0; i < 3; i++) {
+      strike(at, [[1450 - i * 90, 0.03, 0.6], [2500, 0.016, 0.25]], g, pan);
+      at += 0.07 + Math.random() * 0.05 - i * 0.012;
+      g *= 0.55;
+    }
   }),
+  /** Balls rolling on the cloth: `level` is their combined speed (m/s); 0 fades it out. */
+  poolRoll: (level: number) => {
+    if (!soundOn.value || !ctx) {
+      if (roll) roll.g.gain.setTargetAtTime(0, ctx?.currentTime ?? 0, 0.05);
+      return;
+    }
+    const r = rollNode();
+    const v = Math.max(0, Math.min(6, level));
+    const now = ctx.currentTime;
+    r.g.gain.setTargetAtTime(v < 0.03 ? 0 : Math.min(0.22, 0.03 + v * 0.045), now, 0.06);
+    r.f.frequency.setTargetAtTime(160 + v * 70, now, 0.08);
+  },
   /** Referee whistle: kick-off or full time (long). */
   whistle: (long = false) => fx((t) => {
     const blasts = long ? [0, 0.32, 0.64] : [0];

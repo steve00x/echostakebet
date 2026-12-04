@@ -96,7 +96,15 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuth();
-  if (!auth.ready) await auth.init();
+  if (!auth.ready) {
+    // First load: fetch the page's code while the session is being restored,
+    // instead of one after the other.
+    for (const r of to.matched) {
+      const c = r.components?.default;
+      if (typeof c === 'function') void (c as () => Promise<unknown>)()?.catch?.(() => undefined);
+    }
+    await auth.init();
+  }
   if (to.meta.auth && !auth.loggedIn) return { name: 'login', query: { redirect: to.fullPath } };
   if (to.meta.admin && auth.user?.role !== 'admin') return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
   if (to.meta.guest && auth.loggedIn) return { path: (to.query.redirect as string) || '/' };

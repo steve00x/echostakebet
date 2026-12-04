@@ -19,6 +19,7 @@ import {
 import { ACHIEVEMENTS, DEFAULT_ITEMS, EMOTES, itemById, levelOf, POOL_ITEMS, TURN_SECONDS, type ItemKind } from '../../../../packages/shared/pool-items.ts';
 import { getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
+import { presenceFor } from './presence.ts';
 
 const SEC = 1000;
 const BOT_NAMES = ['EchoBot Ace', 'EchoBot Rookie', 'EchoBot Shark', 'EchoBot Pro', 'EchoBot Cushion', 'EchoBot Spin', 'EchoBot Break', 'EchoBot Eight'];
@@ -474,6 +475,45 @@ function finish(db: DB, m: Row, winner: 0 | 1, reason: string, now: number) {
   const after = getMatch(db, m.id);
   publish(db, after, 'pool:finished', { winner, reason, rewards });
   if (m.tournament_id) advanceTournament(db, m.tournament_id, now);
+}
+
+/**
+ * Friends to challenge: your private-chat contacts and the people you played in
+ * the last 30 days, with their online status (when you may see it), online first.
+ */
+export function poolFriends(db: DB, userId: number, now = Date.now()) {
+  const rows = all(
+    db,
+    `SELECT u.id, u.username, u.phone, u.avatar, MAX(src.at) AS at, MAX(src.chat) AS chat FROM (
+        SELECT o.user_id AS id, COALESCE(c.last_message_at, c.created_at) AS at, 1 AS chat
+          FROM chat_conversations c
+          JOIN chat_members me ON me.conversation_id = c.id AND me.user_id = ?
+          JOIN chat_members o ON o.conversation_id = c.id AND o.user_id != ?
+         WHERE c.kind = 'dm'
+        UNION ALL
+        SELECT CASE WHEN p1 = ? THEN p2 ELSE p1 END AS id, created_at AS at, 0 AS chat
+          FROM pool_matches WHERE (p1 = ? OR p2 = ?) AND p1 IS NOT NULL AND p2 IS NOT NULL AND created_at > ?
+      ) src
+      JOIN users u ON u.id = src.id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+     WHERE NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE (b.user_id = ? AND b.blocked_id = u.id) OR (b.user_id = u.id AND b.blocked_id = ?))
+     GROUP BY u.id ORDER BY at DESC LIMIT 40`,
+    userId, userId, userId, userId, userId, now - 30 * 24 * 3600_000, userId, userId,
+  );
+  const status = presenceFor(db, userId, rows.map((r) => r.id as number), now);
+  return rows
+    .map((r) => {
+      const prof = one(db, 'SELECT xp FROM pool_profiles WHERE user_id = ?', r.id);
+      return {
+        userId: r.id as number,
+        name: (r.username as string | null) ?? maskPhone(r.phone),
+        username: (r.username ?? null) as string | null,
+        avatar: avatarOf(r.id, r.avatar),
+        level: levelOf((prof?.xp ?? 0) as number),
+        chat: r.chat === 1,
+        presence: status[r.id as number] ?? null,
+      };
+    })
+    .sort((a, b) => Number(!!b.presence?.online) - Number(!!a.presence?.online) || (b.presence?.lastSeen ?? 0) - (a.presence?.lastSeen ?? 0));
 }
 
 export function history(db: DB, userId: number) {

@@ -474,6 +474,9 @@ export class PoolScene {
   private shakeOff = new THREE.Vector3();
   private cine = 0;
   private lastFrame = performance.now();
+  /** Called each frame of a shot with the balls' combined speed (m/s); 0 when they stop. */
+  onRoll: ((speed: number) => void) | null = null;
+  private lastFi = -1;
   /** Showcase (lobby preview): camera distance that fits the whole table in the frame. */
   private showDist = 2.9;
   private lowEnd: boolean;
@@ -483,7 +486,7 @@ export class PoolScene {
   private drops: Drop[] = [];
   private start = performance.now();
   private look: Look;
-  private playing: { frames: number[][]; order: number[]; t0: number; events: SimEvent[]; next: number; onEvent?: (e: SimEvent) => void; done: () => void } | null = null;
+  private playing: { frames: number[][]; order: number[]; t0: number; speed: number; events: SimEvent[]; next: number; onEvent?: (e: SimEvent) => void; done: () => void } | null = null;
   private lastPos = new Map<number, Vec>();
   /** Where the cue stick is drawn back to (0..1 of the power). */
   private cuePull = 0;
@@ -1105,7 +1108,7 @@ export class PoolScene {
   // ---------- playing a shot ----------
 
   /** The cue strikes, then the balls move through the recorded frames. */
-  play(frames: number[][], order: number[], events: SimEvent[], power: number, done: () => void, onEvent?: (e: SimEvent) => void) {
+  play(frames: number[][], order: number[], events: SimEvent[], power: number, done: () => void, onEvent?: (e: SimEvent) => void, speed = 1) {
     this.strikeAnim = { t0: performance.now(), from: 0.012 + power * 0.16 };
     this.kick = { t0: performance.now() + 90, amount: 0.06 + power * 0.14 };
     if (power > 0.55) this.sway = { t0: performance.now() + 90, amp: (power - 0.45) * 0.12 };
@@ -1118,7 +1121,7 @@ export class PoolScene {
       this.handRing.visible = false;
       this.kitchenZone.visible = false;
     }, 140);
-    this.playing = { frames, order, t0: startAt, events: [...events].sort((a, b) => a.t - b.t), next: 0, onEvent, done };
+    this.playing = { frames, order, t0: startAt, speed, events: [...events].sort((a, b) => a.t - b.t), next: 0, onEvent, done };
   }
   get busy() {
     return !!this.playing;
@@ -1127,6 +1130,8 @@ export class PoolScene {
   finishNow() {
     if (!this.playing) return;
     const p = this.playing;
+    this.lastFi = -1;
+    this.onRoll?.(0);
     this.applyFrame(p.frames[p.frames.length - 1]!, p.order, false);
     this.playing = null;
     p.done();
@@ -1453,6 +1458,14 @@ export class PoolScene {
     } else this.shakeOff.set(0, 0, 0);
   }
 
+  /** Left/right position of a ball on screen (-1..1), for stereo sound. */
+  panOf(n: number): number {
+    const m = this.balls.get(n);
+    if (!m) return 0;
+    const q = m.position.clone().project(this.camera);
+    return Math.max(-1, Math.min(1, q.x)) * 0.7;
+  }
+
   /** Screen position to a point on the cloth (null: off the table). */
   toTable(clientX: number, clientY: number): Vec | null {
     const r = this.canvas.getBoundingClientRect();
@@ -1478,10 +1491,23 @@ export class PoolScene {
     }
     if (this.playing) {
       const p = this.playing;
-      const t = (now - p.t0) / 1000;
+      const t = ((now - p.t0) / 1000) * p.speed;
       if (t >= 0) {
         const fi = Math.min(p.frames.length - 1, Math.floor(t * 60));
         this.applyFrame(p.frames[fi]!, p.order, true);
+        if (this.onRoll && fi !== this.lastFi && fi > 0) {
+          const a = p.frames[fi]!;
+          const b = p.frames[fi - 1]!;
+          let v = 0;
+          for (let i = 0; i < p.order.length; i++) {
+            if (a[i * 3 + 2] !== 1) continue;
+            const dx = a[i * 3]! - b[i * 3]!;
+            const dy = a[i * 3 + 1]! - b[i * 3 + 1]!;
+            v += Math.sqrt(dx * dx + dy * dy) * 60;
+          }
+          this.onRoll(v * p.speed);
+        }
+        this.lastFi = fi;
         while (p.next < p.events.length && p.events[p.next]!.t <= t) {
           const e = p.events[p.next++]!;
           this.effect(e, now);
@@ -1489,6 +1515,8 @@ export class PoolScene {
         }
         if (fi >= p.frames.length - 1) {
           this.playing = null;
+          this.lastFi = -1;
+          this.onRoll?.(0);
           p.done();
         }
       }

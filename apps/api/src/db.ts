@@ -426,6 +426,9 @@ function migrate(db: DB): void {
     resolved_at INTEGER
   )`);
   addColumn('users', 'chat_read_receipts', 'INTEGER NOT NULL DEFAULT 1');
+  // Online status: shown to people you know unless you turn it off; when you were last active.
+  addColumn('users', 'chat_show_online', 'INTEGER NOT NULL DEFAULT 1');
+  addColumn('users', 'last_seen_at', 'INTEGER');
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

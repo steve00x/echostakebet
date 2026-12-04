@@ -6,9 +6,9 @@ import { parse } from '../lib/validate.ts';
 import { requireUser } from '../lib/http.ts';
 import {
   botMatch, buyItem, cancelMatch, createRoom, currentMatch, emote, equipItem, history, joinRoom, joinTournament, leaderboard,
-  leaveTournament, myMatch, poolProfile, quickMatch, quickWaitSeconds, recordPractice, resign, takeShot, tournaments,
+  leaveTournament, myMatch, poolFriends, poolProfile, quickMatch, quickWaitSeconds, recordPractice, resign, takeShot, tournaments,
 } from '../services/pool.ts';
-import { openDm, sendMessage } from '../services/chat.ts';
+import { sendPoolInvite } from '../services/chat.ts';
 import { ACHIEVEMENTS, EMOTES, POOL_ITEMS, TURN_SECONDS } from '../../../../packages/shared/pool-items.ts';
 
 const id = z.object({ id: z.coerce.number().int().positive() });
@@ -39,15 +39,29 @@ export function poolRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/pool/bot', limited(20), async (req) => ({ match: botMatch(db, await me(req)) }));
   app.post('/pool/rooms', limited(10), async (req) => ({ match: createRoom(db, await me(req)) }));
   app.post('/pool/rooms/join', limited(20), async (req) => ({ match: joinRoom(db, await me(req), parse(z.object({ code: z.string().trim().min(4).max(10) }), req.body).code) }));
-  // Invite a friend to your room through chat (a private message with the code).
+  // Invite a friend to your room through chat: a "Join" card in your private chat.
   app.post('/pool/rooms/:id/invite', limited(10), async (req) => {
     const userId = await me(req);
     const m = myMatch(db, userId, parse(id, req.params).id);
     if (!m.code || m.status !== 'waiting') return { ok: false };
     const { username } = parse(z.object({ username: z.string().trim().min(3).max(20) }), req.body);
-    const conv = openDm(db, userId, { username });
-    sendMessage(db, userId, conv, `🎱 Join my pool table! Room code: ${m.code}. Open Games → Pool → Play with Friends and enter the code.`);
-    return { ok: true, conversationId: conv };
+    return { ok: true, conversationId: sendPoolInvite(db, userId, { username }, m.code) };
+  });
+  // Friends to play: chat contacts and recent opponents, online first.
+  app.get('/pool/friends', limited(60), async (req) => ({ friends: poolFriends(db, await me(req)) }));
+  // Challenge a friend: opens your private room and sends them a Join card.
+  app.post('/pool/challenge', limited(10), async (req) => {
+    const userId = await me(req);
+    const { userId: to } = parse(z.object({ userId: z.number().int().positive() }), req.body);
+    const before = Date.now();
+    const match = createRoom(db, userId);
+    try {
+      return { match, conversationId: sendPoolInvite(db, userId, { userId: to }, match.code!) };
+    } catch (e) {
+      // Couldn't reach them (blocked, no username...): close the room we just opened.
+      if (match.createdAt >= before) cancelMatch(db, userId, match.id);
+      throw e;
+    }
   });
   app.get('/pool/matches/:id', async (req) => ({ match: myMatch(db, await me(req), parse(id, req.params).id) }));
   app.post('/pool/matches/:id/shot', limited(40), async (req) => {

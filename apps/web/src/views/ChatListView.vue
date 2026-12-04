@@ -6,6 +6,8 @@ import { useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import OnlineDot from '@/components/ui/OnlineDot.vue';
+import { usePresenceOf } from '@/stores/presence';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import UsernameSheet from '@/components/UsernameSheet.vue';
 import { ApiError, get, post, put } from '@/api/client';
@@ -15,10 +17,10 @@ import { useChat } from '@/stores/chat';
 import { timeAgo } from '@/utils/format';
 import { t } from '@/i18n';
 
-interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean; readReceipts: boolean }
+interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean; readReceipts: boolean; showOnline: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; photoAt?: number | null; members: number; unread: number; lastAt: number;
-  other: { blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
+  other: { id: number; blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
 }
 /** A search result: `name` is the username, or a masked number for someone without one. */
 interface Found { id: number; username: string | null; name: string; avatar: string; onChat: boolean }
@@ -31,6 +33,7 @@ const chat = useChat();
 const router = useRouter();
 const status = ref<Status | null>(null);
 const list = ref<Conv[] | null>(null);
+usePresenceOf(() => (list.value ?? []).map((c) => (c.kind === 'dm' && !c.other?.blocked ? c.other?.id : null)));
 const nameOpen = ref(false);
 const busy = ref(false);
 
@@ -151,6 +154,13 @@ async function join() {
 /** Typing digits: only a full number is searched (never part of one). */
 const looksLikeNumber = (v: string) => /^[+\d\s()-]+$/.test(v.trim());
 
+async function setShowOnline(on: boolean) {
+  try {
+    status.value = await put<Status>('/chat/privacy', { showOnline: on });
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
 async function setReceipts(on: boolean) {
   try {
     status.value = await put<Status>('/chat/privacy', { readReceipts: on });
@@ -234,6 +244,10 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         <input type="checkbox" :checked="status.readReceipts" @change="setReceipts(($event.target as HTMLInputElement).checked)" />
         <span>{{ $t('Read receipts') }} <span class="muted">{{ $t('(others see ✓✓ when you have read their private message; turn it off and you will not see theirs either)') }}</span></span>
       </label>
+      <label class="privacy small">
+        <input type="checkbox" :checked="status.showOnline" @change="setShowOnline(($event.target as HTMLInputElement).checked)" />
+        <span>{{ $t('Show when I am online') }} <span class="muted">{{ $t('(only to people you chat or play with; turn it off and you will not see theirs either)') }}</span></span>
+      </label>
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card empty">
         <AppIcon name="chat" :size="30" />
@@ -241,7 +255,7 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
       </div>
       <div v-else class="card">
         <RouterLink v-for="c in list" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
-          <PlayerAvatar v-if="c.kind === 'dm'" :avatar="c.avatar" :size="46" />
+          <span v-if="c.kind === 'dm'" class="avw"><PlayerAvatar :avatar="c.avatar" :size="46" /><OnlineDot :user-id="c.other?.id" :size="13" /></span>
           <GroupAvatar v-else :id="c.id" :photo-at="c.photoAt" :size="46" />
           <span class="mid">
             <span class="top"><strong>{{ c.name }}</strong><span class="small muted">{{ timeAgo(c.lastAt) }}</span></span>

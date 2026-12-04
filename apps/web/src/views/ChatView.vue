@@ -6,6 +6,8 @@ import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import OnlineDot from '@/components/ui/OnlineDot.vue';
+import { presenceLabel, usePresenceOf } from '@/stores/presence';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
@@ -363,6 +365,22 @@ async function unblock(userId: number) {
 
 // ---- Group info ----
 const infoOpen = ref(false);
+// Pool challenge cards: sit down at the friend's table.
+const joiningPool = ref(false);
+async function joinPool(code: string) {
+  joiningPool.value = true;
+  try {
+    const { match } = await post<{ match: { id: number } }>('/pool/rooms/join', { code });
+    void router.push(`/pool/match/${match.id}`);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not join that game'), 'error');
+  } finally {
+    joiningPool.value = false;
+  }
+}
+// Online status: the other person in a private chat, and the members while the info sheet is open.
+const presence = usePresenceOf(() => [conv.value?.kind === 'dm' && !conv.value.other?.blocked ? conv.value.other?.id : null, ...(infoOpen.value ? (conv.value?.memberList ?? []).map((m) => m.id) : [])]);
+const otherStatus = computed(() => (conv.value?.kind === 'dm' ? presenceLabel(presence.of(conv.value.other?.id)) : ''));
 const editName = ref('');
 const editDesc = ref('');
 const editing = ref(false);
@@ -496,11 +514,12 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
       <RouterLink to="/chat" class="back" :aria-label="$t('Back to chats')"><AppIcon name="chevron-left" :size="22" /></RouterLink>
       <template v-if="conv">
         <button type="button" class="who-btn" :aria-label="conv.kind === 'group' ? $t('Group info and members') : $t('Chat info')" @click="infoOpen = true">
-          <PlayerAvatar v-if="conv.kind === 'dm'" :avatar="conv.avatar" :size="38" />
+          <span v-if="conv.kind === 'dm'" class="avw"><PlayerAvatar :avatar="conv.avatar" :size="38" /><OnlineDot :user-id="conv.other?.id" :size="11" /></span>
           <GroupAvatar v-else :id="conv.id" :photo-at="conv.photoAt" :size="38" />
           <span class="title">
             <strong>{{ conv.name }}</strong>
             <span v-if="typingLine" class="small typing">{{ typingLine }}</span>
+            <span v-else-if="otherStatus" class="small presence" :class="{ on: presence.of(conv.other?.id)?.online }">{{ otherStatus }}</span>
             <span v-else class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
           </span>
         </button>
@@ -515,7 +534,16 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         <button v-if="more" class="btn btn-ghost btn-sm older" @click="older">{{ $t('Older messages') }}</button>
         <template v-for="r in rows" :key="r.m.id">
           <div v-if="r.newDay" class="day small muted">{{ day(r.m.createdAt) }}</div>
-          <p v-if="r.m.event" class="notice small">{{ eventText(r.m.event, r.m.username, t) }}</p>
+          <div v-if="r.m.event?.type === 'pool_invite'" class="pinv card" :class="{ me: mine(r.m) }">
+            <span class="pi-ico" aria-hidden="true">🎱</span>
+            <span class="pi-txt">
+              <strong>{{ mine(r.m) ? $t('You sent a pool challenge') : $t('{a} challenged you to pool', { a: r.m.username ?? $t('Someone') }) }}</strong>
+              <span class="small muted">{{ $t('Room code') }} <b class="num">{{ r.m.event.code }}</b> · {{ time(r.m.createdAt) }}</span>
+            </span>
+            <button v-if="!mine(r.m)" class="btn btn-primary btn-sm" :disabled="joiningPool" @click="joinPool(r.m.event.code)">{{ $t('Join') }}</button>
+            <RouterLink v-else to="/pool" class="btn btn-ghost btn-sm">{{ $t('Open table') }}</RouterLink>
+          </div>
+          <p v-else-if="r.m.event" class="notice small">{{ eventText(r.m.event, r.m.username, t) }}</p>
           <div v-else :id="`m${r.m.id}`" class="msg" :class="{ me: mine(r.m) }">
             <PlayerAvatar v-if="conv?.kind === 'group' && !mine(r.m)" :avatar="r.m.avatar" :size="28" class="mav" :class="{ ghost: !r.showName }" />
             <span class="bcol">
@@ -681,7 +709,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
           <h3>{{ $t('{n} members', { n: conv.members }) }}</h3>
           <div v-for="m in conv.memberList" :key="m.id" class="mem">
             <button v-if="m.id !== auth.user?.id && !m.blockedByMe" type="button" class="mtap" :aria-label="$t('Message {name} privately', { name: m.username ?? '' })" :disabled="opening === m.id" @click="messageMember(m)">
-              <PlayerAvatar :avatar="m.avatar" :size="34" />
+              <span class="avw"><PlayerAvatar :avatar="m.avatar" :size="34" /><OnlineDot :user-id="m.id" :size="10" /></span>
               <span class="mn"><strong>{{ m.username }}</strong><span v-if="m.role !== 'member'" class="small muted"> · {{ m.role === 'owner' ? $t('Owner') : $t('Admin') }}</span></span>
               <span class="dm small"><AppIcon name="chat" :size="15" /> {{ $t('Message') }}</span>
             </button>
@@ -798,6 +826,33 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
   gap: 4px;
   margin-left: auto;
   color: var(--coral);
+  font-weight: 700;
+}
+.pinv {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 380px);
+  margin: 6px auto;
+  padding: 10px 12px;
+  border: 1px solid rgba(214, 180, 106, 0.45);
+  background: linear-gradient(135deg, rgba(7, 91, 60, 0.35), rgba(16, 20, 18, 0.6));
+}
+.pi-ico {
+  font-size: 26px;
+}
+.pi-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.presence {
+  color: var(--muted);
+}
+.presence.on {
+  color: #22c55e;
   font-weight: 700;
 }
 .title {

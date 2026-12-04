@@ -8,7 +8,9 @@ export type ChatEvent =
   | { type: 'added'; names: string[] }
   | { type: 'removed' | 'promoted' | 'demoted' | 'admitted' | 'owner'; name: string }
   | { type: 'renamed'; name: string }
-  | { type: 'settings'; changes: string[] };
+  | { type: 'settings'; changes: string[] }
+  /** A pool challenge card (Join button). */
+  | { type: 'pool_invite'; code: string };
 
 export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
@@ -103,6 +105,7 @@ export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?:
     case 'admitted': return t('{a} let {b} in', { a, b: e.name });
     case 'owner': return t('{b} is now the group owner', { b: e.name });
     case 'renamed': return t('{a} renamed the group to "{b}"', { a, b: e.name });
+    case 'pool_invite': return t('{a} sent a pool challenge', { a });
     case 'description': return t('{a} changed the group description', { a });
     case 'photo': return t('{a} changed the group photo', { a });
     case 'photo_removed': return t('{a} removed the group photo', { a });

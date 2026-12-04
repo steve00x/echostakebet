@@ -11,10 +11,15 @@ import '@fontsource/space-grotesk/700.css';
 import './styles/main.css';
 import App from './App.vue';
 import { router } from './router';
+import { useAuth } from './stores/auth';
 import { registerServiceWorker } from './composables/usePwaInstall';
 import { t } from './i18n';
 
-const app = createApp(App).use(createPinia()).use(router);
+const pinia = createPinia();
+const app = createApp(App).use(pinia);
+// Restore the session straight away (in parallel with loading the first page).
+void useAuth(pinia).init();
+app.use(router);
 app.config.globalProperties.$t = t;
 app.mount('#app');
 

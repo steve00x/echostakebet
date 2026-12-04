@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
-import { blobUrl, get, onSessionExpired, post, refreshSession, setAccessToken } from '@/api/client';
+import { blobUrl, get, onSessionExpired, post, refreshSession, setAccessToken, takeRefreshedUser } from '@/api/client';
 import type { User } from '@/api/types';
 
 interface SessionResponse {
@@ -32,15 +32,22 @@ export const useAuth = defineStore('auth', () => {
     user.value = s.user;
   }
 
-  async function init() {
-    if (await refreshSession()) {
-      try {
-        user.value = (await get<{ user: User }>('/me')).user;
-      } catch {
-        user.value = null;
+  // Restoring the session on start-up: one request (the refresh answer includes the
+  // account), shared by everyone who asks while it's running.
+  let starting: Promise<void> | null = null;
+  function init() {
+    starting ??= (async () => {
+      if (await refreshSession()) {
+        const u = takeRefreshedUser<User>();
+        try {
+          user.value = u ?? (await get<{ user: User }>('/me')).user;
+        } catch {
+          user.value = null;
+        }
       }
-    }
-    ready.value = true;
+      ready.value = true;
+    })();
+    return starting;
   }
 
   /** Returns an mfaToken when the account uses two-step login; the code goes to completeMfa(). */
