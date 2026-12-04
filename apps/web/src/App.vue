@@ -105,7 +105,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <AppRail />
     <div class="frame">
       <PaybillBar v-if="!isAdmin && !immersive" />
-      <TopBar />
+      <TopBar :class="{ 'in-chat': route.name === 'chat-room' }" />
       <Transition name="fade">
         <div v-if="ui.config.announcement && !announcementHidden" class="announce" :class="ui.config.announcement.level" role="status">
           <AppIcon :name="ui.config.announcement.level === 'warning' ? 'info' : 'megaphone'" :size="16" />

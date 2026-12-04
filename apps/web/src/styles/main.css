@@ -937,3 +937,21 @@ h1,
 h2 {
   letter-spacing: -0.015em;
 }
+
+/* Horizontal rows on phones: a soft fade at the right edge hints there's more to swipe. */
+@media (max-width: 760px) {
+  .qn,
+  .hg .row,
+  .spot .track {
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+    scroll-padding-left: 2px;
+  }
+}
+
+/* Phones, inside a conversation: the chat header replaces the app's top bar. */
+@media (max-width: 1022px) {
+  .topbar.in-chat {
+    display: none;
+  }
+}

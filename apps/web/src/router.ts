@@ -38,7 +38,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/pool/match/:id(\\d+)', name: 'pool-match', component: () => import('./views/pool/PoolMatchView.vue'), meta: { title: 'Pool match', auth: true, immersive: true } },
   { path: '/pool/:section(tournaments|leaderboard|cues|history)', name: 'pool-section', component: () => import('./views/pool/PoolSectionsView.vue'), meta: { title: 'Pool' } },
   { path: '/chat', name: 'chat', component: () => import('./views/ChatShell.vue'), meta: { title: 'Chat', auth: true } },
-  { path: '/chat/:id(\\d+)', name: 'chat-room', component: () => import('./views/ChatShell.vue'), meta: { title: 'Chat', auth: true } },
+  { path: '/chat/:id(\\d+)', name: 'chat-room', component: () => import('./views/ChatShell.vue'), meta: { title: 'Chat', auth: true, immersive: true } },
   { path: '/mybets', name: 'mybets', component: () => import('./views/MyBetsView.vue'), meta: { title: 'My bets', auth: true } },
   { path: '/mybets/:id(\\d+)', name: 'bet', component: () => import('./views/BetDetailView.vue'), meta: { title: 'Bet details', auth: true } },
 

@@ -165,6 +165,7 @@ async function send() {
 }
 // ---- Photos ----
 const photoInput = ref<HTMLInputElement | null>(null);
+const cameraInput = ref<HTMLInputElement | null>(null);
 const photo = ref<{ data: string; width: number; height: number } | null>(null);
 const caption = ref('');
 const uploading = ref(false);
@@ -327,8 +328,43 @@ function jumpTo(msgId: number) {
   el.classList.add('flash');
   setTimeout(() => el.classList.remove('flash'), 1200);
 }
-/** ✓ sent, ✓✓ read (private chats with read receipts on both sides). */
-const ticks = (m: ChatMessage) => (conv.value?.kind !== 'dm' || !mine(m) ? '' : conv.value.readUpTo != null && conv.value.readUpTo >= m.id ? 'read' : 'sent');
+/**
+ * ✓ sent, grey ✓✓ delivered (their app was open after you sent it - known when
+ * they share their online status), gold ✓✓ read (read receipts on both sides).
+ */
+const ticks = (m: ChatMessage) => {
+  if (conv.value?.kind !== 'dm' || !mine(m)) return '';
+  if (conv.value.readUpTo != null && conv.value.readUpTo >= m.id) return 'read';
+  const p = presence.of(conv.value.other?.id);
+  return p && (p.online || (p.lastSeen ?? 0) >= m.createdAt) ? 'delivered' : 'sent';
+};
+// Emoji picker for the composer.
+const EMOJI = ['😀', '😂', '🤣', '😊', '😍', '😎', '🤔', '😅', '😭', '😡', '🙏', '👏', '👍', '👎', '💪', '🔥', '⚽', '🏆', '🎱', '🎯', '💰', '🤑', '🎉', '❤️', '💚', '💛', '✅', '❌', '👀', '😴', '🥳', '😮', '🤝', '✌️', '👌', '💯'];
+const emojiOpen = ref(false);
+function addEmoji(e: string) {
+  const el = document.querySelector<HTMLTextAreaElement>('.composer textarea');
+  const at = el?.selectionStart ?? text.value.length;
+  text.value = text.value.slice(0, at) + e + text.value.slice(at);
+  void nextTick(() => {
+    el?.focus();
+    el?.setSelectionRange(at + e.length, at + e.length);
+  });
+}
+// Keyboard opening (Android) or the window resizing: stay at the latest message if you were there.
+let nearBottom = true;
+const onScrollPos = () => {
+  const el = scroller.value;
+  if (el) nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+};
+const keepBottom = () => nearBottom && void toBottom();
+onMounted(() => {
+  window.visualViewport?.addEventListener('resize', keepBottom);
+  window.addEventListener('resize', keepBottom);
+});
+onBeforeUnmount(() => {
+  window.visualViewport?.removeEventListener('resize', keepBottom);
+  window.removeEventListener('resize', keepBottom);
+});
 const quoteText = (r: NonNullable<ChatMessage['reply']>) => (r.deleted ? t('Message deleted') : r.body || (r.media === 'image' ? t('Photo') : r.media === 'audio' ? t('Voice note') : ''));
 async function removeMsg(m: ChatMessage) {
   try {
@@ -529,7 +565,53 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
 
     <div v-if="error" class="card empty">{{ error }} <RouterLink to="/chat" class="btn btn-ghost btn-sm">{{ $t('Back to chats') }}</RouterLink></div>
     <template v-else>
-      <div ref="scroller" class="msgs">
+      <!-- Wallpaper: a large emerald "E" with a gold crown and sweeping gold light (stays put while messages scroll). -->
+      <div class="wall" aria-hidden="true">
+        <svg viewBox="0 0 400 700" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="wl-e" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#1a6b4a" />
+              <stop offset=".55" stop-color="#0d3a28" />
+              <stop offset="1" stop-color="#06180f" />
+            </linearGradient>
+            <linearGradient id="wl-side" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#04110b" />
+              <stop offset="1" stop-color="#0a2a1d" />
+            </linearGradient>
+            <linearGradient id="wl-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fbeec6" />
+              <stop offset=".5" stop-color="#d6b46a" />
+              <stop offset="1" stop-color="#8a6a2c" />
+            </linearGradient>
+            <linearGradient id="wl-streak" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#d6b46a" stop-opacity="0" />
+              <stop offset=".55" stop-color="#f3dfa6" stop-opacity=".9" />
+              <stop offset="1" stop-color="#d6b46a" stop-opacity="0" />
+            </linearGradient>
+            <filter id="wl-blur"><feGaussianBlur stdDeviation="2.5" /></filter>
+          </defs>
+          <!-- soft emerald sweeps -->
+          <path d="M-40 420 C80 300 220 260 460 140" fill="none" stroke="#0d3a28" stroke-width="90" opacity=".35" />
+          <path d="M-40 760 C120 600 260 560 460 420" fill="none" stroke="#0b2f21" stroke-width="70" opacity=".35" />
+          <!-- the "E": a bevelled side for depth, then the face -->
+          <g transform="translate(118 300) skewX(-10)">
+            <path d="M14 14 H134 V52 H58 V84 H118 V120 H58 V152 H134 V190 H14 Z" fill="url(#wl-side)" />
+            <path d="M0 0 H120 V38 H44 V70 H104 V106 H44 V138 H120 V176 H0 Z" fill="url(#wl-e)" />
+            <path d="M0 0 H120 V6 H6 V176 H0 Z" fill="#5ff0b8" opacity=".12" />
+          </g>
+          <!-- a gold crown over it -->
+          <g transform="translate(112 250)">
+            <path d="M0 40 L8 6 L28 28 L44 0 L60 28 L80 6 L88 40 Z" fill="url(#wl-gold)" />
+            <rect x="0" y="40" width="88" height="9" rx="2" fill="url(#wl-gold)" />
+            <circle cx="44" cy="0" r="4" fill="#fbeec6" /><circle cx="8" cy="6" r="3" fill="#fbeec6" /><circle cx="80" cy="6" r="3" fill="#fbeec6" />
+          </g>
+          <!-- sweeping gold light -->
+          <path d="M60 690 C220 600 330 470 420 300" fill="none" stroke="url(#wl-streak)" stroke-width="6" filter="url(#wl-blur)" />
+          <path d="M60 690 C220 600 330 470 420 300" fill="none" stroke="url(#wl-streak)" stroke-width="1.6" />
+          <path d="M-20 300 C90 220 200 190 300 60" fill="none" stroke="url(#wl-streak)" stroke-width="1" opacity=".5" />
+        </svg>
+      </div>
+      <div ref="scroller" class="msgs" @scroll.passive="onScrollPos">
         <div class="mod small muted"><AppIcon name="shield" :size="13" /> {{ $t('Chats are moderated to keep everyone safe.') }}</div>
         <button v-if="more" class="btn btn-ghost btn-sm older" @click="older">{{ $t('Older messages') }}</button>
         <template v-for="r in rows" :key="r.m.id">
@@ -560,7 +642,7 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
               </template>
               <span class="at">
                 <span v-if="r.m.edited && !r.m.deleted" class="ed">{{ $t('edited') }}</span>{{ time(r.m.createdAt) }}
-                <span v-if="ticks(r.m)" class="tk" :class="ticks(r.m)" :aria-label="ticks(r.m) === 'read' ? $t('Read') : $t('Sent')">{{ ticks(r.m) === 'read' ? '✓✓' : '✓' }}</span>
+                <span v-if="ticks(r.m)" class="tk" :class="ticks(r.m)" :aria-label="ticks(r.m) === 'read' ? $t('Read') : ticks(r.m) === 'delivered' ? $t('Delivered') : $t('Sent')">{{ ticks(r.m) === 'sent' ? '✓' : '✓✓' }}</span>
               </span>
             </button>
             <span v-if="r.m.reactions?.length && !r.m.deleted" class="reacts">
@@ -597,13 +679,27 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
         </span>
         <button type="button" class="icon" :aria-label="$t('Cancel')" @click="cancelCompose"><AppIcon name="close" :size="16" /></button>
       </div>
-      <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send">
+      <div v-if="emojiOpen && !rec" class="emojis card" role="dialog" :aria-label="$t('Emoji')">
+        <button v-for="e in EMOJI" :key="e" type="button" class="emo" @click="addEmoji(e)">{{ e }}</button>
+      </div>
+      <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send(); emojiOpen = false">
         <input ref="photoInput" type="file" accept="image/*" class="sr-only" @change="pickPhoto" />
-        <button type="button" class="icon attach" :disabled="uploading" :aria-label="$t('Send a photo')" @click="photoInput?.click()">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3" /><circle cx="12" cy="12.5" r="3.5" /><path d="M8 5l1.5-2h5L16 5" /></svg>
+        <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="sr-only" @change="pickPhoto" />
+        <button type="button" class="icon attach" :disabled="uploading" :aria-label="$t('Attach a photo')" :title="$t('Attach a photo')" @click="photoInput?.click()">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" /></svg>
         </button>
-        <textarea v-model="text" class="input" rows="1" maxlength="1000" :placeholder="$t('Write a message')" :aria-label="$t('Message')" @keydown="onKey" @input="!editingMsg && chat.typing(id)" />
-        <button v-if="text.trim() || !canRecord" class="btn btn-primary send" type="submit" :disabled="sending || !text.trim()" :aria-label="$t('Send')"><AppIcon name="chevron-right" :size="22" /></button>
+        <div class="field">
+          <textarea v-model="text" class="input" rows="1" maxlength="1000" :placeholder="$t('Type a message…')" :aria-label="$t('Message')" @keydown="onKey" @input="!editingMsg && chat.typing(id)" @focus="nearBottom = true; keepBottom()" />
+          <button type="button" class="icon emo-btn" :class="{ on: emojiOpen }" :aria-label="$t('Emoji')" :aria-expanded="emojiOpen" @click="emojiOpen = !emojiOpen">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><circle cx="9" cy="10" r=".6" fill="currentColor" /><circle cx="15" cy="10" r=".6" fill="currentColor" /></svg>
+          </button>
+          <button type="button" class="icon cam-btn" :disabled="uploading" :aria-label="$t('Take a photo')" :title="$t('Take a photo')" @click="cameraInput?.click()">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3" /><circle cx="12" cy="13" r="3.5" /><path d="M8.5 6l1.5-2h4l1.5 2" /></svg>
+          </button>
+        </div>
+        <button v-if="text.trim() || !canRecord" class="btn btn-primary send" type="submit" :disabled="sending || !text.trim()" :aria-label="$t('Send')">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L10 14" /><path d="M21 3l-7 18-4-7-7-4z" /></svg>
+        </button>
         <button v-else type="button" class="btn btn-primary send" :disabled="uploading" :aria-label="$t('Record a voice note')" @click="startRecording">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
         </button>
@@ -1322,5 +1418,245 @@ h3 {
   .bubble {
     animation: none;
   }
+}
+
+/* ---------- EchoStake 2.0 chat ---------- */
+.chat {
+  gap: 0;
+}
+@media (max-width: 1022px) {
+  /* The conversation fills the phone: no app bars; the keyboard resizes the page. */
+  .chat {
+    height: calc(100dvh - 12px - env(safe-area-inset-bottom));
+    margin: -4px -12px 0;
+    max-width: none;
+  }
+}
+/* Header: emerald glass with a gold edge. */
+.bar {
+  position: relative;
+  z-index: 2;
+  padding: 10px 12px;
+  border-radius: 0 0 22px 22px;
+  border: 0;
+  border-bottom: 1px solid rgba(214, 180, 106, 0.55);
+  background: radial-gradient(140% 120% at 80% 0%, rgba(20, 160, 107, 0.28), transparent 60%), linear-gradient(180deg, #0c1a14, #07100c);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.bar .back {
+  color: #e6c987;
+}
+.bar .icon {
+  border: 1px solid rgba(214, 180, 106, 0.55);
+  border-radius: 50%;
+  color: #e6c987;
+  background: rgba(0, 0, 0, 0.25);
+}
+.who-btn .avw :deep(.pa),
+.who-btn > :deep(.pa) {
+  box-shadow: 0 0 0 2px #0a120e, 0 0 0 3.5px #d6b46a;
+}
+.title strong {
+  font-size: 17px;
+  color: #fff;
+}
+/* Messages: a quiet backdrop with a faint emerald glow and a gold light streak. */
+.msgs {
+  gap: 6px;
+  padding: 12px 10px 14px;
+  background:
+    linear-gradient(125deg, transparent 58%, rgba(214, 180, 106, 0.07) 60%, transparent 63%),
+    radial-gradient(80% 50% at 20% 30%, rgba(13, 90, 60, 0.18), transparent 70%),
+    radial-gradient(60% 40% at 90% 90%, rgba(13, 90, 60, 0.14), transparent 70%);
+}
+.mod,
+.day {
+  align-self: center;
+  padding: 5px 14px;
+  border-radius: var(--pill);
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  background: rgba(10, 16, 13, 0.75);
+  color: #e6c987;
+}
+.mod {
+  color: var(--muted);
+}
+.msg {
+  max-width: 84%;
+}
+/* Incoming: dark charcoal green. Outgoing: emerald gradient with a fine edge. */
+.bubble {
+  padding: 9px 13px 6px;
+  border-radius: 18px 18px 18px 6px;
+  background: linear-gradient(180deg, #17221d, #111a16);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  font-size: 15px;
+  animation: msg-in-left 0.28s var(--ease);
+}
+.me .bubble {
+  border-radius: 18px 18px 6px 18px;
+  background: linear-gradient(160deg, #0f7a52 0%, #0a5e3f 55%, #084a32 100%);
+  border: 1px solid rgba(110, 240, 190, 0.28);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.35);
+  animation-name: msg-in-right;
+}
+:root[data-theme='light'] .bubble:not(.me .bubble) {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+.at {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.tk {
+  font-size: 12px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.7);
+}
+.tk.delivered {
+  color: rgba(255, 255, 255, 0.85);
+}
+.tk.read {
+  color: #e6c987;
+}
+@keyframes msg-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.98);
+  }
+}
+@keyframes msg-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(10px) scale(0.98);
+  }
+}
+/* Composer: one glass pill with a gold edge; gold paper-plane send. */
+.composer {
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 6px;
+  border-radius: 30px;
+  border: 1px solid rgba(214, 180, 106, 0.5);
+  background: linear-gradient(180deg, #0f1814, #0a100d);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.35);
+}
+.composer .attach {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(214, 180, 106, 0.3);
+  color: #e6c987;
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 4px 0 2px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.field textarea {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  min-height: 42px;
+  padding: 10px 10px;
+  font-size: 15px;
+}
+.field textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+.field .icon {
+  width: 38px;
+  height: 42px;
+  color: #e6c987;
+  background: none;
+}
+.emo-btn.on {
+  color: #39dda0;
+}
+.send {
+  width: 50px;
+  min-width: 50px;
+  height: 50px;
+  background: var(--gold-grad);
+  color: #15110a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 18px rgba(214, 180, 106, 0.35);
+}
+.send:disabled {
+  opacity: 0.85;
+  filter: saturate(0.7);
+}
+/* Emoji picker, just above the composer. */
+.emojis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+  gap: 2px;
+  margin: 6px 8px 0;
+  padding: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  border-radius: 18px;
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  animation: msg-in-right 0.2s var(--ease);
+}
+.emo {
+  height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 22px;
+  cursor: pointer;
+}
+.emo:hover {
+  background: rgba(214, 180, 106, 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble,
+  .emojis {
+    animation: none;
+  }
+}
+
+/* The chat wallpaper sits behind the messages and doesn't scroll with them. */
+.chat {
+  position: relative;
+}
+.chat > .wall {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: 0.55;
+}
+.wall svg {
+  width: 100%;
+  height: 100%;
+}
+/* Everything in the chat sits above the wallpaper. */
+.chat > :not(.wall) {
+  position: relative;
+  z-index: 1;
+}
+.msgs {
+  background: transparent;
+}
+:root[data-theme='light'] .wall {
+  opacity: 0.12;
 }
 </style>

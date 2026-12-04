@@ -23,7 +23,7 @@ const items = computed(() => [
 <template>
   <nav class="qn" :aria-label="$t('Shortcuts')">
     <RouterLink v-for="i in items" :key="i.to" :to="i.to" class="q">
-      <span class="ico" :style="{ background: i.bg }">
+      <span class="ico" :class="{ hot: i.to === '/live' }">
         <AppIcon :name="i.icon" :size="24" />
         <span v-if="i.badge" class="badge" :class="{ new: i.badge === 'NEW' }">{{ i.badge === 'NEW' ? $t('NEW') : i.badge }}</span>
       </span>
@@ -58,18 +58,29 @@ const items = computed(() => [
   position: relative;
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: 18px;
   display: grid;
   place-items: center;
-  color: #fff;
-  box-shadow: 0 6px 16px rgb(0 0 0 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.2);
-  transition: transform 0.2s var(--ease);
+  color: #e6c987;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(57, 221, 160, 0.18), transparent 60%), linear-gradient(160deg, #123326, #0a1712 70%);
+  border: 1px solid rgba(214, 180, 106, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 18px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s var(--ease), border-color 0.2s, box-shadow 0.2s;
+}
+.ico.hot {
+  color: #39dda0;
+  border-color: rgba(57, 221, 160, 0.4);
 }
 .ico :deep(svg) {
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.5));
 }
 .q:hover .ico {
   transform: translateY(-2px);
+  border-color: rgba(214, 180, 106, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 22px rgba(0, 0, 0, 0.45), 0 0 16px rgba(214, 180, 106, 0.15);
+}
+:root[data-theme='light'] .ico {
+  background: var(--emerald-grad);
 }
 .badge {
   position: absolute;
@@ -86,7 +97,8 @@ const items = computed(() => [
   border: 2px solid var(--bg);
 }
 .badge.new {
-  background: #ff7a1a;
+  background: var(--gold-grad);
+  color: #15110a;
   letter-spacing: 0.04em;
 }
 .lbl {

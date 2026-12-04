@@ -46,8 +46,9 @@ watch(
   width: 100%;
   padding: 0 12px;
   border-radius: var(--r);
-  border: 1px solid transparent;
-  background: var(--odds-bg);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, #d6b46a);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--odds-bg) 85%, #ffffff), var(--odds-bg));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   font-size: 14px;
   transition: background 0.15s, color 0.15s, transform 0.1s, border-color 0.15s;
 }
@@ -59,9 +60,13 @@ watch(
   transform: scale(0.96);
 }
 .odds.selected {
-  background: var(--coral);
+  background: var(--gold-grad);
   color: var(--coral-ink);
-  border-color: var(--coral);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px rgba(214, 180, 106, 0.3);
+}
+.odds.selected .label {
+  color: var(--coral-ink);
 }
 .odds.locked {
   justify-content: center;

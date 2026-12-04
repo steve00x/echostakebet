@@ -119,8 +119,23 @@ const bulb = (i: number) => {
       <ellipse cx="100" cy="168" rx="92" ry="12" :fill="url('shadow')" />
       <path d="M18 162 L182 162 L158 56 L42 56 Z" fill="#0b0d0c" />
       <path d="M18 162 L182 162 L158 56 L42 56 Z" fill="none" :stroke="url('gold')" stroke-width="1.6" />
+      <!-- front face of the rail and the apron: the table has real depth -->
+      <path d="M18 162 L182 162 L180 172 L20 172 Z" fill="#050606" />
+      <path d="M20 172 L180 172 L176 184 L24 184 Z" fill="#0b0d0c" />
+      <path d="M20 172 L180 172" :stroke="url('gold')" stroke-width="1" />
+      <path d="M18 162 L182 162" stroke="#fff" stroke-width=".6" opacity=".25" />
       <path d="M30 154 L170 154 L150 63 L50 63 Z" :fill="url('felt')" />
       <path d="M30 154 L170 154 L150 63 L50 63 Z" fill="none" stroke="#043322" stroke-width="2.5" />
+      <!-- cushion nose catching the lamp -->
+      <path d="M52 64.5 L148 64.5 M168.5 152.5 L31.5 152.5" stroke="#5ff0b8" stroke-width=".8" opacity=".35" />
+      <!-- mother-of-pearl diamonds on the rails -->
+      <g fill="#fbeec6" opacity=".85">
+        <circle cx="76" cy="59.5" r="1" /><circle cx="100" cy="59.5" r="1" /><circle cx="124" cy="59.5" r="1" />
+        <circle cx="60" cy="158" r="1.3" /><circle cx="100" cy="158" r="1.3" /><circle cx="140" cy="158" r="1.3" />
+        <circle cx="41" cy="84" r="1" /><circle cx="35" cy="131" r="1.2" /><circle cx="159" cy="84" r="1" /><circle cx="165" cy="131" r="1.2" />
+      </g>
+      <!-- the head string -->
+      <path d="M36 128 L164 128" stroke="#fff" stroke-width=".5" opacity=".12" />
       <ellipse cx="100" cy="92" rx="52" ry="26" fill="#ffe9b8" opacity=".07" />
       <g fill="#000">
         <ellipse cx="51" cy="63.5" rx="5" ry="3" /><ellipse cx="149" cy="63.5" rx="5" ry="3" />
@@ -166,7 +181,7 @@ const bulb = (i: number) => {
         <circle cx="0" cy="-5" r="4.2" fill="#39dda0" stroke="#d6b46a" stroke-width="1.4" />
         <path d="M-7 6 L-13 18 L-7 16 Z M7 6 L13 18 L7 16 Z" :fill="url('goldx')" />
       </g>
-      <text x="22" y="56" class="mult" :fill="url('gold')">5.20×</text>
+      <text x="16" y="120" class="mult" :fill="url('gold')">5.20×</text>
     </g>
 
     <!-- ===== Ludo: a lacquered board with four glossy pawns ===== -->

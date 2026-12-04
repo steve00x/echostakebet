@@ -1445,4 +1445,9 @@ export const SW: Record<string, string> = {
   'LIVE': 'MUBASHARA',
   'Match result': 'Matokeo ya mechi',
   '+{n} markets': 'Masoko +{n}',
+  'Delivered': 'Imefika',
+  'Emoji': 'Emoji',
+  'Attach a photo': 'Ambatisha picha',
+  'Type a message…': 'Andika ujumbe…',
+  'Take a photo': 'Piga picha',
 };
