@@ -73,6 +73,30 @@ const items = [
   border-right: 1px solid rgba(255, 255, 255, 0.05);
   color: #c9c1dc;
 }
+/* Never lose the bottom items (Admin, Me, theme) on shorter screens: compact, then scroll. */
+.rail {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+@media (max-height: 880px) {
+  .mark {
+    margin-bottom: 10px;
+  }
+  .items {
+    gap: 1px;
+  }
+  .item {
+    padding: 6px 0 5px !important;
+  }
+}
+@media (max-height: 700px) {
+  .item .lbl {
+    display: none;
+  }
+}
 .mark {
   margin-bottom: 18px;
 }
