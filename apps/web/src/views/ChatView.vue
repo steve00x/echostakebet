@@ -540,6 +540,35 @@ async function newCode() {
   const r = await post<{ code: string }>(`/chat/${id.value}/invite-code`);
   if (conv.value) conv.value.inviteCode = r.code;
 }
+// The invite as a QR code: a join link anyone can scan with their phone camera.
+const qrOpen = ref(false);
+const qrImg = ref<string | null>(null);
+const inviteLink = computed(() => (conv.value?.inviteCode ? `${location.origin}/chat/join/${conv.value.inviteCode}` : ''));
+async function showQr() {
+  qrOpen.value = !qrOpen.value;
+  if (!qrOpen.value || !inviteLink.value) return;
+  const QR = await import('qrcode');
+  qrImg.value = await QR.toDataURL(inviteLink.value, { width: 520, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#0b0d0c', light: '#ffffff' } });
+}
+watch(() => conv.value?.inviteCode, () => {
+  qrImg.value = null;
+  if (qrOpen.value) {
+    qrOpen.value = false;
+    void showQr();
+  }
+});
+async function shareInvite() {
+  const text = t('Join {name} on EchoStake', { name: conv.value?.name ?? '' });
+  try {
+    if (navigator.share) await navigator.share({ title: conv.value?.name ?? 'EchoStake', text, url: inviteLink.value });
+    else {
+      await navigator.clipboard.writeText(inviteLink.value);
+      ui.toast(t('Invite link copied'), 'success');
+    }
+  } catch {
+    /* share sheet closed */
+  }
+}
 async function copyCode() {
   if (!conv.value?.inviteCode) return;
   try {
@@ -839,7 +868,18 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             <span class="small muted">{{ $t('Invite code: anyone with it can join') }}</span>
             <span class="row-c"><strong class="num">{{ conv.inviteCode }}</strong>
               <button class="btn btn-ghost btn-sm" @click="copyCode"><AppIcon name="copy" :size="14" /> {{ $t('Copy') }}</button>
+              <button class="btn btn-ghost btn-sm" @click="showQr">{{ qrOpen ? $t('Hide QR') : $t('QR code') }}</button>
               <button v-if="canModerate" class="btn btn-ghost btn-sm" @click="newCode">{{ $t('New code') }}</button></span>
+          </div>
+          <div v-if="qrOpen && conv.inviteCode" class="qr-card">
+            <p class="qr-name">{{ conv.name }}</p>
+            <img v-if="qrImg" :src="qrImg" :alt="$t('QR code to join {name}', { name: conv.name })" class="qr-img" />
+            <div v-else class="qr-img skeleton" />
+            <p class="small muted">{{ $t('Scan with any phone camera to join') }}</p>
+            <div class="qr-acts">
+              <button class="btn btn-primary btn-sm" @click="shareInvite"><AppIcon name="share" :size="14" /> {{ $t('Share link') }}</button>
+              <a v-if="qrImg" :href="qrImg" :download="`echostake-${conv.inviteCode}.png`" class="btn btn-ghost btn-sm"><AppIcon name="download" :size="14" /> {{ $t('Save QR') }}</a>
+            </div>
           </div>
           <form v-if="conv.can.add" class="add" @submit.prevent="addMember">
             <input v-model="addName" class="input" :placeholder="$t('Add a player by username')" autocomplete="off" autocapitalize="off" />
@@ -1715,5 +1755,36 @@ h3 {
   gap: 8px;
   flex-wrap: wrap;
   padding: 4px 0 8px 34px;
+}
+.qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 12px;
+  padding: 16px;
+  border-radius: 20px;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(214, 180, 106, 0.16), transparent 60%), linear-gradient(180deg, #0f1814, #0a100d);
+  border: 1px solid rgba(214, 180, 106, 0.45);
+  text-align: center;
+}
+.qr-name {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: var(--fs-lg);
+  color: #e6c987;
+}
+.qr-img {
+  width: min(240px, 70vw);
+  aspect-ratio: 1;
+  border-radius: 14px;
+  border: 6px solid #fff;
+  box-shadow: 0 0 0 2px #d6b46a, 0 10px 26px rgba(0, 0, 0, 0.45);
+  background: #fff;
+}
+.qr-acts {
+  display: flex;
+  gap: 8px;
 }
 </style>
