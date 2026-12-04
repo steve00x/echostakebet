@@ -20,6 +20,7 @@ import { t } from '@/i18n';
 interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; bannedUntil: number | null; banReason: string | null; findByPhone: boolean; readReceipts: boolean; showOnline: boolean }
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; photoAt?: number | null; members: number; unread: number; lastAt: number;
+  muted?: boolean; pinned?: boolean; archived?: boolean;
   other: { id: number; blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
 }
 /** A search result: `name` is the username, or a masked number for someone without one. */
@@ -33,6 +34,9 @@ const chat = useChat();
 const router = useRouter();
 const status = ref<Status | null>(null);
 const list = ref<Conv[] | null>(null);
+const showArchived = ref(false);
+const archivedCount = computed(() => (list.value ?? []).filter((c) => c.archived).length);
+const shown = computed(() => (list.value ?? []).filter((c) => !!c.archived === showArchived.value));
 usePresenceOf(() => (list.value ?? []).map((c) => (c.kind === 'dm' && !c.other?.blocked ? c.other?.id : null)));
 const nameOpen = ref(false);
 const busy = ref(false);
@@ -254,11 +258,16 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
         <p>{{ $t('No chats yet. Start one with a player, or create a group for your friends.') }}</p>
       </div>
       <div v-else class="card">
-        <RouterLink v-for="c in list" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
+        <button v-if="archivedCount || showArchived" type="button" class="row arch" @click="showArchived = !showArchived">
+          <span class="arch-ico"><AppIcon :name="showArchived ? 'chevron-left' : 'download'" :size="20" /></span>
+          <span class="mid"><strong>{{ showArchived ? $t('Back to chats') : $t('Archived ({n})', { n: archivedCount }) }}</strong></span>
+        </button>
+        <p v-if="showArchived && !shown.length" class="small muted arch-empty">{{ $t('No archived chats.') }}</p>
+        <RouterLink v-for="c in shown" :key="c.id" :to="`/chat/${c.id}`" class="row" :class="{ unread: c.unread && c.id !== activeId, on: c.id === activeId }" :aria-current="c.id === activeId ? 'page' : undefined">
           <span v-if="c.kind === 'dm'" class="avw"><PlayerAvatar :avatar="c.avatar" :size="46" /><OnlineDot :user-id="c.other?.id" :size="13" /></span>
           <GroupAvatar v-else :id="c.id" :photo-at="c.photoAt" :size="46" />
           <span class="mid">
-            <span class="top"><strong>{{ c.name }}</strong><span class="small muted">{{ timeAgo(c.lastAt) }}</span></span>
+            <span class="top"><strong>{{ c.name }}</strong><span class="small muted when"><span v-if="c.muted" class="flag" :title="$t('Muted')" :aria-label="$t('Muted')">🔕</span><span v-if="c.pinned" class="flag" :title="$t('Pinned')" :aria-label="$t('Pinned')">📌</span>{{ timeAgo(c.lastAt) }}</span></span>
             <span class="small prev" :class="{ muted: !c.unread }">{{ c.other?.blocked ? $t('Blocked') : preview(c) }}</span>
           </span>
           <span v-if="c.unread" class="badge num">{{ c.unread > 99 ? '99+' : c.unread }}</span>
@@ -361,6 +370,36 @@ const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeri
   gap: 8px;
   margin: 4px 0 8px;
   padding-left: 18px;
+}
+.arch {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.arch-ico {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(214, 180, 106, 0.1);
+  color: var(--coral);
+}
+.arch-empty {
+  padding: 14px;
+  margin: 0;
+  text-align: center;
+}
+.when {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.flag {
+  font-size: 11px;
 }
 .privacy {
   display: flex;

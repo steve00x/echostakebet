@@ -238,7 +238,7 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.put('/alerts', async (req) => {
     const userId = await requireUser(req);
     const patch = parse(
-      z.object({ pushBets: z.boolean(), pushMatches: z.boolean(), pushPromos: z.boolean(), smsWins: z.boolean() }).partial(),
+      z.object({ pushBets: z.boolean(), pushMatches: z.boolean(), pushPromos: z.boolean(), smsWins: z.boolean(), pushChat: z.boolean(), pushChatPreview: z.boolean() }).partial(),
       req.body,
     );
     return { prefs: setPrefs(db, userId, patch) };

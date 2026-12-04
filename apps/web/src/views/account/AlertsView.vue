@@ -6,7 +6,7 @@ import { ApiError, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { t } from '@/i18n';
 
-interface Prefs { pushBets: boolean; pushMatches: boolean; pushPromos: boolean; smsWins: boolean }
+interface Prefs { pushBets: boolean; pushMatches: boolean; pushPromos: boolean; smsWins: boolean; pushChat: boolean; pushChatPreview: boolean }
 
 const ui = useUi();
 const prefs = ref<Prefs | null>(null);
@@ -21,6 +21,8 @@ const busy = ref(false);
 const TOGGLES: { key: keyof Prefs; title: string; text: string; icon: string }[] = [
   { key: 'pushBets', title: 'Bet results & wallet', text: 'When a bet wins, loses or is cashed out, and when money arrives.', icon: 'ticket' },
   { key: 'pushMatches', title: 'Your teams', text: 'Kick-off reminders 15 minutes before teams you follow play.', icon: 'star' },
+  { key: 'pushChat', title: 'Chat messages', text: "New messages when you're not in the app. Muted chats stay quiet.", icon: 'chat' },
+  { key: 'pushChatPreview', title: 'Show message text', text: 'Show the message in the alert. Turn off to see only "New message" on your lock screen.', icon: 'lock' },
   { key: 'pushPromos', title: 'Offers & free bets', text: 'New free bets and offers. No more than a few a week.', icon: 'gift' },
   { key: 'smsWins', title: 'SMS when a bet wins', text: 'A text message to your phone number, even without data.', icon: 'phone' },
 ];

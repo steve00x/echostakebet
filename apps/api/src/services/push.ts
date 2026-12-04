@@ -13,9 +13,13 @@ export interface AlertPrefs {
   pushPromos: boolean;
   /** Text message when a bet wins. */
   smsWins: boolean;
+  /** New chat messages (when you're not in the app). */
+  pushChat: boolean;
+  /** Show the message text in chat alerts (off: just "New message"). */
+  pushChatPreview: boolean;
 }
 
-export const DEFAULT_PREFS: AlertPrefs = { pushBets: true, pushMatches: true, pushPromos: true, smsWins: false };
+export const DEFAULT_PREFS: AlertPrefs = { pushBets: true, pushMatches: true, pushPromos: true, smsWins: false, pushChat: true, pushChatPreview: true };
 
 export function getPrefs(db: DB, userId: number): AlertPrefs {
   const r = one(db, 'SELECT prefs FROM users WHERE id = ?', userId);
@@ -65,6 +69,7 @@ export function wantsPush(prefs: AlertPrefs, kind: string) {
   if (kind === 'bet' || kind === 'wallet') return prefs.pushBets;
   if (kind === 'match') return prefs.pushMatches;
   if (kind === 'promo') return prefs.pushPromos;
+  if (kind === 'chat') return prefs.pushChat;
   return true; // system messages
 }
 
@@ -72,7 +77,7 @@ export type PushSender = (sub: webpush.PushSubscription, payload: string) => Pro
 
 /** Sends a notification to every device the player enabled. Dead subscriptions are removed. */
 export async function sendPush(
-  db: DB, userId: number, n: { kind: string; title: string; body: string; link: string | null },
+  db: DB, userId: number, n: { kind: string; title: string; body: string; link: string | null; tag?: string },
   send: PushSender = (sub, payload) => {
     const k = vapidKeys(db);
     const subject = config.brand.supportEmail ? `mailto:${config.brand.supportEmail}` : config.publicBaseUrl || 'mailto:support@echostake.invalid';
@@ -81,7 +86,7 @@ export async function sendPush(
 ) {
   if (!wantsPush(getPrefs(db, userId), n.kind)) return 0;
   const subs = all(db, 'SELECT * FROM push_subscriptions WHERE user_id = ?', userId);
-  const payload = JSON.stringify({ title: n.title, body: n.body, url: n.link ?? '/notifications', tag: n.kind });
+  const payload = JSON.stringify({ title: n.title, body: n.body, url: n.link ?? '/notifications', tag: n.tag ?? n.kind });
   let sent = 0;
   await Promise.all(
     subs.map(async (s) => {

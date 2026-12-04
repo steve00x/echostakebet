@@ -27,6 +27,7 @@ interface Conv {
   can: { editInfo: boolean; send: boolean; add: boolean; settings: boolean; approve: boolean };
   /** Private chats: the other person has read up to this message (null: read receipts off). */
   readUpTo?: number | null;
+  muted?: boolean; mutedUntil?: number | null; pinned?: boolean; archived?: boolean;
 }
 interface JoinRequest { userId: number; username: string | null; avatar: string; addedBy: string | null; at: number }
 
@@ -401,6 +402,24 @@ async function unblock(userId: number) {
 
 // ---- Group info ----
 const infoOpen = ref(false);
+// Your own choices for this chat: mute, pin, archive.
+const muteOpen = ref(false);
+async function setPrefs(p: { mute?: '8h' | '1w' | 'always' | 'off'; pinned?: boolean; archived?: boolean }) {
+  try {
+    const r = await put<{ conversation: Conv }>(`/chat/${id.value}/prefs`, p);
+    if (conv.value) Object.assign(conv.value, { muted: r.conversation.muted, mutedUntil: r.conversation.mutedUntil, pinned: r.conversation.pinned, archived: r.conversation.archived });
+    muteOpen.value = false;
+    void chat.refresh();
+    ui.toast(p.mute ? (p.mute === 'off' ? t('Notifications on') : t('Muted')) : p.pinned !== undefined ? (p.pinned ? t('Pinned to the top') : t('Unpinned')) : p.archived ? t('Chat archived') : t('Chat unarchived'), 'success');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Could not save'), 'error');
+  }
+}
+const mutedLabel = computed(() => {
+  const u = conv.value?.mutedUntil;
+  if (!conv.value?.muted || !u) return '';
+  return u - Date.now() > 365 * 24 * 3600_000 ? t('Muted') : t('Muted until {t}', { t: new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(u) });
+});
 // Pool challenge cards: sit down at the friend's table.
 const joiningPool = ref(false);
 async function joinPool(code: string) {
@@ -745,6 +764,19 @@ const otherBlocked = computed(() => conv.value?.kind === 'dm' && conv.value.othe
     <!-- Chat info -->
     <BottomSheet v-model:open="infoOpen" :title="conv?.kind === 'group' ? $t('Group') : $t('Private chat')">
       <div v-if="conv" class="menu">
+        <div class="cprefs">
+          <button class="li" @click="conv.muted ? setPrefs({ mute: 'off' }) : (muteOpen = !muteOpen)">
+            <span aria-hidden="true">{{ conv.muted ? '🔔' : '🔕' }}</span> {{ conv.muted ? $t('Unmute') : $t('Mute notifications') }}
+            <span v-if="mutedLabel" class="small muted">· {{ mutedLabel }}</span>
+          </button>
+          <div v-if="muteOpen && !conv.muted" class="mute-opts">
+            <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: '8h' })">{{ $t('8 hours') }}</button>
+            <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: '1w' })">{{ $t('1 week') }}</button>
+            <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: 'always' })">{{ $t('Always') }}</button>
+          </div>
+          <button class="li" @click="setPrefs({ pinned: !conv.pinned })"><span aria-hidden="true">📌</span> {{ conv.pinned ? $t('Unpin chat') : $t('Pin to the top') }}</button>
+          <button class="li" @click="setPrefs({ archived: !conv.archived })"><AppIcon name="download" :size="18" /> {{ conv.archived ? $t('Unarchive chat') : $t('Archive chat') }}</button>
+        </div>
         <template v-if="conv.kind === 'group'">
           <div class="gprof">
             <div class="gpic">
@@ -1658,5 +1690,19 @@ h3 {
 }
 :root[data-theme='light'] .wall {
   opacity: 0.12;
+}
+
+.cprefs {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.mute-opts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 0 8px 34px;
 }
 </style>

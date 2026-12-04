@@ -20,6 +20,8 @@ import { audit, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
 import { alertAdmins } from './admin-alerts.ts';
 import { flagReasons, isNewAccount, LINK } from './chat-safety.ts';
+import { getPrefs, sendPush } from './push.ts';
+import { isOnline } from './presence.ts';
 
 export const CHAT_LIMITS = { body: 1000, groupName: 40, groupMembers: 100, groupsOwned: 10, perMinute: 20, page: 50 };
 const DAY = 24 * 3600_000;
@@ -215,6 +217,10 @@ function conversationDTO(db: DB, c: Row, me: number) {
       ? Number(one(db, 'SELECT COUNT(*) AS n FROM chat_join_requests WHERE conversation_id = ?', c.id)!.n)
       : 0,
     unread,
+    muted: !!c.muted_until && (c.muted_until as number) > Date.now(),
+    mutedUntil: c.muted_until && (c.muted_until as number) > Date.now() ? (c.muted_until as number) : null,
+    pinned: !!c.pinned_at,
+    archived: c.archived === 1,
     lastAt: (c.last_message_at ?? c.created_at) as number,
     last: last ? { body: last.deleted_at ? null : last.event ? eventText(JSON.parse(last.event), last.username) : (last.body as string), event: !!last.event, media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | null), from: last.username as string | null, mine: last.user_id === me } : null,
   };
@@ -224,8 +230,8 @@ export function listConversations(db: DB, userId: number) {
   chatUser(db, userId);
   return all(
     db,
-    `SELECT c.*, m.role, m.last_read_id FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id
-      WHERE m.user_id = ? ORDER BY COALESCE(c.last_message_at, c.created_at) DESC LIMIT 100`,
+    `SELECT c.*, m.role, m.last_read_id, m.muted_until, m.pinned_at, m.archived FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id
+      WHERE m.user_id = ? ORDER BY (m.pinned_at IS NULL), m.pinned_at DESC, COALESCE(c.last_message_at, c.created_at) DESC LIMIT 100`,
     userId,
   ).map((c) => conversationDTO(db, c, userId));
 }
@@ -233,7 +239,7 @@ export function listConversations(db: DB, userId: number) {
 export function conversation(db: DB, userId: number, convId: number) {
   chatUser(db, userId);
   member(db, convId, userId);
-  const c = one(db, 'SELECT c.*, m.role, m.last_read_id FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id WHERE c.id = ? AND m.user_id = ?', convId, userId)!;
+  const c = one(db, 'SELECT c.*, m.role, m.last_read_id, m.muted_until, m.pinned_at, m.archived FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id WHERE c.id = ? AND m.user_id = ?', convId, userId)!;
   const members = all(
     db,
     'SELECT u.id, u.username, u.avatar, m.role FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? ORDER BY CASE m.role WHEN \'owner\' THEN 0 WHEN \'admin\' THEN 1 ELSE 2 END, u.username',
@@ -724,7 +730,58 @@ function store(db: DB, userId: number, convId: number, body: string, mediaId: nu
   if (body) autoFlag(db, id, convId, body, now);
   const msg = { ...messageDTO(one(db, `${MSG_SELECT} WHERE m.id = ?`, id)!), reactions: [] as { emoji: string; users: number[] }[] };
   bus.publish('chat', { userIds: memberIds(db, convId), event: 'chat:message', payload: msg });
+  alertMembers(db, convId, userId, body, msg.media?.kind ?? null, now);
   return msg;
+}
+
+/**
+ * Phone alerts for a new message, for members who aren't in the app right now,
+ * haven't muted the chat and haven't blocked the sender. One alert per chat
+ * (newer ones replace it), with the text unless they hide previews.
+ */
+function alertMembers(db: DB, convId: number, fromId: number, body: string, media: 'image' | 'audio' | null, now: number) {
+  const c = one(db, 'SELECT kind, name FROM chat_conversations WHERE id = ?', convId);
+  if (!c) return;
+  const sender = nameOf(db, fromId);
+  const rows = all(
+    db,
+    `SELECT user_id FROM chat_members WHERE conversation_id = ? AND user_id != ? AND (muted_until IS NULL OR muted_until <= ?)
+      AND user_id NOT IN (SELECT user_id FROM chat_blocks WHERE blocked_id = ?)`,
+    convId, fromId, now, fromId,
+  );
+  const text = body ? (body.length > 90 ? `${body.slice(0, 87)}…` : body) : media === 'image' ? '📷 Photo' : '🎤 Voice note';
+  for (const r of rows) {
+    const to = r.user_id as number;
+    if (isOnline(to)) continue;
+    const preview = getPrefs(db, to).pushChatPreview ? text : 'New message';
+    const n = c.kind === 'group'
+      ? { title: c.name as string, body: `${sender}: ${preview}` }
+      : { title: sender, body: preview };
+    sendPush(db, to, { kind: 'chat', ...n, link: `/chat/${convId}`, tag: `chat-${convId}` }).catch(() => undefined);
+  }
+}
+
+// ---------- mute, pin, archive (each member's own choice) ----------
+
+export const MUTE_FOR = { '8h': 8 * 3600_000, '1w': 7 * 24 * 3600_000, always: 100 * 365 * 24 * 3600_000 } as const;
+export const MAX_PINNED = 5;
+
+export function setChatPrefs(
+  db: DB, userId: number, convId: number,
+  p: { mute?: keyof typeof MUTE_FOR | 'off'; pinned?: boolean; archived?: boolean }, now = Date.now(),
+) {
+  chatUser(db, userId, now);
+  member(db, convId, userId);
+  if (p.mute !== undefined) run(db, 'UPDATE chat_members SET muted_until = ? WHERE conversation_id = ? AND user_id = ?', p.mute === 'off' ? null : now + MUTE_FOR[p.mute], convId, userId);
+  if (p.pinned !== undefined) {
+    if (p.pinned) {
+      const n = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_members WHERE user_id = ? AND pinned_at IS NOT NULL AND conversation_id != ?', userId, convId)!.n);
+      if (n >= MAX_PINNED) throw conflict('PIN_LIMIT', `You can pin up to ${MAX_PINNED} chats`);
+    }
+    run(db, 'UPDATE chat_members SET pinned_at = ? WHERE conversation_id = ? AND user_id = ?', p.pinned ? now : null, convId, userId);
+  }
+  // Archiving also unpins; it stays archived (quietly) until you open the archive and take it out.
+  if (p.archived !== undefined) run(db, 'UPDATE chat_members SET archived = ?, pinned_at = CASE WHEN ? = 1 THEN NULL ELSE pinned_at END WHERE conversation_id = ? AND user_id = ?', p.archived ? 1 : 0, p.archived ? 1 : 0, convId, userId);
 }
 
 export function sendMessage(db: DB, userId: number, convId: number, raw: string, now = Date.now(), replyTo?: number | null) {
@@ -869,14 +926,15 @@ export function reportMessage(db: DB, userId: number, messageId: number, reason:
   alertAdmins(db, 'chat_report', 'A chat message was reported', `Reason: ${why.slice(0, 120)}`, '/admin/chat', now, 'chat');
 }
 
-export function unreadTotal(db: DB, userId: number) {
+export function unreadTotal(db: DB, userId: number, now = Date.now()) {
   return Number(
     one(
       db,
       `SELECT COUNT(*) AS n FROM chat_messages msg JOIN chat_members m ON m.conversation_id = msg.conversation_id AND m.user_id = ?
         WHERE msg.id > m.last_read_id AND msg.user_id != ? AND msg.deleted_at IS NULL AND msg.event IS NULL
+          AND (m.muted_until IS NULL OR m.muted_until <= ?) AND m.archived = 0
           AND msg.user_id NOT IN (SELECT blocked_id FROM chat_blocks WHERE user_id = ?)`,
-      userId, userId, userId,
+      userId, userId, now, userId,
     )!.n,
   );
 }

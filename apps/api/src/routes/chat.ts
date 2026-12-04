@@ -7,7 +7,7 @@ import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
 import { presenceFor } from '../services/presence.ts';
 import {
-  acceptChatTerms, addMembers, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
+  acceptChatTerms, addMembers, setChatPrefs, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
   staffBan, staffCloseReport, staffConversations, staffDeleteMessage, staffReadConversation, staffReports, unblockPlayer, unreadTotal,
 } from '../services/chat.ts';
@@ -37,6 +37,13 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/presence', limited(120), async (req) => {
     const { ids } = parse(z.object({ ids: z.string().max(1200) }), req.query);
     return { presence: presenceFor(db, await me(req), ids.split(',').map(Number)) };
+  });
+  // Your own choices for one chat: mute (8 hours, a week, always, off), pin, archive.
+  app.put('/chat/:id/prefs', async (req) => {
+    const userId = await me(req);
+    const convId = parse(id, req.params).id;
+    setChatPrefs(db, userId, convId, parse(z.object({ mute: z.enum(['8h', '1w', 'always', 'off']).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional() }), req.body));
+    return { conversation: conversation(db, userId, convId) };
   });
   app.get('/chat/unread', async (req) => ({ unread: unreadTotal(db, await me(req)) }));
   app.get('/chat/players', limited(60), async (req) => ({ players: findPlayers(db, await me(req), parse(z.object({ q: z.string().max(20) }), req.query).q) }));
