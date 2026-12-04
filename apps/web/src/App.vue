@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppIcon from './components/AppIcon.vue';
 import { useFavorites } from './stores/favorites';
 import { useNotifications } from './stores/notifications';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AppRail from './components/layout/AppRail.vue';
 import TopBar from './components/layout/TopBar.vue';
 import BottomNav from './components/layout/BottomNav.vue';
@@ -28,6 +28,17 @@ const ui = useUi();
 const live = useLive();
 const auth = useAuth();
 const route = useRoute();
+// Into or out of a full-screen game: swap pages instantly. A fade would show the
+// nearly empty page behind the game (just the footer) for a moment.
+const instantSwap = ref(false);
+const router = useRouter();
+// On first load the page waits for the login check and its code; until then show
+// a small placeholder, not the footer alone on an empty page.
+const pageReady = ref(false);
+void router.isReady().then(() => (pageReady.value = true));
+router.beforeEach((to, from) => {
+  instantSwap.value = to.meta.immersive === true || from.meta.immersive === true;
+});
 
 const favorites = useFavorites();
 const chat = useChat();
@@ -111,12 +122,15 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       </div>
       <div class="layout" :class="{ wide: !showSlip, 'has-bar': !isAdmin && !immersive && slip.count > 0, immersive }">
         <main id="main" class="main">
+          <div v-if="!pageReady" class="page-wait" role="status" :aria-label="$t('Loading')">
+            <span class="pw-bar" /><span class="pw-bar short" /><span class="pw-card" /><span class="pw-card" />
+          </div>
           <RouterView v-slot="{ Component }">
-            <Transition name="fade" mode="out-in">
+            <Transition name="fade" mode="out-in" :css="!instantSwap">
               <component :is="Component" :key="isAdmin ? 'admin' : route.path.startsWith('/chat') ? 'chat' : route.fullPath.split('?')[0]" />
             </Transition>
           </RouterView>
-          <AppFooter v-if="!isAdmin" />
+          <AppFooter v-if="pageReady && !isAdmin && !immersive" />
         </main>
         <aside v-if="showSlip" class="slip-col" aria-label="Betslip">
           <div class="sticky"><BetslipPanel /></div>
@@ -250,6 +264,38 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
   }
   .slip-col {
     display: none;
+  }
+}
+.page-wait {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
+}
+.page-wait span {
+  display: block;
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--surface-2, rgba(255, 255, 255, 0.04)) 0%, rgba(255, 255, 255, 0.08) 50%, var(--surface-2, rgba(255, 255, 255, 0.04)) 100%);
+  background-size: 200% 100%;
+  animation: pw-shimmer 1.2s linear infinite;
+}
+.pw-bar {
+  height: 44px;
+}
+.pw-bar.short {
+  width: 60%;
+  height: 20px;
+}
+.pw-card {
+  height: 150px;
+}
+@keyframes pw-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-wait span {
+    animation: none;
   }
 }
 </style>

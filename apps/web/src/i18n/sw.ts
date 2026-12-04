@@ -1392,4 +1392,7 @@ export const SW: Record<string, string> = {
   'Pull down to shoot': 'Vuta chini kupiga',
   'Let go to shoot': 'Achia kupiga',
   'Aim on the table, then pull the cue down to shoot': 'Lenga mezani, kisha vuta fimbo chini kupiga',
+  'Loading': 'Inapakia',
+  'The premium billiards experience': 'Uzoefu bora wa biliadi',
+  'Compete': 'Shindana',
 };

@@ -16,6 +16,7 @@ import type { PoolState, Shot, ShotOutcome } from '@shared/pool';
 import { ACHIEVEMENTS, EMOTES, TURN_SECONDS } from '@shared/pool-items';
 import { sfx, soundOn } from '@/utils/gameAudio';
 import { useGameFullscreen } from '@/pool/fullscreen';
+import { goBack } from '@/pool/goBack';
 import { t } from '@/i18n';
 
 const route = useRoute();
@@ -303,7 +304,7 @@ const fs = useGameFullscreen();
     <!-- The game -->
     <template v-else-if="state">
       <div class="topline">
-      <RouterLink to="/pool" class="back" :aria-label="$t('Back to Pool')" :title="$t('Back to Pool')"><AppIcon name="chevron-left" :size="20" /></RouterLink>
+      <button type="button" class="back" :aria-label="$t('Back')" :title="$t('Back')" @click="goBack(router)"><AppIcon name="chevron-left" :size="20" /></button>
       <PoolPlayerBar
         class="thembar"
         :player="match.players[them]"

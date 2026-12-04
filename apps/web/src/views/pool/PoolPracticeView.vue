@@ -11,6 +11,10 @@ import { canPlace, HEAD_STRING_X, rack, simulate, type Ball, type Shot } from '@
 import { sfx } from '@/utils/gameAudio';
 import { t } from '@/i18n';
 import { useGameFullscreen } from '@/pool/fullscreen';
+import { goBack } from '@/pool/goBack';
+import { useRouter } from 'vue-router';
+
+const router = useRouter();
 
 const fs = useGameFullscreen();
 
@@ -105,7 +109,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="practice">
     <header class="ph">
-      <RouterLink to="/pool" class="back" :aria-label="$t('Back to Pool')"><AppIcon name="chevron-left" :size="20" /></RouterLink>
+      <button type="button" class="back" :aria-label="$t('Back')" :title="$t('Back')" @click="goBack(router)"><AppIcon name="chevron-left" :size="20" /></button>
       <div class="ttl"><strong>{{ $t('Practice Mode') }}</strong><span class="small">{{ $t('Free play · nothing at stake') }}</span></div>
       <label class="assist small"><input v-model="assist" type="checkbox" /> {{ $t('Aiming help') }}</label>
       <button class="rr small" @click="rerack">{{ $t('Re-rack') }}</button>
@@ -152,6 +156,7 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 .back {
+  border: 0;
   display: grid;
   place-items: center;
   width: 40px;

@@ -12,6 +12,16 @@ const HW = TABLE.width / 2;
 const CUSHION = 0.05; // nose to the back of the cushion
 const RAIL = 0.14; // the wooden rail
 const RAIL_TOP = 0.046;
+/** The room: floor level, and the walls' distance from the table's centre. */
+const FLOOR_Y = RAIL_TOP - 0.79;
+const ROOM_X = 2.3;
+const ROOM_Z = 1.65;
+/** The ECHOSTAKE wall sign: centre height above the floor, size. */
+const SIGN_Y = 0.83;
+const SIGN_W = 1.6;
+const SIGN_H = 0.3;
+/** The lobby preview looks at the middle of the table's height (rails to feet). */
+const SHOW_TARGET_Y = (RAIL_TOP + FLOOR_Y) / 2 + 0.06;
 
 export const BRAND = { emerald: '#075B3C', black: '#101412', gold: '#D6B46A', ivory: '#F5F1E7', mint: '#39DDA0' };
 
@@ -80,7 +90,7 @@ function ballTexture(n: number, set: string): THREE.CanvasTexture {
 }
 
 /** Cloth: a fine woven noise with a soft lamp-lit centre. */
-function clothTexture(main: string, accent: string): THREE.CanvasTexture {
+function clothTexture(main: string, accent: string, portrait = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
@@ -110,6 +120,19 @@ function clothTexture(main: string, accent: string): THREE.CanvasTexture {
     img.data[i + 2] = Math.max(0, Math.min(255, img.data[i + 2]! + k));
   }
   g.putImageData(img, 0, 0);
+  // A subtle ECHOSTAKE watermark in the centre of the cloth, like a printed tournament
+  // cloth. Turned so it reads upright from the camera (portrait: the table runs up the screen).
+  g.save();
+  g.translate(512, 256);
+  if (portrait) g.rotate(Math.PI / 2);
+  g.globalAlpha = 0.085;
+  g.fillStyle = '#f5f1e7';
+  g.font = '800 ' + (portrait ? 44 : 50) + 'px "Space Grotesk", Montserrat, Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  spaced(g, 'ECHOSTAKE', 0, 0, portrait ? 10 : 14);
+  g.fillRect(-70, portrait ? 34 : 38, 140, 2);
+  g.restore();
   // Head string and foot spot, very subtle.
   g.strokeStyle = 'rgba(255,255,255,0.10)';
   g.lineWidth = 2;
@@ -273,6 +296,99 @@ function artTexture(seed: number): THREE.CanvasTexture {
   return tex;
 }
 
+/** Draws text centred at (x, y) with extra space between the letters. */
+function spaced(g: CanvasRenderingContext2D, text: string, x: number, y: number, gap: number, stroke = false) {
+  const widths = [...text].map((ch) => g.measureText(ch).width);
+  const total = widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1);
+  let cx = x - total / 2;
+  const align = g.textAlign;
+  g.textAlign = 'left';
+  [...text].forEach((ch, i) => {
+    if (stroke) g.strokeText(ch, cx, y);
+    else g.fillText(ch, cx, y);
+    cx += widths[i]! + gap;
+  });
+  g.textAlign = align;
+}
+
+const BRAND_FONT = '"Space Grotesk", Montserrat, Arial, sans-serif';
+
+/** The sign's letters: champagne gold, with a fine dark edge (transparent around them). */
+function signTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 384;
+  const g = c.getContext('2d')!;
+  g.font = '800 250px ' + BRAND_FONT;
+  g.textBaseline = 'middle';
+  g.textAlign = 'center';
+  const grad = g.createLinearGradient(0, 70, 0, 314);
+  grad.addColorStop(0, '#fff3cf');
+  grad.addColorStop(0.45, '#e6c987');
+  grad.addColorStop(0.55, '#d6b46a');
+  grad.addColorStop(1, '#a8823a');
+  g.fillStyle = grad;
+  spaced(g, 'ECHOSTAKE', 1024, 200, 46);
+  g.lineWidth = 3;
+  g.strokeStyle = 'rgba(90,64,20,0.8)';
+  spaced(g, 'ECHOSTAKE', 1024, 200, 46, true);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** The emerald backlight: the same letters, blurred into a glow (lit wall behind them). */
+function haloTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.font = '800 125px ' + BRAND_FONT;
+  g.textBaseline = 'middle';
+  g.textAlign = 'center';
+  g.fillStyle = 'rgba(57,221,160,0.9)';
+  g.shadowColor = 'rgba(29,190,130,1)';
+  for (const blur of [60, 34, 16]) {
+    g.shadowBlur = blur;
+    spaced(g, 'ECHOSTAKE', 512, 132, 23);
+  }
+  // A soft wash behind the whole word.
+  g.shadowBlur = 0;
+  const wash = g.createRadialGradient(512, 128, 20, 512, 128, 520);
+  wash.addColorStop(0, 'rgba(29,190,130,0.16)');
+  wash.addColorStop(1, 'rgba(29,190,130,0)');
+  g.globalCompositeOperation = 'destination-over';
+  g.fillStyle = wash;
+  g.fillRect(0, 0, 1024, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+/** A small black plaque with a gold ES monogram, or a short engraved word. */
+function plaqueTexture(text: string, wide = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = wide ? 512 : 256;
+  c.height = wide ? 128 : 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0b0d0c';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#d6b46a';
+  g.lineWidth = wide ? 4 : 6;
+  g.strokeRect(10, 10, c.width - 20, c.height - 20);
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, '#f3dfa6');
+  grad.addColorStop(1, '#b8913f');
+  g.fillStyle = grad;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 ' + (wide ? 54 : 120) + 'px ' + BRAND_FONT;
+  spaced(g, text, c.width / 2, c.height / 2 + 4, wide ? 10 : 4);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** A soft round glow (collision sparks and the pocket flash). */
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -335,6 +451,9 @@ export class PoolScene {
   private handRing: THREE.Mesh;
   private kitchenZone: THREE.Mesh;
   private felt!: THREE.Mesh;
+  /** Which way the felt watermark currently reads (null: not drawn for an orientation yet). */
+  private feltPortrait: boolean | null = null;
+  private wallGroups: { g: THREE.Group; inside: (c: THREE.Vector3) => boolean }[] = [];
   private shadows = new Map<number, THREE.Mesh>();
   private shadowGeo = new THREE.PlaneGeometry(R * 3.4, R * 3.4);
   private shadowTex = contactShadowTexture();
@@ -355,6 +474,8 @@ export class PoolScene {
   private shakeOff = new THREE.Vector3();
   private cine = 0;
   private lastFrame = performance.now();
+  /** Showcase (lobby preview): camera distance that fits the whole table in the frame. */
+  private showDist = 2.9;
   private lowEnd: boolean;
   private raf = 0;
   private running = true;
@@ -489,7 +610,8 @@ export class PoolScene {
       uv[i * 2 + 1] = (pos.getY(i) + ey) / (2 * ey);
     }
     feltGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const feltMat = new THREE.MeshStandardMaterial({ map: clothTexture(cloth.colors.main, cloth.colors.accent), roughness: 0.95, metalness: 0, envMapIntensity: 0.35 });
+    const feltMat = new THREE.MeshStandardMaterial({ map: clothTexture(cloth.colors.main, cloth.colors.accent, this.portrait), roughness: 0.95, metalness: 0, envMapIntensity: 0.35 });
+    this.feltPortrait = this.portrait;
     this.felt = new THREE.Mesh(feltGeo, feltMat);
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
@@ -633,9 +755,10 @@ export class PoolScene {
 
   /**
    * The lounge around the table: oak floor, a rug, four dark walls (walnut
-   * slats and plaster) with warm LED coves, a bar shelf, framed art, a cue rack,
-   * a sideboard, a lit doorway, pendant lamps and ceiling downlights. Walls face
-   * inwards only, so a camera outside the room simply sees through them.
+   * slats and plaster) with warm LED coves, the illuminated ECHOSTAKE sign on
+   * the wall behind the table (both orientations), branded plaques, art, a cue
+   * rack, a sideboard, a lit doorway, pendant lamps and ceiling downlights.
+   * Walls face inwards only, so a camera outside the room sees through them.
    */
   private buildRoom(floorY: number) {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.55, envMapIntensity: 0.5 }));
@@ -650,13 +773,26 @@ export class PoolScene {
     this.scene.add(rug);
 
     const H = 3.4;
-    const WX = 2.7;
-    const WZ = 2.1;
-    const add = (m: THREE.Object3D, x: number, y: number, z: number) => {
+    const WX = ROOM_X;
+    const WZ = ROOM_Z;
+    const add = (m: THREE.Object3D, x: number, y: number, z: number, parent: THREE.Object3D = this.scene) => {
       m.position.set(x, y, z);
-      this.scene.add(m);
+      parent.add(m);
       return m;
     };
+    // One group per wall (with its lights, shelves, furniture): hidden while the camera is
+    // outside the room behind that wall, so nothing on it blocks the view.
+    const nx = new THREE.Group();
+    const px = new THREE.Group();
+    const nz = new THREE.Group();
+    const pz = new THREE.Group();
+    this.scene.add(nx, px, nz, pz);
+    this.wallGroups = [
+      { g: nx, inside: (c) => c.x > -WX },
+      { g: px, inside: (c) => c.x < WX },
+      { g: nz, inside: (c) => c.z > -WZ },
+      { g: pz, inside: (c) => c.z < WZ },
+    ];
     const glow = (power: number, color = '#ffd49a') => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) });
     const gold = new THREE.MeshStandardMaterial({ color: '#d6b46a', metalness: 1, roughness: 0.25, envMapIntensity: 1.5 });
     const lacquer = new THREE.MeshPhysicalMaterial({ color: '#0b0d0c', roughness: 0.4, clearcoat: 0.8, clearcoatRoughness: 0.15, envMapIntensity: 0.8 });
@@ -666,7 +802,6 @@ export class PoolScene {
       return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, envMapIntensity: 0.4 });
     };
     const plasterMat = new THREE.MeshStandardMaterial({ color: '#1a1714', roughness: 0.95 });
-    // Walls: -x and +x walnut slats, -z and +z plaster.
     const wall = (w: number, mat: THREE.Material, x: number, z: number, rotY: number) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mat);
       m.rotation.y = rotY;
@@ -679,11 +814,10 @@ export class PoolScene {
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(2 * WX, 2 * WZ), new THREE.MeshStandardMaterial({ color: '#0c0c0b', roughness: 1 }));
     ceiling.rotation.x = Math.PI / 2;
     add(ceiling, 0, floorY + H, 0);
-    // Recessed ceiling downlights.
     const spotGeo = new THREE.CircleGeometry(0.07, 20);
     const spotMat = glow(3, '#fff1d8');
-    for (const x of [-2.0, -0.7, 0.7, 2.0]) {
-      for (const z of [-1.5, 1.5]) {
+    for (const x of [-1.7, -0.6, 0.6, 1.7]) {
+      for (const z of [-1.25, 1.25]) {
         const d = new THREE.Mesh(spotGeo, spotMat);
         d.rotation.x = Math.PI / 2;
         add(d, x, floorY + H - 0.002, z);
@@ -692,70 +826,135 @@ export class PoolScene {
     // Warm LED coves round all four walls, high up and along the skirting.
     for (const [y, p] of [[floorY + 1.3, 2.4], [floorY + 0.06, 1.2]] as const) {
       const m = glow(p);
-      for (const sx of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 2 * WZ), m), sx * (WX - 0.02), y, 0);
-      for (const sz of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(2 * WX, 0.012, 0.012), m), 0, y, sz * (WZ - 0.02));
+      for (const sx of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 2 * WZ), m), sx * (WX - 0.02), y, 0, sx < 0 ? nx : px);
+      for (const sz of [-1, 1]) add(new THREE.Mesh(new THREE.BoxGeometry(2 * WX, 0.012, 0.012), m), 0, y, sz * (WZ - 0.02), sz < 0 ? nz : pz);
     }
 
-    // +x wall: a backlit bar shelf with bottles.
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.75, 1.9), glow(0.55, '#ffc98a')), WX - 0.015, floorY + 1.3, 0);
-    for (const y of [floorY + 1.0, floorY + 1.38]) {
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 2.0), lacquer), WX - 0.11, y, 0);
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.03, 2.0), gold), WX - 0.222, y, 0);
-      const bottleCols = ['#3b1f0e', '#0e3b26', '#5a2c0c', '#1c1c24', '#6b4a1a', '#112b3b', '#3a0e14'];
-      for (let i = 0; i < 9; i++) {
-        const h = 0.2 + ((i * 7) % 5) * 0.025;
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.038, h, 14), new THREE.MeshPhysicalMaterial({ color: bottleCols[i % bottleCols.length], roughness: 0.08, clearcoat: 1, transmission: 0, envMapIntensity: 1.2 }));
-        add(b, WX - 0.12, y + 0.015 + h / 2, -0.85 + i * 0.21);
+    // ---- The ECHOSTAKE sign, on the wall behind the table in each orientation ----
+    const letters = signTexture();
+    const halo = haloTexture();
+    const lettersFace = new THREE.MeshStandardMaterial({ map: letters, transparent: true, alphaTest: 0.35, metalness: 0.75, roughness: 0.28, emissive: '#e8c98a', emissiveMap: letters, emissiveIntensity: 0.7, envMapIntensity: 1.4 });
+    const lettersEdge = new THREE.MeshStandardMaterial({ map: letters, transparent: true, alphaTest: 0.35, color: '#5b4520', metalness: 0.8, roughness: 0.4 });
+    const haloMat = new THREE.MeshBasicMaterial({ map: halo, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 });
+    const makeSign = (x: number, z: number, rotY: number, parent: THREE.Object3D) => {
+      const g = new THREE.Group();
+      // A black lacquered panel with a gold frame, mounted on the wall.
+      const pw = SIGN_W + 0.34;
+      const ph = SIGN_H + 0.2;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.03), lacquer);
+      panel.position.z = 0.015;
+      panel.receiveShadow = true;
+      g.add(panel);
+      for (const [w, h, px, py] of [[pw + 0.02, 0.012, 0, ph / 2], [pw + 0.02, 0.012, 0, -ph / 2], [0.012, ph, -pw / 2, 0], [0.012, ph, pw / 2, 0]] as const) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.036), gold);
+        f.position.set(px, py, 0.018);
+        g.add(f);
       }
-    }
-    // A black cabinet with gold trim under the shelf.
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.8, 2.0), lacquer), WX - 0.23, floorY + 0.4, 0).castShadow = true;
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.012, 2.02), gold), WX - 0.23, floorY + 0.805, 0);
+      // Emerald backlight glowing on the panel behind the letters.
+      // Same letter layout as the gold face (halo canvas is 4:1), so the glow sits right behind each letter.
+      const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_W / 4), haloMat);
+      glowPlane.position.z = 0.031;
+      g.add(glowPlane);
+      // Gold letters standing off the panel: a darker back layer gives them depth.
+      const lw = SIGN_W;
+      const lh = (SIGN_W * 384) / 2048;
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), lettersEdge);
+      edge.position.set(0.002, -0.003, 0.046);
+      g.add(edge);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(lw, lh), lettersFace);
+      face.position.z = 0.052;
+      face.castShadow = true;
+      g.add(face);
+      // A slim gold picture light above the sign.
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(SIGN_W * 0.7, 0.022, 0.05), gold);
+      bar.position.set(0, ph / 2 + 0.08, 0.1);
+      g.add(bar);
+      const barGlow = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W * 0.68, 0.03), glow(3, '#fff0d0'));
+      barGlow.rotation.x = Math.PI / 2;
+      barGlow.position.set(0, ph / 2 + 0.068, 0.1);
+      g.add(barGlow);
+      for (const sx of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.1), gold);
+        arm.position.set(sx * SIGN_W * 0.28, ph / 2 + 0.08, 0.05);
+        g.add(arm);
+      }
+      // Real light from the sign: emerald backlight spill and the warm picture light.
+      if (!this.lowEnd) {
+        const em = new THREE.PointLight('#2fd79a', 0.5, 1.6, 2);
+        em.position.set(0, 0, 0.45);
+        g.add(em);
+        const warm = new THREE.PointLight('#ffe2b0', 0.8, 1.8, 2);
+        warm.position.set(0, ph / 2 + 0.02, 0.35);
+        g.add(warm);
+      }
+      g.rotation.y = rotY;
+      add(g, x, floorY + SIGN_Y, z, parent);
+    };
+    makeSign(WX - 0.005, 0, -Math.PI / 2, px); // behind the table in portrait
+    makeSign(0, -WZ + 0.005, 0, nz); // behind the table in landscape
 
-    // -z wall: a doorway into a warmly lit room, and framed art.
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.03), lacquer), 1.6, floorY + 1.1, -WZ + 0.015);
-    add(new THREE.Mesh(new THREE.PlaneGeometry(1.06, 2.1), glow(0.32, '#ffcf9a')), 1.6, floorY + 1.05, -WZ + 0.035);
-    for (const [i, x] of [[0, -1.4], [1, -0.3]] as const) {
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.9, 0.03), gold), x, floorY + 1.55, -WZ + 0.015);
-      add(new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.82), new THREE.MeshStandardMaterial({ map: artTexture(i + 1), roughness: 0.8 })), x, floorY + 1.55, -WZ + 0.032);
+    // Branded plaques: an ES monogram on the slat walls, an engraved plate on the furniture.
+    const mono = new THREE.MeshStandardMaterial({ map: plaqueTexture('ES'), metalness: 0.3, roughness: 0.35, envMapIntensity: 1 });
+    const plate = new THREE.MeshStandardMaterial({ map: plaqueTexture('ECHOSTAKE', true), metalness: 0.3, roughness: 0.35, envMapIntensity: 1 });
+    const monoGeo = new THREE.BoxGeometry(0.17, 0.17, 0.012);
+    for (const z of [-1.25, 1.25]) {
+      const m = new THREE.Mesh(monoGeo, mono);
+      m.rotation.y = -Math.PI / 2;
+      add(m, WX - 0.008, floorY + SIGN_Y, z, px);
+      const n = new THREE.Mesh(monoGeo, mono);
+      n.rotation.y = Math.PI / 2;
+      add(n, -WX + 0.008, floorY + 1.6, z * 0.8, nx);
     }
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 0.36), lacquer), -0.85, floorY + 0.25, -WZ + 0.19).castShadow = true;
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.012, 0.37), gold), -0.85, floorY + 0.505, -WZ + 0.19);
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.01, 0.01), glow(1.6)), -0.85, floorY + 0.02, -WZ + 0.37);
 
-    // +z wall: a gold cue rack with cues.
-    const rackMat = gold;
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), rackMat), 0, floorY + 1.55, WZ - 0.04);
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), rackMat), 0, floorY + 0.35, WZ - 0.04);
+    // +x wall: a low black credenza with gold trim under the sign.
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 2.0), lacquer), WX - 0.21, floorY + 0.25, 0, px).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.012, 2.02), gold), WX - 0.21, floorY + 0.505, 0, px);
+    const credPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.09), plate);
+    credPlate.rotation.y = -Math.PI / 2;
+    add(credPlate, WX - 0.425, floorY + 0.3, 0, px);
+
+    // -z wall: a low console under the sign, a lit doorway and one framed artwork.
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 0.34), lacquer), 0, floorY + 0.225, -WZ + 0.17, nz).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.012, 0.35), gold), 0, floorY + 0.455, -WZ + 0.17, nz);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.09), plate), 0, floorY + 0.25, -WZ + 0.342, nz);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.03), lacquer), 1.65, floorY + 1.1, -WZ + 0.015, nz);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(0.96, 2.1), glow(0.32, '#ffcf9a')), 1.65, floorY + 1.05, -WZ + 0.035, nz);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.78, 0.03), gold), -1.7, floorY + 1.45, -WZ + 0.015, nz);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.7), new THREE.MeshStandardMaterial({ map: artTexture(1), roughness: 0.8 })), -1.7, floorY + 1.45, -WZ + 0.032, nz);
+
+    // +z wall: a gold cue rack with an ECHOSTAKE plate and six cues.
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), gold), 0, floorY + 1.55, WZ - 0.04, pz);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.06), gold), 0, floorY + 0.35, WZ - 0.04, pz);
+    const rackPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.09), plate);
+    rackPlate.rotation.y = Math.PI;
+    add(rackPlate, 0, floorY + 1.66, WZ - 0.01, pz);
     const cueWood = new THREE.MeshPhysicalMaterial({ color: '#d8b880', roughness: 0.35, clearcoat: 0.8 });
     const cueButt = new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: 0.3, clearcoat: 1 });
     for (let i = 0; i < 6; i++) {
       const x = -0.45 + i * 0.18;
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.01, 0.95, 10), cueWood), x, floorY + 1.05, WZ - 0.06);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.5, 10), cueButt), x, floorY + 0.33, WZ - 0.06);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.01, 0.95, 10), cueWood), x, floorY + 1.05, WZ - 0.06, pz);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.5, 10), cueButt), x, floorY + 0.33, WZ - 0.06, pz);
     }
 
     // -x wall: a black sideboard with gold trim and a small lamp.
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 1.5), lacquer), -WX + 0.22, floorY + 0.36, 1.0).castShadow = true;
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.012, 1.52), gold), -WX + 0.22, floorY + 0.725, 1.0);
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.16, 24, 1, true), glow(1.1, '#ffd9a6')), -WX + 0.22, floorY + 1.02, 1.45);
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 8), gold), -WX + 0.22, floorY + 0.84, 1.45);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 1.3), lacquer), -WX + 0.22, floorY + 0.36, 0.75, nx).castShadow = true;
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.012, 1.32), gold), -WX + 0.22, floorY + 0.725, 0.75, nx);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.16, 24, 1, true), glow(1.1, '#ffd9a6')), -WX + 0.22, floorY + 1.02, 1.15, nx);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 8), gold), -WX + 0.22, floorY + 0.84, 1.15, nx);
 
-    // Pendant globe lamps hanging near the far walls (never over the table, so they never block the view).
+    // Pendant globe lamps near the walls (never over the table, so they never block the view).
     const globe = new THREE.SphereGeometry(0.1, 20, 14);
     const globeMat = glow(2.2, '#ffe2b8');
     const cord = new THREE.CylinderGeometry(0.004, 0.004, 1.2, 6);
-    for (const [x, z] of [[2.0, -1.45], [2.0, 1.45], [-1.9, -1.5], [0.4, -1.5]] as const) {
+    for (const [x, z] of [[1.75, -1.25], [1.75, 1.25], [-1.6, -1.25], [-0.3, 1.3]] as const) {
       add(new THREE.Mesh(globe, globeMat), x, floorY + H - 1.3, z);
       add(new THREE.Mesh(cord, gold), x, floorY + H - 0.6, z);
     }
-    // Soft wall-wash lights so the room reads but stays dim (the table is the star).
+    // One soft wash for the walls away from the sign (the signs light their own walls).
     if (!this.lowEnd) {
-      for (const [x, z, i] of [[WX - 0.7, 0, 1.3], [0, -WZ + 0.7, 1.2], [-WX + 0.7, 0.8, 0.8]] as const) {
-        const p = new THREE.PointLight('#ffcf94', i, 3.4, 2);
-        p.position.set(x, floorY + 1.7, z);
-        this.scene.add(p);
-      }
+      const p = new THREE.PointLight('#ffcf94', 0.8, 3.2, 2);
+      p.position.set(-WX + 0.7, floorY + 1.7, 0.6);
+      this.scene.add(p);
     } else this.scene.add(new THREE.AmbientLight('#ffe9c8', 0.12));
   }
 
@@ -826,6 +1025,7 @@ export class PoolScene {
     for (const child of [...this.scene.children]) if (!keep.has(child)) this.scene.remove(child);
     this.balls.clear();
     this.shadows.clear();
+    this.wallGroups = [];
     this.fx = [];
     this.cue = new THREE.Group();
     this.buildLights();
@@ -980,7 +1180,63 @@ export class PoolScene {
     // Turning the phone: jump to the new framing rather than swinging through the room.
     if (portrait !== this.portrait) this.camSnap = true;
     this.portrait = portrait;
+    if (this.feltPortrait !== null && this.feltPortrait !== portrait) this.redrawFelt();
     this.fitCamera();
+  }
+
+  /** The lobby preview's camera: a low three-quarter view at angle `a` round the table. */
+  private placeShowcase(cam: THREE.PerspectiveCamera, a: number, d: number) {
+    const el = 0.34; // about 19° above the floor line
+    cam.position.set(Math.cos(a) * Math.cos(el) * d, SHOW_TARGET_Y + Math.sin(el) * d, Math.sin(a) * Math.cos(el) * d);
+    cam.lookAt(0, SHOW_TARGET_Y, 0);
+  }
+
+  /**
+   * Fits the preview to its frame: the closest distance at which the whole table
+   * (rails down to the feet) stays inside the frame all through the slow sway.
+   */
+  private fitShowcase() {
+    const V = THREE.Vector3;
+    const ox = HL + CUSHION + RAIL;
+    const oz = HW + CUSHION + RAIL;
+    const pts: THREE.Vector3[] = [];
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        pts.push(new V(sx * ox, RAIL_TOP + 0.01, sz * oz), new V(sx * ox, RAIL_TOP - 0.3, sz * oz));
+        pts.push(new V(sx * (ox - 0.1), FLOOR_Y, sz * (oz - 0.12)));
+      }
+    }
+    const probe = this.camera.clone();
+    const fits = (d: number) => {
+      for (const a of [0.31, 0.66, 1.01]) {
+        this.placeShowcase(probe, a, d);
+        probe.updateMatrixWorld();
+        for (const p of pts) {
+          const q = p.clone().project(probe);
+          if (Math.abs(q.x) > 0.92 || Math.abs(q.y) > 0.88) return false;
+        }
+      }
+      return true;
+    };
+    let lo = 1;
+    let hi = 14;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    this.showDist = hi;
+    this.placeShowcase(this.camera, 0.66, hi);
+  }
+
+  /** Redraws the cloth so the watermark reads upright after the screen turns. */
+  private redrawFelt() {
+    const cloth = itemById(this.look.cloth) ?? itemById('cloth-emerald')!;
+    const mat = this.felt.material as THREE.MeshStandardMaterial;
+    mat.map?.dispose();
+    mat.map = clothTexture(cloth.colors.main, cloth.colors.accent, this.portrait);
+    mat.needsUpdate = true;
+    this.feltPortrait = this.portrait;
   }
 
   /** Switches the gameplay camera; the camera glides to the new view. */
@@ -996,8 +1252,7 @@ export class PoolScene {
   private fitCamera() {
     const V = THREE.Vector3;
     if (this.mode === 'showcase') {
-      this.camera.position.set(2.2, 0.95, 1.7);
-      this.camera.lookAt(0, -0.02, 0);
+      this.fitShowcase();
       return;
     }
     const fov = (this.camera.fov * Math.PI) / 180;
@@ -1023,10 +1278,16 @@ export class PoolScene {
     const oz = HW + CUSHION + RAIL;
     const pts: THREE.Vector3[] = [];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) pts.push(new V(sx * ox, RAIL_TOP, sz * oz), new V(sx * ox, RAIL_TOP - 0.3, sz * oz));
+    // The ECHOSTAKE sign on the wall behind the table must show too.
+    const signTop = FLOOR_Y + SIGN_Y + SIGN_H / 2 + 0.03;
+    const sign = this.portrait
+      ? [new V(ROOM_X, signTop, -SIGN_W / 2), new V(ROOM_X, signTop, SIGN_W / 2)]
+      : [new V(-SIGN_W / 2, signTop, -ROOM_Z), new V(SIGN_W / 2, signTop, -ROOM_Z)];
     // Leave room at the top of the screen for the room behind the table.
     const top = this.view === '3d' ? (this.portrait ? 0.72 : 0.6) : 0.62;
     const bottom = -0.94;
     const side = 0.95;
+    const roof = 0.96;
     const probe = this.camera.clone();
     probe.up.set(0, 1, 0);
     const target = new V();
@@ -1037,13 +1298,19 @@ export class PoolScene {
       let ymin = Infinity;
       let ymax = -Infinity;
       let xmax = 0;
+      let sy = -Infinity;
       for (const p of pts) {
         const q = p.clone().project(probe);
         ymin = Math.min(ymin, q.y);
         ymax = Math.max(ymax, q.y);
         xmax = Math.max(xmax, Math.abs(q.x));
       }
-      return { ymin, ymax, xmax };
+      for (const p of sign) {
+        const q = p.clone().project(probe);
+        sy = Math.max(sy, q.y);
+        xmax = Math.max(xmax, Math.abs(q.x));
+      }
+      return { ymin, ymax, xmax, sy };
     };
     let d = 3;
     for (let iter = 0; iter < 5; iter++) {
@@ -1052,7 +1319,7 @@ export class PoolScene {
       for (let i = 0; i < 26; i++) {
         const mid = (lo + hi) / 2;
         const b = box(mid);
-        if (b.xmax <= side && b.ymax - b.ymin <= top - bottom) hi = mid;
+        if (b.xmax <= side && b.ymax - b.ymin <= top - bottom && b.sy - b.ymin <= roof - bottom) hi = mid;
         else lo = mid;
       }
       d = hi;
@@ -1207,8 +1474,7 @@ export class PoolScene {
     if (this.mode === 'showcase') {
       // A slow, gentle sway around the three-quarter view (not a full spin).
       const a = 0.66 + Math.sin((now - this.start) / 7000) * 0.35;
-      this.camera.position.set(Math.cos(a) * 2.75, 0.95, Math.sin(a) * 2.75);
-      this.camera.lookAt(0, -0.02, 0);
+      this.placeShowcase(this.camera, a, this.showDist);
     }
     if (this.playing) {
       const p = this.playing;
@@ -1249,6 +1515,7 @@ export class PoolScene {
     if (this.mode === 'play') this.updateCamera(now, frameDt);
     // A gentle pulse on the ball-in-hand ring.
     if (this.handRing.visible) (this.handRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(now / 240) * 0.3;
+    for (const w of this.wallGroups) w.g.visible = w.inside(this.camera.position);
     this.renderer.render(this.scene, this.camera);
   };
 

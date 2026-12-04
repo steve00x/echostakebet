@@ -92,9 +92,13 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
 
     <section class="hero">
       <div class="copy">
-        <span class="brand"><span class="mark">🎱</span> EchoStake <b>Pool</b></span>
-        <h1>{{ $t('Eight-ball, played beautifully.') }}</h1>
-        <p class="tag">{{ $t('Real 3D table, real physics, fair play: every shot is checked by our server.') }}</p>
+        <!-- The EchoStake Pool lockup: same spaced champagne-gold letters as the sign in the 3D room. -->
+        <header class="lockup">
+          <h1 class="wordmark" aria-label="EchoStake Pool">ECHOSTAKE</h1>
+          <p class="sub">{{ $t('The premium billiards experience') }}</p>
+          <span class="rule" aria-hidden="true" />
+          <p class="cta">{{ $t('Play') }} <i>•</i> {{ $t('Compete') }} <i>•</i> {{ $t('Win') }}</p>
+        </header>
 
         <div v-if="p" class="me">
           <PlayerAvatar :avatar="p.avatar" :photo="auth.photo" :size="54" ring />
@@ -237,36 +241,53 @@ const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', m
   gap: 24px;
   align-items: center;
 }
-.brand {
-  display: inline-flex;
-  align-items: center;
+.lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
+  margin: 6px 0 16px;
+}
+.wordmark {
+  margin: 0;
   font-family: var(--display);
-  font-size: 15px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(245, 241, 231, 0.75);
-}
-.brand b {
-  color: var(--gd);
-}
-.mark {
-  font-size: 18px;
-}
-h1 {
-  margin: 8px 0 6px;
-  font-family: var(--display);
-  font-size: clamp(28px, 4.2vw, 46px);
-  line-height: 1.05;
-  background: linear-gradient(180deg, #fff, #e8dcc0);
+  font-weight: 800;
+  font-size: clamp(32px, 4.6vw, 52px);
+  line-height: 1;
+  letter-spacing: 0.16em;
+  /* letter-spacing adds space after the last letter too; pull it back so it stays centred */
+  margin-right: -0.16em;
+  background: linear-gradient(180deg, #fff3cf 0%, #e6c987 45%, #d6b46a 55%, #a8823a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  filter: drop-shadow(0 0 18px rgba(57, 221, 160, 0.22)) drop-shadow(0 2px 0 rgba(60, 40, 10, 0.6));
 }
-.tag {
-  margin: 0 0 16px;
-  color: rgba(245, 241, 231, 0.7);
-  max-width: 460px;
+.sub {
+  margin: 0;
+  font-size: clamp(12px, 1.4vw, 14px);
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--mi);
+}
+.rule {
+  width: min(100%, 340px);
+  height: 1px;
+  background: linear-gradient(90deg, rgba(214, 180, 106, 0.9), rgba(214, 180, 106, 0.15));
+}
+.cta {
+  margin: 0;
+  font-size: clamp(13px, 1.5vw, 15px);
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #ead7a4;
+}
+.cta i {
+  font-style: normal;
+  color: rgba(214, 180, 106, 0.7);
+  margin: 0 0.25em;
 }
 .me {
   display: flex;
@@ -418,6 +439,7 @@ h1 {
   position: relative;
 }
 .frame {
+  display: flex;
   height: clamp(260px, 36vw, 420px);
   padding: 8px;
   border-radius: 28px;
@@ -603,8 +625,23 @@ h1 {
   .hero {
     grid-template-columns: 1fr;
   }
+  .lockup {
+    align-items: center;
+    text-align: center;
+  }
+  .rule {
+    background: linear-gradient(90deg, rgba(214, 180, 106, 0), rgba(214, 180, 106, 0.9) 50%, rgba(214, 180, 106, 0));
+  }
   .stage {
     order: -1;
+  }
+  /* The preview sits above the text on phones: keep its shadow from darkening the wordmark. */
+  .copy {
+    position: relative;
+    z-index: 1;
+  }
+  .frame {
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
   }
   .modes {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -306,8 +306,12 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   border-radius: 18px;
   background: #070908;
 }
+/* The lobby preview fills whatever frame it's put in (no minimum height). */
+.ptable.showcase {
+  min-height: 0;
+}
 .showcase .cv {
-  border-radius: 24px;
+  border-radius: 20px;
   pointer-events: none;
 }
 .hint {
@@ -355,12 +359,12 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
 }
 .pull {
   position: absolute;
-  right: 8px;
-  top: 12%;
-  bottom: 14%;
-  width: 46px;
-  border-radius: 23px;
-  background: rgba(10, 12, 11, 0.62);
+  right: 6px;
+  top: 20%;
+  bottom: 20%;
+  width: 34px;
+  border-radius: 17px;
+  background: rgba(10, 12, 11, 0.5);
   border: 1px solid rgba(214, 180, 106, 0.35);
   backdrop-filter: blur(6px);
   overflow: hidden;
@@ -394,9 +398,9 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   position: absolute;
   left: 50%;
   top: 6px;
-  width: 12px;
+  width: 8px;
   height: 100%;
-  margin-left: -6px;
+  margin-left: -4px;
   pointer-events: none;
 }
 .pcue i {
@@ -413,7 +417,7 @@ const spinLabel = computed(() => (spin.value > 0 ? 'Follow' : spin.value < 0 ? '
   right: 0;
   bottom: 6px;
   text-align: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 900;
   color: #f5f1e7;
   text-shadow: 0 1px 3px #000;
