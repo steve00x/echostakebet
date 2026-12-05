@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askPrompt } from '@/utils/dialog';
 // Withdrawals paid by hand from the business phone (Daraja off):
 // "I'm sending" -> send from M-PESA -> the "sent to" SMS marks it paid ->
 // the EchoStake message follows (automatically, or with the button).
@@ -117,8 +118,8 @@ async function copy(text: string) {
 const claim = (i: Item) => act(`c${i.id}`, () => post(`/admin/withdrawals/${i.id}/sending`), `Now send ${formatKES(i.amount)} to ${i.phone} from the business phone`);
 const release = (i: Item) => act(`r${i.id}`, () => post(`/admin/withdrawals/${i.id}/release`));
 const markSent = (i: Item) => act(`s${i.id}`, () => post(`/admin/withdrawals/${i.id}/sent`, { receipt: (codes.value[i.id] ?? '').trim() }), 'Marked as sent');
-function refund(i: Item) {
-  const reason = prompt(`Return ${formatKES(i.amount)} to ${i.phone}'s wallet instead of sending it?\n\nReason (the player sees it):`);
+async function refund(i: Item) {
+  const reason = await askPrompt(`Return ${formatKES(i.amount)} to ${i.phone}'s wallet instead of sending it?\n\nReason (the player sees it):`);
   if (!reason || reason.trim().length < 3) return;
   void act(`f${i.id}`, () => post(`/admin/withdrawals/${i.id}/refund`, { reason: reason.trim() }), 'Refunded to the wallet');
 }

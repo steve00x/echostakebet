@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 import { ref } from 'vue';
 import AdminPager from './AdminPager.vue';
 import WithdrawalReview from './WithdrawalReview.vue';
@@ -27,7 +28,7 @@ const moving = ref<number | null>(null);
 const moveTo = ref('');
 const moveWhy = ref('');
 async function move(p: Row) {
-  if (!confirm(`Move ${formatKESExact(p.amount)} (M-PESA ${p.receipt}) from ${p.phone} to ${moveTo.value.trim()}?
+  if (!await askConfirm(`Move ${formatKESExact(p.amount)} (M-PESA ${p.receipt}) from ${p.phone} to ${moveTo.value.trim()}?
 
 It is taken back from ${p.phone}'s wallet. Both players are notified.`)) return;
   try {

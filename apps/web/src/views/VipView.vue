@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // EchoStake VIP: a gold crown next to your name, paid monthly from your wallet
 // (no automatic renewal). The blue tick is for staff and people the CEO verifies.
 // The CEO also manages everyone's badges here.
@@ -36,7 +37,7 @@ async function subscribe() {
   const msg = st.value.until
     ? t('Add {d} more days of VIP for {p}? It is paid from your wallet.', { d: st.value.days, p: formatKESExact(st.value.price) })
     : t('Join VIP for {d} days for {p}? It is paid from your wallet and does not renew by itself.', { d: st.value.days, p: formatKESExact(st.value.price) });
-  if (!confirm(msg)) return;
+  if (!await askConfirm(msg)) return;
   busy.value = true;
   try {
     const r = await post<{ until: number; balance: number }>('/vip/subscribe');

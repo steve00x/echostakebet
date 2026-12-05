@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askPrompt } from '@/utils/dialog';
 // Chat moderation (CEO and Directors): reported messages, every group and
 // private chat, removing messages and pausing players from chat. Opening a chat
 // here is recorded in the audit log (players are not told).
@@ -32,8 +33,8 @@ async function loadFlags() {
   flags.value = null;
   flags.value = (await get<{ flags: Flag[] }>('/admin/chat/flags')).flags;
 }
-function closeFlag(f: Flag) {
-  const outcome = prompt('What did you do?', 'Checked: nothing wrong');
+async function closeFlag(f: Flag) {
+  const outcome = await askPrompt('What did you do?', 'Checked: nothing wrong');
   if (!outcome || outcome.trim().length < 3) return;
   return act(() => post(`/admin/chat/flags/${f.messageId}/close`, { outcome: outcome.trim() }), 'Flag closed');
 }
@@ -64,15 +65,15 @@ async function act(fn: () => Promise<unknown>, done: string) {
   }
 }
 const removeMsg = (id: number) => act(() => post(`/admin/chat/messages/${id}/remove`), 'Message removed');
-function pause(userId: number, name: string | null) {
-  const days = Number(prompt(`Pause ${name ?? 'this player'} from chat for how many days? (0 lifts a pause)`, '7'));
+async function pause(userId: number, name: string | null) {
+  const days = Number(await askPrompt(`Pause ${name ?? 'this player'} from chat for how many days? (0 lifts a pause)`, '7'));
   if (!Number.isFinite(days) || days < 0) return;
-  const reason = days > 0 ? prompt('Reason (the player sees this):', 'Threats or bullying') : '';
+  const reason = days > 0 ? await askPrompt('Reason (the player sees this):', 'Threats or bullying') : '';
   if (days > 0 && (!reason || reason.trim().length < 3)) return;
   return act(() => post(`/admin/chat/users/${userId}/ban`, { days: Math.round(days), reason: (reason ?? '').trim() }), days ? `Paused for ${days} days` : 'Pause lifted');
 }
-function close(r: Report) {
-  const outcome = prompt('What did you do? (the reporter is told)', 'We removed the message and warned the player');
+async function close(r: Report) {
+  const outcome = await askPrompt('What did you do? (the reporter is told)', 'We removed the message and warned the player');
   if (!outcome || outcome.trim().length < 3) return;
   return act(() => post(`/admin/chat/reports/${r.id}/close`, { outcome: outcome.trim() }), 'Report closed');
 }

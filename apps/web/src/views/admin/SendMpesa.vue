@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // Send real M-Pesa from the business account to any Safaricom number.
 // Needs the admin's password and authenticator code every time.
 import { computed, onMounted, ref } from 'vue';
@@ -42,7 +43,7 @@ onMounted(load);
 
 async function send() {
   if (!ready.value) return;
-  if (!confirm(`Send ${formatKES(Math.round(amount.value! * 100))} by M-Pesa to ${phone.value.trim()}?\n\nThis is real money from the business account and can't be undone.\n\nReason: ${reason.value.trim()}`)) return;
+  if (!await askConfirm(`Send ${formatKES(Math.round(amount.value! * 100))} by M-Pesa to ${phone.value.trim()}?\n\nThis is real money from the business account and can't be undone.\n\nReason: ${reason.value.trim()}`)) return;
   busy.value = true;
   error.value = null;
   try {
@@ -79,7 +80,7 @@ async function decide(p: Payout, yes: boolean) {
   error.value = null;
   try {
     if (yes) {
-      if (!confirm(`Approve and send ${formatKES(p.amount)} to ${p.phone} now? This is real money.`)) return;
+      if (!await askConfirm(`Approve and send ${formatKES(p.amount)} to ${p.phone} now? This is real money.`)) return;
       await post(`/admin/payouts/${p.id}/approve`, { password: apPassword.value, ...(needsCode.value ? { code: apCode.value } : {}) });
       ui.toast(`Approved: ${formatKES(p.amount)} is being sent to ${p.phone}`, 'success');
     } else {

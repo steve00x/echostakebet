@@ -1671,4 +1671,5 @@ export const SW: Record<string, string> = {
   'Photo / Video': 'Picha / Video',
   'Choose another': 'Chagua nyingine',
   'Sending video… {p}%': 'Inatuma video… {p}%',
+  'OK': 'Sawa',
 };

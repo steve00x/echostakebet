@@ -8,6 +8,7 @@ import AppRail from './components/layout/AppRail.vue';
 import TopBar from './components/layout/TopBar.vue';
 import CallOverlay from './components/chat/CallOverlay.vue';
 import NotifyPrompt from './components/NotifyPrompt.vue';
+import AppDialog from './components/AppDialog.vue';
 import { askForNotifications, keepSubscribed } from './utils/pushSetup';
 import { useCalls } from './stores/calls';
 import BottomNav from './components/layout/BottomNav.vue';
@@ -161,6 +162,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <HelpChat v-if="!immersive" />
     <CallOverlay />
     <NotifyPrompt />
+    <AppDialog />
     <ToastStack />
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // Bonus campaigns (free bets to a group of players) and promo codes.
 // Self-excluded, suspended and staff accounts never receive offers.
 import { computed, onMounted, reactive, ref, watch } from 'vue';
@@ -53,7 +54,7 @@ watch(segment, () => {
 
 async function sendCampaign() {
   if (!preview.value?.count) return;
-  if (!confirm(`Give a ${formatKES(c.amountKes * 100)} free bet to ${preview.value.count} players (${preview.value.label})?\n\nMost it can cost: ${formatKES(cost.value)}.`)) return;
+  if (!await askConfirm(`Give a ${formatKES(c.amountKes * 100)} free bet to ${preview.value.count} players (${preview.value.label})?\n\nMost it can cost: ${formatKES(cost.value)}.`)) return;
   busy.value = true;
   try {
     const r = await post<{ recipients: number }>('/admin/campaigns', { name: c.name.trim(), segment: segment.value, amountKes: c.amountKes, minOdds: c.minOdds, daysValid: c.daysValid, ...(c.message.trim() ? { message: c.message.trim() } : {}) });
@@ -81,7 +82,7 @@ async function createCode() {
   }
 }
 async function stop(code: Code) {
-  if (!confirm(`Stop ${code.code}? Players who already used it keep their free bet.`)) return;
+  if (!await askConfirm(`Stop ${code.code}? Players who already used it keep their free bet.`)) return;
   await post(`/admin/promo-codes/${code.id}/stop`).catch((e) => ui.toast(e instanceof ApiError ? e.message : 'Failed', 'error'));
   await load();
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // The withdrawal tracker: each withdrawal step by step, like a parcel tracker.
 // Requested → (Security check) → (In the queue) → Sending to M-PESA → Received,
 // with the time of each step, your place in the queue, the M-PESA code when it
@@ -45,7 +46,7 @@ async function load() {
 }
 
 async function cancel(i: Item) {
-  if (!confirm(t('Cancel this withdrawal of {amount}? The money goes back to your wallet.', { amount: formatKESExact(i.amount) }))) return;
+  if (!await askConfirm(t('Cancel this withdrawal of {amount}? The money goes back to your wallet.', { amount: formatKESExact(i.amount) }))) return;
   busy.value = i.id;
   try {
     const r = await post<{ balance: number }>(`/wallet/withdrawals/${i.id}/cancel`);

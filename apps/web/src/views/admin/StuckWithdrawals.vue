@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // Withdrawals sent to M-Pesa whose result never came back: refund or mark paid.
 import { onMounted, ref } from 'vue';
 import { ApiError, get, post } from '@/api/client';
@@ -28,7 +29,7 @@ async function load() {
   }
 }
 async function resolve(w: Stuck, action: 'refund' | 'paid') {
-  if (action === 'refund' && !confirm(`Return ${formatKES(w.amount)} to ${w.phone}'s EchoStake wallet?\n\nOnly do this if the money did NOT reach their M-Pesa.`)) return;
+  if (action === 'refund' && !await askConfirm(`Return ${formatKES(w.amount)} to ${w.phone}'s EchoStake wallet?\n\nOnly do this if the money did NOT reach their M-Pesa.`)) return;
   busy.value = w.id;
   try {
     await post(`/admin/withdrawals/${w.id}/resolve`, action === 'refund'

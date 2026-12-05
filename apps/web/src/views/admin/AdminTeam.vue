@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 import { computed, onMounted, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import { del, get, patch, post } from '@/api/client';
@@ -71,13 +72,13 @@ const add = () =>
     phone.value = '';
   }, `Added as ${ROLE_NAMES[role.value]}`);
 const change = (a: Admin, r: AdminRole) => act(() => patch(`/admin/team/${a.id}`, { role: r }), `${a.phone} is now ${ROLE_NAMES[r]}`);
-function remove(a: Admin) {
-  if (!confirm(`Remove ${a.phone} from the admin team? They will be logged out everywhere.`)) return;
+async function remove(a: Admin) {
+  if (!await askConfirm(`Remove ${a.phone} from the admin team? They will be logged out everywhere.`)) return;
   void act(() => del(`/admin/team/${a.id}`), 'Removed from the team');
 }
-function logoutAll(a: Admin) {
+async function logoutAll(a: Admin) {
   const self = a.id === auth.user?.id;
-  if (!confirm(self ? 'Log yourself out on every device, including this one?' : `Log ${a.phone} out on every device?`)) return;
+  if (!await askConfirm(self ? 'Log yourself out on every device, including this one?' : `Log ${a.phone} out on every device?`)) return;
   void act(() => post(`/admin/team/${a.id}/logout-everywhere`), 'Logged out everywhere').then(() => {
     if (self) void auth.logout();
   });

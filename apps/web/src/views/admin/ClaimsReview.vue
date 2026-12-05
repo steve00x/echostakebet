@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askPrompt } from '@/utils/dialog';
 // "I've paid" claims an admin must check: no M-PESA message came for the code,
 // or the payment was credited to someone else.
 import { onMounted, ref } from 'vue';
@@ -19,7 +20,7 @@ async function load() {
   }
 }
 async function reject(c: Claim) {
-  const reason = prompt(`Close the claim for ${c.code} from ${c.phone}?\n\nReason (the player sees it):`, 'No payment with this code reached our Paybill. Check the code, or contact Support with your M-PESA message.');
+  const reason = await askPrompt(`Close the claim for ${c.code} from ${c.phone}?\n\nReason (the player sees it):`, 'No payment with this code reached our Paybill. Check the code, or contact Support with your M-PESA message.');
   if (!reason || reason.trim().length < 3) return;
   busy.value = c.id;
   try {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // Ludo against the computer. The server rolls the dice and plays the
 // computer; this page draws the board and animates each turn step by step.
 import { computed, onMounted, ref, watch } from 'vue';
@@ -179,7 +180,7 @@ async function start() {
 const roll = () => act('/ludo/roll');
 const moveToken = (i: number) => canMove(i) && act('/ludo/move', { token: i });
 async function resign() {
-  if (!confirm(t('Resign this game? You will lose your stake.'))) return;
+  if (!await askConfirm(t('Resign this game? You will lose your stake.'))) return;
   await act('/ludo/resign');
 }
 function newGame() {

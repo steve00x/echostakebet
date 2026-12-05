@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // One chat: messages arrive live; tap a message for Report / Delete / Block.
 // A warning shows on messages that ask for money or a PIN.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -446,7 +447,7 @@ async function sendReport() {
   }
 }
 async function block(userId: number, name: string | null) {
-  if (!confirm(t('Block {name}? They can no longer message you, and you will not see their messages.', { name: name ?? t('this player') }))) return;
+  if (!await askConfirm(t('Block {name}? They can no longer message you, and you will not see their messages.', { name: name ?? t('this player') }))) return;
   await post(`/chat/blocks/${userId}`);
   ui.toast(t('Blocked'), 'success');
   picked.value = null;
@@ -581,7 +582,7 @@ async function messageMember(m: Member) {
   }
 }
 async function removeMember(m: Member) {
-  if (!confirm(t('Remove {name} from the group?', { name: m.username ?? '' }))) return;
+  if (!await askConfirm(t('Remove {name} from the group?', { name: m.username ?? '' }))) return;
   await del(`/chat/${id.value}/members/${m.id}`);
   await load();
 }
@@ -632,7 +633,7 @@ async function copyCode() {
   }
 }
 async function leave() {
-  if (!confirm(t('Leave this group?'))) return;
+  if (!await askConfirm(t('Leave this group?'))) return;
   await post(`/chat/${id.value}/leave`);
   router.push('/chat');
 }

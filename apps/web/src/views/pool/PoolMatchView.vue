@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // A pool match: matchmaking / private room, then the game, then the result.
 // The server decides every shot; this screen replays them.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -211,7 +212,7 @@ async function sendEmote(key: string) {
   }
 }
 async function resign() {
-  if (!confirm(t('Resign this match? It counts as a loss.'))) return;
+  if (!await askConfirm(t('Resign this match? It counts as a loss.'))) return;
   menuOpen.value = false;
   try {
     await post(`/pool/matches/${id.value}/resign`);

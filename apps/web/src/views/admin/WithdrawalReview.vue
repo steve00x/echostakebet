@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '@/utils/dialog';
 // Withdrawals held by the safety checks, waiting for an admin decision.
 import { computed, onMounted, ref } from 'vue';
 import { get, post } from '@/api/client';
@@ -35,7 +36,7 @@ async function load() {
 }
 async function approve(w: Held) {
   const first = w.needsSecond && !w.firstApproval;
-  if (!confirm(byHand.value && !first ? `Approve ${formatKES(w.amount)} to ${w.phone}? It moves to Payouts to send.` : first ? `Give the first approval for ${formatKES(w.amount)} to ${w.phone}? A CEO or Director must then give the second.` : `Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
+  if (!await askConfirm(byHand.value && !first ? `Approve ${formatKES(w.amount)} to ${w.phone}? It moves to Payouts to send.` : first ? `Give the first approval for ${formatKES(w.amount)} to ${w.phone}? A CEO or Director must then give the second.` : `Send ${formatKES(w.amount)} to ${w.phone} by M-Pesa now?`)) return;
   busy.value = w.id;
   error.value = null;
   try {

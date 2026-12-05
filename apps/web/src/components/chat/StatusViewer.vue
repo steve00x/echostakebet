@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm, askPrompt, dialog } from '@/utils/dialog';
 // Full-screen status viewer: progress bars, tap right/left for next/previous,
 // hold to pause. Others' statuses: reply (goes to your private chat) and report.
 // Your own: who viewed it, and delete.
@@ -57,13 +58,13 @@ const tick = (ts: number) => {
     // Video: the progress follows the clip; it moves on when the clip ends.
     const v = vidEl.value;
     if (v) {
-      if ((paused.value || viewersOpen.value) && !v.paused) v.pause();
-      else if (!paused.value && !viewersOpen.value && v.paused && !v.ended) void v.play().catch(() => undefined);
+      if ((paused.value || viewersOpen.value || dialog.value) && !v.paused) v.pause();
+      else if (!paused.value && !viewersOpen.value && !dialog.value && v.paused && !v.ended) void v.play().catch(() => undefined);
       if (v.duration) progress.value = v.currentTime / v.duration;
     }
     return;
   }
-  if (paused.value || viewersOpen.value || (cur.value?.kind === 'image' && !img.value)) return;
+  if (paused.value || viewersOpen.value || dialog.value || (cur.value?.kind === 'image' && !img.value)) return;
   progress.value += dt / DURATION;
   if (progress.value >= 1) next();
 };
@@ -99,13 +100,13 @@ async function openViewers() {
   viewersOpen.value = true;
 }
 async function remove() {
-  if (!cur.value || !confirm(t('Delete this status?'))) return;
+  if (!cur.value || !await askConfirm(t('Delete this status?'))) return;
   await status.remove(cur.value.id);
   emit('close');
 }
 async function report() {
   if (!cur.value) return;
-  const reason = prompt(t('What is wrong with this status?'));
+  const reason = await askPrompt(t('What is wrong with this status?'));
   if (!reason || reason.trim().length < 3) return;
   try {
     await status.report(cur.value.id, reason.trim());

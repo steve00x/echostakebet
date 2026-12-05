@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askPrompt } from '@/utils/dialog';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import GroupedBarChart from '@/components/charts/GroupedBarChart.vue';
@@ -70,7 +71,7 @@ async function grantFreeBet() {
 }
 
 async function resetUsername() {
-  const reason = prompt('Why remove this username? The player sees this reason.', 'Offensive or misleading name');
+  const reason = await askPrompt('Why remove this username? The player sees this reason.', 'Offensive or misleading name');
   if (!reason || reason.trim().length < 3) return;
   busy.value = true;
   try {
