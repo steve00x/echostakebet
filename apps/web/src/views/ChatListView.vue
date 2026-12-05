@@ -7,6 +7,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
 import OnlineDot from '@/components/ui/OnlineDot.vue';
+import StatusRow from '@/components/chat/StatusRow.vue';
 import UserBadges from '@/components/ui/UserBadges.vue';
 import { useBadges } from '@/stores/badges';
 import { usePresenceOf } from '@/stores/presence';
@@ -257,6 +258,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <input type="checkbox" :checked="status.showOnline" @change="setShowOnline(($event.target as HTMLInputElement).checked)" />
         <span>{{ $t('Show when I am online') }} <span class="muted">{{ $t('(only to people you chat or play with; turn it off and you will not see theirs either)') }}</span></span>
       </label>
+      <StatusRow />
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card empty">
         <AppIcon name="chat" :size="30" />

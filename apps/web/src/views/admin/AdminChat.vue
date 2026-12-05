@@ -5,6 +5,7 @@
 import { onMounted, ref, watch } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
+import AdminStatusReports from './AdminStatusReports.vue';
 import { ApiError, get, post } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
@@ -15,7 +16,7 @@ interface Msg { id: number; userId: number; username: string | null; body: strin
 interface Conv { id: number; kind: string; name: string | null; description: string | null; photoMediaId: number | null; members: { id: number; username: string | null; role: string }[]; messages: Msg[] }
 
 const ui = useUi();
-const tab = ref<'flags' | 'reports' | 'closed' | 'chats'>('flags');
+const tab = ref<'flags' | 'reports' | 'closed' | 'chats' | 'status'>('flags');
 const flags = ref<Flag[] | null>(null);
 const reports = ref<Report[] | null>(null);
 const convs = ref<ConvRow[] | null>(null);
@@ -97,9 +98,11 @@ const dt = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', mo
       <button class="seg-btn" :class="{ active: tab === 'reports' }" role="tab" @click="tab = 'reports'">Reports</button>
       <button class="seg-btn" :class="{ active: tab === 'closed' }" role="tab" @click="tab = 'closed'">Closed reports</button>
       <button class="seg-btn" :class="{ active: tab === 'chats' }" role="tab" @click="tab = 'chats'">All chats</button>
+      <button class="seg-btn" :class="{ active: tab === 'status' }" role="tab" @click="tab = 'status'">Status</button>
     </div>
 
-    <div class="cols" :class="{ reading: !!open }">
+    <AdminStatusReports v-if="tab === 'status'" />
+    <div v-else class="cols" :class="{ reading: !!open }">
       <section class="card list">
         <template v-if="tab === 'flags'">
           <div v-if="!flags" class="empty small">Loading…</div>
