@@ -1680,4 +1680,10 @@ export const SW: Record<string, string> = {
   '{a} asked to call you': '{a} aliomba kukupigia simu',
   '{a} allowed calls': '{a} aliruhusu simu',
   '{a} said not now to calls': '{a} alisema si sasa kwa simu',
+  'Who can see it': 'Nani anaweza kuiona',
+  'My contacts': 'Watu ninaowasiliana nao',
+  'Everyone': 'Kila mtu',
+  'Anyone on EchoStake chat can see it. Statuses are moderated and disappear after 24 hours.': 'Mtu yeyote kwenye gumzo la EchoStake anaweza kuiona. Hali husimamiwa na hutoweka baada ya saa 24.',
+  'Public status from {name}': 'Hali ya umma kutoka kwa {name}',
+  'Public': 'Umma',
 };

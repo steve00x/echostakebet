@@ -141,7 +141,7 @@ async function report() {
       </div>
       <div class="who">
         <PlayerAvatar :avatar="person.avatar" :size="36" />
-        <span class="nm"><strong>{{ mine ? $t('My status') : person.username }}<UserBadges v-if="!mine" :user-id="person.id" :size="13" /></strong><span class="small">{{ timeAgo(cur.createdAt) }}</span></span>
+        <span class="nm"><strong>{{ mine ? $t('My status') : person.username }}<UserBadges v-if="!mine" :user-id="person.id" :size="13" /></strong><span class="small">{{ timeAgo(cur.createdAt) }}<template v-if="cur.audience === 'everyone'"> · <AppIcon name="globe" :size="11" class="ei" /> {{ $t('Public') }}</template></span></span>
         <button v-if="!mine" class="ic" :aria-label="$t('Report')" @click="report"><AppIcon name="flag" :size="18" /></button>
         <button v-else class="ic" :aria-label="$t('Delete')" @click="remove"><AppIcon name="trash" :size="18" /></button>
         <button class="ic" :aria-label="$t('Close')" @click="emit('close')"><AppIcon name="close" :size="22" /></button>

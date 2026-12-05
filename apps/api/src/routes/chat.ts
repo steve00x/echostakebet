@@ -56,6 +56,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/status', { bodyLimit: 13_000_000, ...limited(10) }, async (req) => {
     const b = parse(z.object({
       kind: z.enum(['text', 'image', 'video']), body: z.string().max(400).optional(), bg: z.string().max(20).optional(),
+      audience: z.enum(['contacts', 'everyone']).optional(),
       durationMs: z.number().int().min(0).max(31_000).optional(),
       data: z.string().max(12_800_000).optional(), width: z.number().int().positive().max(4096).optional(), height: z.number().int().positive().max(4096).optional(),
     }), req.body);

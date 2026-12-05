@@ -483,6 +483,8 @@ function migrate(db: DB): void {
     removed_by INTEGER
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS chat_statuses_user ON chat_statuses(user_id, expires_at)');
+  // Who sees a status: 'contacts' (private-chat contacts, the default) or 'everyone' on EchoStake chat.
+  addColumn('chat_statuses', 'audience', "TEXT NOT NULL DEFAULT 'contacts'");
   db.exec(`CREATE TABLE IF NOT EXISTS chat_status_views (
     status_id INTEGER NOT NULL REFERENCES chat_statuses(id),
     viewer_id INTEGER NOT NULL REFERENCES users(id),

@@ -3,6 +3,7 @@
 // contacts' statuses (gold ring = something new; grey = all seen).
 import { onMounted, ref } from 'vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
+import AppIcon from '@/components/AppIcon.vue';
 import StatusViewer from './StatusViewer.vue';
 import StatusComposer from './StatusComposer.vue';
 import { useAuth } from '@/stores/auth';
@@ -38,6 +39,14 @@ function openGroup(g: StatusGroup) {
         <button class="ring" :class="{ unseen: !g.allSeen, has: g.allSeen }" :aria-label="$t('Status from {name}', { name: g.user.username })" @click="openGroup(g)">
           <PlayerAvatar :avatar="g.user.avatar" :size="54" />
         </button>
+        <span class="lbl">{{ g.user.username }}</span>
+      </div>
+      <!-- Public statuses from people you don't chat with yet. -->
+      <div v-for="g in status.everyone" :key="'p' + g.user.id" class="st">
+        <button class="ring" :class="{ unseen: !g.allSeen, has: g.allSeen }" :aria-label="$t('Public status from {name}', { name: g.user.username })" @click="openGroup(g)">
+          <PlayerAvatar :avatar="g.user.avatar" :size="54" />
+        </button>
+        <span class="pub" aria-hidden="true"><AppIcon name="globe" :size="12" /></span>
         <span class="lbl">{{ g.user.username }}</span>
       </div>
     </div>
@@ -85,6 +94,19 @@ function openGroup(g: StatusGroup) {
   background: transparent;
   box-shadow: 0 0 0 2px var(--border);
   cursor: pointer;
+}
+.pub {
+  position: absolute;
+  top: 42px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  border: 2px solid var(--bg);
+  color: var(--gold);
 }
 .ring.unseen {
   box-shadow: 0 0 0 2.5px #d6b46a, 0 0 12px rgba(214, 180, 106, 0.45);

@@ -8,7 +8,7 @@ import { avatarOf } from '../../../../packages/shared/avatars.ts';
 import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
 import { alertAdmins } from './admin-alerts.ts';
-import { chatUser, sendMessage, MEDIA_LIMITS, sniffMedia, videoMime } from './chat.ts';
+import { blocked, chatUser, openDm, sendMessage, MEDIA_LIMITS, sniffMedia, videoMime } from './chat.ts';
 import { flagReasons, isNewAccount, LINK } from './chat-safety.ts';
 
 export const STATUS_LIFE_MS = 24 * 3600_000;
@@ -38,12 +38,14 @@ const live = (s: Row, now: number) => !s.deleted_at && !s.removed_at && (s.expir
 function canSee(db: DB, viewerId: number, s: Row, now: number) {
   if (s.user_id === viewerId) return !s.deleted_at;
   if (!live(s, now)) return false;
-  return contactIds(db, viewerId).includes(s.user_id as number);
+  if (contactIds(db, viewerId).includes(s.user_id as number)) return true;
+  // Public statuses: anyone on EchoStake chat, unless either has blocked the other.
+  return s.audience === 'everyone' && !blocked(db, viewerId, s.user_id as number);
 }
 
 export function postStatus(
   db: DB, userId: number,
-  input: { kind: 'text' | 'image' | 'video'; body?: string; bg?: string; data?: string; width?: number; height?: number; durationMs?: number },
+  input: { kind: 'text' | 'image' | 'video'; body?: string; bg?: string; data?: string; width?: number; height?: number; durationMs?: number; audience?: 'contacts' | 'everyone' },
   now = Date.now(),
 ) {
   const me = chatUser(db, userId, now);
@@ -54,6 +56,8 @@ export function postStatus(
   const fresh = isNewAccount(me.created_at as number, getSettings(db).chatNewAccountMinutes, now);
   if (fresh && input.kind !== 'text') throw forbidden('NEW_ACCOUNT', 'New accounts can post photo and video statuses after their first hour.');
   if (fresh && LINK.test(body)) throw forbidden('NEW_ACCOUNT', 'New accounts can post links after their first hour.');
+  const audience = input.audience === 'everyone' ? 'everyone' : 'contacts';
+  if (fresh && audience === 'everyone') throw forbidden('NEW_ACCOUNT', 'New accounts can post public statuses after their first hour.');
   let bytes: Buffer | null = null;
   let mime: string | null = null;
   if (input.kind !== 'text') {
@@ -76,8 +80,8 @@ export function postStatus(
   const id = tx(db, () => {
     const { id } = run(
       db,
-      'INSERT INTO chat_statuses (user_id, kind, body, bg, mime, data, width, height, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      userId, input.kind, body || null, bg, mime, bytes, dim(input.width), dim(input.height), now, now + STATUS_LIFE_MS,
+      'INSERT INTO chat_statuses (user_id, kind, body, bg, mime, data, width, height, created_at, expires_at, audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      userId, input.kind, body || null, bg, mime, bytes, dim(input.width), dim(input.height), now, now + STATUS_LIFE_MS, audience,
     );
     return id;
   });
@@ -97,6 +101,7 @@ function statusDTO(db: DB, s: Row, viewerId: number, now: number) {
     kind: s.kind as 'text' | 'image' | 'video',
     body: (s.body ?? null) as string | null,
     bg: s.bg as StatusBg,
+    audience: (s.audience ?? 'contacts') as 'contacts' | 'everyone',
     width: (s.width ?? null) as number | null,
     height: (s.height ?? null) as number | null,
     createdAt: s.created_at as number,
@@ -121,9 +126,24 @@ export function statusFeed(db: DB, userId: number, now = Date.now()) {
       ...ids, now,
     )
     : [];
+  const contacts = groupByPerson(db, people, userId, now);
+  // Public statuses from people who aren't contacts (not blocked either way), the newest 40 people.
+  const publicRows = all(
+    db,
+    `SELECT s.* FROM chat_statuses s JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+      WHERE s.audience = 'everyone' AND s.user_id != ? AND s.deleted_at IS NULL AND s.removed_at IS NULL AND s.expires_at > ?
+        AND NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE (b.user_id = ? AND b.blocked_id = s.user_id) OR (b.user_id = s.user_id AND b.blocked_id = ?))
+      ORDER BY s.created_at`,
+    userId, now, userId, userId,
+  ).filter((s) => !ids.includes(s.user_id as number));
+  const everyone = groupByPerson(db, publicRows, userId, now).slice(0, 40);
+  return { mine, contacts, everyone };
+}
+
+function groupByPerson(db: DB, rows: Row[], userId: number, now: number) {
   const byUser = new Map<number, Row[]>();
-  for (const s of people) byUser.set(s.user_id as number, [...(byUser.get(s.user_id as number) ?? []), s]);
-  const contacts = [...byUser.entries()].map(([uid, list]) => {
+  for (const s of rows) byUser.set(s.user_id as number, [...(byUser.get(s.user_id as number) ?? []), s]);
+  const groups = [...byUser.entries()].map(([uid, list]) => {
     const u = one(db, 'SELECT id, username, avatar FROM users WHERE id = ?', uid)!;
     const statuses = list.map((s) => statusDTO(db, s, userId, now));
     return {
@@ -133,8 +153,8 @@ export function statusFeed(db: DB, userId: number, now = Date.now()) {
       latestAt: statuses[statuses.length - 1]!.createdAt,
     };
   });
-  contacts.sort((a, b) => Number(a.allSeen) - Number(b.allSeen) || b.latestAt - a.latestAt);
-  return { mine, contacts };
+  groups.sort((a, b) => Number(a.allSeen) - Number(b.allSeen) || b.latestAt - a.latestAt);
+  return groups;
 }
 
 /** The photo of a status (to its author, a contact who may see it, or staff). */
@@ -163,8 +183,10 @@ export function replyToStatus(db: DB, userId: number, statusId: number, text: st
   const s = one(db, 'SELECT * FROM chat_statuses WHERE id = ?', statusId);
   if (!s || s.user_id === userId || !canSee(db, userId, s, now)) throw notFound('Status not found');
   const key = [userId, s.user_id as number].sort((a, b) => a - b).join(':');
-  const conv = one(db, 'SELECT id FROM chat_conversations WHERE dm_key = ?', key);
-  if (!conv) throw notFound('Status not found');
+  const existing = one(db, 'SELECT id FROM chat_conversations WHERE dm_key = ?', key);
+  // Replying to a public status from someone new opens a private chat with them.
+  const author = one(db, 'SELECT username FROM users WHERE id = ?', s.user_id);
+  const conv = existing ?? { id: openDm(db, userId, { username: String(author?.username ?? '') }, now) };
   const about = s.kind === 'image' ? '📷 Photo' : s.kind === 'video' ? '🎬 Video' : `"${String(s.body ?? '').slice(0, 60)}"`;
   return { conversationId: conv.id as number, message: sendMessage(db, userId, conv.id as number, `↪️ Status ${about}\n${text}`, now) };
 }

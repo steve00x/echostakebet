@@ -73,6 +73,32 @@ describe('status', () => {
     expect((await feed(a.token)).mine).toHaveLength(0);
   });
 
+  it('public statuses: anyone on chat can see them (not blocked people), and replying opens a private chat', async () => {
+    const { t, req, a, b, c, feed } = await setup();
+    run(t.db, 'UPDATE users SET created_at = ?', Date.now() - 48 * 3600_000);
+    const pub = (await req(a.token, 'POST', '/status', { kind: 'text', body: 'Derby day!', audience: 'everyone' })).json().status;
+    expect(pub.audience).toBe('everyone');
+    await req(a.token, 'POST', '/status', { kind: 'text', body: 'Contacts only' });
+    // Chebet isn't a contact: she sees only the public one, under "everyone".
+    const fc = await feed(c.token);
+    expect(fc.contacts).toHaveLength(0);
+    expect(fc.everyone).toHaveLength(1);
+    expect(fc.everyone[0].statuses.map((s: { id: number }) => s.id)).toEqual([pub.id]);
+    // Baraka (a contact) sees both under contacts, and not twice.
+    const fb = await feed(b.token);
+    expect(fb.contacts[0].statuses).toHaveLength(2);
+    expect(fb.everyone).toHaveLength(0);
+    // Chebet views it and replies: a new private chat with Amina.
+    expect((await req(c.token, 'POST', `/status/${pub.id}/view`)).statusCode).toBe(200);
+    const rr = await req(c.token, "POST", `/status/${pub.id}/reply`, { body: "Tutashinda!" });
+    const r = rr.json();
+    expect(r.conversationId).toBeGreaterThan(0);
+    // Blocked: gone.
+    await req(a.token, 'POST', `/chat/blocks/${c.userId}`);
+    expect((await feed(c.token)).everyone).toHaveLength(0);
+    expect((await req(c.token, 'POST', `/status/${pub.id}/view`)).statusCode).toBe(404);
+  });
+
   it('moderation: reports and auto-flags reach staff, who can remove a status; players cannot', async () => {
     const { t, req, a, b, feed } = await setup();
     const ceo = await registerUser(t, '0700000444');

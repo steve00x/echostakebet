@@ -13,6 +13,24 @@ const open = defineModel<boolean>('open', { default: false });
 const status = useStatus();
 const ui = useUi();
 const mode = ref<'text' | 'photo'>('text');
+// Who can see it; the last choice is remembered on this phone.
+const AUD_KEY = 'es-status-audience';
+const readAudience = (): 'contacts' | 'everyone' => {
+  try {
+    return localStorage.getItem(AUD_KEY) === 'everyone' ? 'everyone' : 'contacts';
+  } catch {
+    return 'contacts';
+  }
+};
+const audience = ref<'contacts' | 'everyone'>(readAudience());
+function setAudience(a: 'contacts' | 'everyone') {
+  audience.value = a;
+  try {
+    localStorage.setItem(AUD_KEY, a);
+  } catch {
+    /* private mode */
+  }
+}
 const text = ref('');
 const bg = ref('emerald');
 const photo = ref<{ data: string; width: number; height: number } | null>(null);
@@ -53,10 +71,10 @@ async function postIt() {
   try {
     if (mode.value === 'text') {
       if (!text.value.trim()) return;
-      await status.postText(text.value.trim(), bg.value);
+      await status.postText(text.value.trim(), bg.value, audience.value);
     } else {
-      if (video.value) await status.postVideo(await blobToDataUrl(video.value.blob), video.value.width, video.value.height, video.value.durationMs, caption.value.trim());
-      else if (photo.value) await status.postPhoto(photo.value.data, photo.value.width, photo.value.height, caption.value.trim());
+      if (video.value) await status.postVideo(await blobToDataUrl(video.value.blob), video.value.width, video.value.height, video.value.durationMs, caption.value.trim(), audience.value);
+      else if (photo.value) await status.postPhoto(photo.value.data, photo.value.width, photo.value.height, caption.value.trim(), audience.value);
       else return;
     }
     ui.toast(t('Status posted. It disappears after 24 hours.'), 'success');
@@ -97,7 +115,14 @@ async function postIt() {
         <button v-if="video || photo" class="btn btn-ghost btn-sm" @click="fileInput?.click()">{{ $t('Choose another') }}</button>
         <input v-model="caption" class="input" maxlength="300" :placeholder="$t('Add a caption (optional)')" />
       </template>
-      <p class="small muted">{{ $t('Only people you chat with privately can see it. Statuses are moderated and disappear after 24 hours.') }}</p>
+      <div class="aud" role="radiogroup" :aria-label="$t('Who can see it')">
+        <span class="small muted">{{ $t('Who can see it') }}</span>
+        <div class="seg">
+          <button role="radio" :aria-checked="audience === 'contacts'" :class="{ on: audience === 'contacts' }" @click="setAudience('contacts')"><AppIcon name="users" :size="15" class="ei" /> {{ $t('My contacts') }}</button>
+          <button role="radio" :aria-checked="audience === 'everyone'" :class="{ on: audience === 'everyone' }" @click="setAudience('everyone')"><AppIcon name="globe" :size="15" class="ei" /> {{ $t('Everyone') }}</button>
+        </div>
+      </div>
+      <p class="small muted">{{ audience === 'everyone' ? $t('Anyone on EchoStake chat can see it. Statuses are moderated and disappear after 24 hours.') : $t('Only people you chat with privately can see it. Statuses are moderated and disappear after 24 hours.') }}</p>
       <button class="btn btn-primary btn-block" :disabled="busy || prep !== null || (mode === 'text' ? !text.trim() : !photo && !video)" @click="postIt">{{ $t('Post status') }}</button>
     </div>
   </BottomSheet>
@@ -111,6 +136,10 @@ async function postIt() {
 }
 .seg {
   display: flex;
+  gap: 6px;
+}
+.aud {
+  display: grid;
   gap: 6px;
 }
 .seg button {

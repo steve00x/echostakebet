@@ -1,11 +1,11 @@
-// Status: 24-hour posts from your private-chat contacts (and your own).
+// Status: 24-hour posts from your private-chat contacts, public ones from anyone (and your own).
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { del, get, post } from '@/api/client';
 
 export interface StatusItem {
   id: number; kind: 'text' | 'image' | 'video'; body: string | null; bg: string; width: number | null; height: number | null;
-  createdAt: number; expiresAt: number; seen: boolean; views: number | null;
+  createdAt: number; expiresAt: number; seen: boolean; views: number | null; audience?: 'contacts' | 'everyone';
 }
 export interface StatusPerson { id: number; username: string; avatar: string }
 export interface StatusGroup { user: StatusPerson; statuses: StatusItem[]; allSeen: boolean; latestAt: number }
@@ -13,31 +13,35 @@ export interface StatusGroup { user: StatusPerson; statuses: StatusItem[]; allSe
 export const useStatus = defineStore('status', () => {
   const mine = ref<StatusItem[]>([]);
   const contacts = ref<StatusGroup[]>([]);
+  /** Public statuses from people who aren't contacts. */
+  const everyone = ref<StatusGroup[]>([]);
   const loaded = ref(false);
   async function load() {
     try {
-      const r = await get<{ mine: StatusItem[]; contacts: StatusGroup[] }>('/status');
+      const r = await get<{ mine: StatusItem[]; contacts: StatusGroup[]; everyone?: StatusGroup[] }>('/status');
       mine.value = r.mine;
       contacts.value = r.contacts;
+      everyone.value = r.everyone ?? [];
       loaded.value = true;
     } catch {
       /* chat not set up yet: nothing to show */
     }
   }
-  async function postText(body: string, bg: string) {
-    await post('/status', { kind: 'text', body, bg });
+  type Audience = 'contacts' | 'everyone';
+  async function postText(body: string, bg: string, audience: Audience = 'contacts') {
+    await post('/status', { kind: 'text', body, bg, audience });
     await load();
   }
-  async function postPhoto(data: string, width: number, height: number, body: string) {
-    await post('/status', { kind: 'image', data, width, height, body });
+  async function postPhoto(data: string, width: number, height: number, body: string, audience: Audience = 'contacts') {
+    await post('/status', { kind: 'image', data, width, height, body, audience });
     await load();
   }
-  async function postVideo(data: string, width: number, height: number, durationMs: number, body: string) {
-    await post('/status', { kind: 'video', data, width, height, durationMs, body });
+  async function postVideo(data: string, width: number, height: number, durationMs: number, body: string, audience: Audience = 'contacts') {
+    await post('/status', { kind: 'video', data, width, height, durationMs, body, audience });
     await load();
   }
   async function markSeen(id: number) {
-    for (const g of contacts.value) {
+    for (const g of [...contacts.value, ...everyone.value]) {
       const s = g.statuses.find((x) => x.id === id);
       if (s && !s.seen) {
         s.seen = true;
@@ -53,7 +57,7 @@ export const useStatus = defineStore('status', () => {
     await del(`/status/${id}`);
     await load();
   }
-  return { mine, contacts, loaded, load, postText, postPhoto, postVideo, markSeen, reply, viewers, report, remove };
+  return { mine, contacts, everyone, loaded, load, postText, postPhoto, postVideo, markSeen, reply, viewers, report, remove };
 });
 
 /** Background styles for text statuses (same keys as the server). */
