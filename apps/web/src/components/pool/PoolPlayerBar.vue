@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '@/components/AppIcon.vue';
 // A player in a match: avatar, name, level, their group's balls, and the turn clock.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import PlayerAvatar from '@/components/ui/PlayerAvatar.vue';
@@ -41,7 +42,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
       <strong><span :class="{ 'vip-name': !player?.bot && vipOf(player?.userId) }">{{ player?.name ?? '…' }}</span><UserBadges v-if="!player?.bot" :user-id="player?.userId" :size="13" /><span v-if="player?.bot" class="bot">{{ $t('Computer') }}</span></strong>
       <span class="meta small">
         <span class="lvl">{{ $t('Lv {n}', { n: player?.level ?? 1 }) }}</span>
-        <span v-if="player?.streak && player.streak >= 2" class="streak">🔥 {{ player.streak }}</span>
+        <span v-if="player?.streak && player.streak >= 2" class="streak"><AppIcon name="fire" :size="12" class="ei" /> {{ player.streak }}</span>
         <span v-if="active && left !== null" class="num tleft" :class="{ low: left <= 10 }">{{ left }}s</span>
         <span v-else-if="active" class="turn">{{ you ? $t('Your turn') : $t('Their turn') }}</span>
       </span>

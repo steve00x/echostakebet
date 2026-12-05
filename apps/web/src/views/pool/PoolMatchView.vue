@@ -270,7 +270,7 @@ const fs = useGameFullscreen();
 
     <!-- Matchmaking -->
     <div v-else-if="match.status === 'waiting' && match.mode === 'quick'" class="pm-card center wait">
-      <div class="radar" aria-hidden="true"><span /><span /><span /><span class="core">🎱</span></div>
+      <div class="radar" aria-hidden="true"><span /><span /><span /><span class="core"><AppIcon name="pool" :size="30" /></span></div>
       <h2>{{ $t('Finding an opponent') }}</h2>
       <p class="num big">{{ fmtWait(waited) }}</p>
       <p class="muted small">{{ $t('If nobody is free in a few seconds, EchoBot will play you.') }}</p>
@@ -338,7 +338,7 @@ const fs = useGameFullscreen();
           <i v-for="p in particles" :key="p.i" :style="{ left: `${p.x}%`, animationDelay: `${p.d}s`, transform: `scale(${p.s}) rotate(${p.r}deg)` }" />
         </div>
         <div class="rcard">
-          <span class="crown">{{ won ? '👑' : '🎱' }}</span>
+          <span class="crown"><AppIcon :name="won ? 'crown' : 'pool'" :filled="!!won" :size="56" :class="{ 'ei-gold': won }" /></span>
           <h2>{{ won ? $t('Victory!') : $t('Defeat') }}</h2>
           <p class="muted small">{{ $t(result.reason || '') }}</p>
           <div class="vs">
@@ -351,8 +351,8 @@ const fs = useGameFullscreen();
           </table>
           <div v-if="myReward" class="rewards">
             <span class="rw">+{{ myReward.xp }} XP</span>
-            <span class="rw">🪙 +{{ myReward.coins }}</span>
-            <span v-if="myReward.rating" class="rw" :class="myReward.rating > 0 ? 'up' : 'down'">⭐ {{ myReward.rating > 0 ? '+' : '' }}{{ myReward.rating }}</span>
+            <span class="rw"><AppIcon name="coin" :size="15" class="ei ei-gold" /> +{{ myReward.coins }}</span>
+            <span v-if="myReward.rating" class="rw" :class="myReward.rating > 0 ? 'up' : 'down'"><AppIcon name="star" :size="15" filled class="ei" /> {{ myReward.rating > 0 ? '+' : '' }}{{ myReward.rating }}</span>
           </div>
           <p v-else-if="result.unrated" class="muted small">{{ $t('Too short to count: no rewards for this one.') }}</p>
           <div v-if="myReward?.achievements.length" class="ach">

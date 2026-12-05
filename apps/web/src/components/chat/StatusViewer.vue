@@ -153,7 +153,7 @@ async function report() {
       <input v-model="replyText" class="reply" maxlength="500" :placeholder="$t('Reply…')" @focus="paused = true" @blur="paused = false" />
       <button class="send" :disabled="!replyText.trim()" :aria-label="$t('Send')">➤</button>
     </form>
-    <button v-else class="bottom seen" @click="openViewers">👁 {{ $t('{n} views', { n: cur.views ?? 0 }) }}</button>
+    <button v-else class="bottom seen" @click="openViewers"><AppIcon name="eye" :size="16" class="ei" /> {{ $t('{n} views', { n: cur.views ?? 0 }) }}</button>
 
     <div v-if="viewersOpen" class="viewers" @click.self="viewersOpen = false">
       <div class="vbox">

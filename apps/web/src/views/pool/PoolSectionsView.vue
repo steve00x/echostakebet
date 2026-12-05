@@ -20,10 +20,10 @@ const ui = useUi();
 const pool = usePool();
 const section = computed<Section>(() => (['tournaments', 'leaderboard', 'cues', 'history'].includes(String(route.params.section)) ? (route.params.section as Section) : 'tournaments'));
 const TABS: { key: Section; label: string; icon: string }[] = [
-  { key: 'tournaments', label: 'Tournaments', icon: '👑' },
-  { key: 'leaderboard', label: 'Leaderboard', icon: '🏆' },
-  { key: 'cues', label: 'Cue Collection', icon: '✨' },
-  { key: 'history', label: 'Match history', icon: '🕘' },
+  { key: 'tournaments', label: 'Tournaments', icon: 'crown' },
+  { key: 'leaderboard', label: 'Leaderboard', icon: 'trophy' },
+  { key: 'cues', label: 'Cue Collection', icon: 'sparkle' },
+  { key: 'history', label: 'Match history', icon: 'history' },
 ];
 
 // ---------- tournaments ----------
@@ -96,7 +96,7 @@ async function equip(i: PoolItem) {
     busyItem.value = null;
   }
 }
-const lockText = (i: PoolItem) => (i.vip ? t('VIP only') : i.level ? t('Level {n}', { n: i.level }) : i.achievement ? t('Achievement') : `🪙 ${i.price.toLocaleString()}`);
+const lockText = (i: PoolItem) => (i.vip ? t('VIP only') : i.level ? t('Level {n}', { n: i.level }) : i.achievement ? t('Achievement') : `${i.price.toLocaleString()}`);
 
 // ---------- history ----------
 interface Past { id: number; mode: string; opponent: PoolPlayer | null; won: boolean; reason: string | null; myPots: number; theirPots: number; at: number }
@@ -139,11 +139,11 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
     <header class="sh">
       <RouterLink to="/pool" class="back" :aria-label="$t('Back to Pool')"><AppIcon name="chevron-left" :size="20" /></RouterLink>
       <h1>{{ $t(TABS.find((x) => x.key === section)!.label) }}</h1>
-      <span v-if="prof" class="coins small">🪙 <b class="num">{{ prof.coins.toLocaleString() }}</b></span>
+      <span v-if="prof" class="coins small"><AppIcon name="coin" :size="15" class="ei ei-gold" /> <b class="num">{{ prof.coins.toLocaleString() }}</b></span>
     </header>
     <nav class="tabs" role="tablist">
       <button v-for="tb in TABS" :key="tb.key" role="tab" class="tab" :class="{ on: section === tb.key }" :aria-selected="section === tb.key" @click="router.replace(`/pool/${tb.key}`)">
-        <span>{{ tb.icon }}</span> {{ $t(tb.label) }}
+        <AppIcon :name="tb.icon" :size="16" class="ei" /> {{ $t(tb.label) }}
       </button>
     </nav>
 
@@ -157,7 +157,7 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
       <div v-if="!tours" class="pcard"><div v-for="i in 2" :key="i" class="sk" /></div>
       <article v-for="tour in tours ?? []" :key="tour.id" class="pcard tour" :class="tour.status">
         <div class="th">
-          <span class="tcrown">👑</span>
+          <span class="tcrown"><AppIcon name="crown" :size="30" filled class="ei ei-gold" /></span>
           <div class="tt">
             <strong>{{ tour.name }}</strong>
             <span class="small muted">
@@ -195,7 +195,7 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
               <div v-if="!rd.matches.length" class="bm tbd small muted">{{ $t('To be decided') }}</div>
             </div>
           </div>
-          <p v-if="tour.winner" class="champ">👑 {{ $t('Champion: {n}', { n: tour.winner }) }}</p>
+          <p v-if="tour.winner" class="champ"><AppIcon name="crown" :size="16" filled class="ei ei-gold" /> {{ $t('Champion: {n}', { n: tour.winner }) }}</p>
         </template>
       </article>
     </template>
@@ -209,9 +209,9 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
         <div v-if="!rows" class="sk" />
         <div v-else-if="!rows.length" class="empty small">{{ $t('No matches in this period yet. Be the first on the board!') }}</div>
         <div v-for="r in rows ?? []" :key="r.userId" class="lrow" :class="{ me: r.userId === auth.user?.id, top: r.rank <= 3 }">
-          <span class="rank num" :class="`r${r.rank}`">{{ r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank }}</span>
+          <span class="rank num" :class="`r${r.rank}`">{{ r.rank }}</span>
           <PlayerAvatar :avatar="r.avatar" :size="34" />
-          <span class="ln"><strong>{{ r.name }}</strong><span class="small muted">{{ $t('Lv {n}', { n: r.level }) }}<template v-if="r.streak >= 2"> · 🔥 {{ r.streak }}</template></span></span>
+          <span class="ln"><strong>{{ r.name }}</strong><span class="small muted">{{ $t('Lv {n}', { n: r.level }) }}<template v-if="r.streak >= 2"> · <AppIcon name="fire" :size="12" class="ei" /> {{ r.streak }}</template></span></span>
           <span class="wl small num">{{ r.wins }}W · {{ r.losses }}L</span>
           <span class="rt num">{{ period === 'all' ? r.rating : r.wins }}</span>
         </div>
@@ -242,9 +242,9 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
           <div class="act">
             <span v-if="equipped(i)" class="eqd small">✓ {{ $t('Equipped') }}</span>
             <button v-else-if="owned(i)" class="gold sm" :disabled="busyItem === i.id" @click="equip(i)">{{ $t('Equip') }}</button>
-            <button v-else-if="i.price > 0" class="dark sm" :disabled="busyItem === i.id || (prof?.coins ?? 0) < i.price" @click="buy(i)">{{ lockText(i) }}</button>
-            <RouterLink v-else-if="i.vip" to="/vip" class="lock small vip-lock">👑 {{ lockText(i) }}</RouterLink>
-            <span v-else class="lock small">🔒 {{ lockText(i) }}</span>
+            <button v-else-if="i.price > 0" class="dark sm" :disabled="busyItem === i.id || (prof?.coins ?? 0) < i.price" @click="buy(i)"><AppIcon v-if="!i.vip && !i.level && !i.achievement" name="coin" :size="14" class="ei" /> {{ lockText(i) }}</button>
+            <RouterLink v-else-if="i.vip" to="/vip" class="lock small vip-lock"><AppIcon name="crown" :size="14" filled class="ei ei-gold" /> {{ lockText(i) }}</RouterLink>
+            <span v-else class="lock small"><AppIcon name="lock" :size="13" class="ei" /> {{ lockText(i) }}</span>
           </div>
         </article>
       </div>
@@ -561,6 +561,28 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', 
 }
 .lrow.top .rank {
   font-size: 18px;
+}
+/* Gold, silver and bronze medals for the top three. */
+.rank.r1,
+.rank.r2,
+.rank.r3 {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 14px;
+  color: #1a1408;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.rank.r1 {
+  background: linear-gradient(135deg, #f7e3a3, #d6b46a 55%, #a8823a);
+}
+.rank.r2 {
+  background: linear-gradient(135deg, #f1f3f5, #c3c9cf 55%, #8d959c);
+}
+.rank.r3 {
+  background: linear-gradient(135deg, #f0c9a0, #c98b55 55%, #8e5a2e);
 }
 .ln {
   flex: 1;

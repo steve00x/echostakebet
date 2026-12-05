@@ -99,11 +99,11 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
       </Teleport>
     </template>
     <template v-else-if="media.kind === 'video'">
-      <span v-if="media.expired" class="vid gone">🎬 {{ $t('Video expired') }}</span>
+      <span v-if="media.expired" class="vid gone"><AppIcon name="video" :size="16" class="ei" /> {{ $t('Video expired') }}</span>
       <span v-else class="vid" :style="{ aspectRatio: ratio }">
         <video v-if="url" :src="url" controls playsinline autoplay preload="auto" class="vplay" @click.stop @error="onVideoError" />
         <button v-else type="button" class="vtap" :aria-label="$t('Play video')" @click.stop="vLoading = true; load()">
-          <span class="vbtn">{{ vLoading && !failed ? '…' : '▶' }}</span>
+          <span class="vbtn"><template v-if="vLoading && !failed">…</template><AppIcon v-else name="play" :size="22" filled /></span>
           <span class="vlen num">{{ clock((media.durationMs ?? 0) / 1000) }}</span>
         </button>
         <span v-if="media.expiresAt" class="vexp small">{{ $t('Disappears in {h} h', { h: Math.max(1, Math.ceil((media.expiresAt - Date.now()) / 3600_000)) }) }}</span>

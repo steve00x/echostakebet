@@ -686,7 +686,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <template v-for="r in rows" :key="r.m.id">
           <div v-if="r.newDay" class="day small muted">{{ day(r.m.createdAt) }}</div>
           <div v-if="r.m.event?.type === 'pool_invite'" class="pinv card" :class="{ me: mine(r.m) }">
-            <span class="pi-ico" aria-hidden="true">🎱</span>
+            <span class="pi-ico" aria-hidden="true"><AppIcon name="pool" :size="22" /></span>
             <span class="pi-txt">
               <strong>{{ mine(r.m) ? $t('You sent a pool challenge') : $t('{a} challenged you to pool', { a: r.m.username ?? $t('Someone') }) }}</strong>
               <span class="small muted">{{ $t('Room code') }} <b class="num">{{ r.m.event.code }}</b> · {{ time(r.m.createdAt) }}</span>
@@ -752,11 +752,11 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <button v-for="e in EMOJI" :key="e" type="button" class="emo" @click="addEmoji(e)">{{ e }}</button>
       </div>
       <div v-if="camMenu" class="cam-menu card">
-        <button type="button" @click="camMenu = false; cameraInput?.click()">📷 {{ $t('Take a photo') }}</button>
-        <button type="button" @click="camMenu = false; videoCamInput?.click()">🎥 {{ $t('Record a video') }}</button>
+        <button type="button" @click="camMenu = false; cameraInput?.click()"><AppIcon name="camera" :size="16" class="ei" /> {{ $t('Take a photo') }}</button>
+        <button type="button" @click="camMenu = false; videoCamInput?.click()"><AppIcon name="video" :size="16" class="ei" /> {{ $t('Record a video') }}</button>
       </div>
       <div v-if="videoProgress !== null" class="vprog card" role="status">
-        <span>🎬 {{ videoProgress < 1 ? $t('Preparing video… {p}%', { p: Math.round(videoProgress * 100) }) : $t('Sending video… {p}%', { p: Math.round((sendPct ?? 0) * 100) }) }}</span>
+        <span><AppIcon name="video" :size="16" class="ei" /> {{ videoProgress < 1 ? $t('Preparing video… {p}%', { p: Math.round(videoProgress * 100) }) : $t('Sending video… {p}%', { p: Math.round((sendPct ?? 0) * 100) }) }}</span>
         <span class="vbar"><i :style="{ width: `${Math.round((sendPct ?? videoProgress) * 100)}%` }" /></span>
       </div>
       <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send(); emojiOpen = false">
@@ -825,7 +825,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
       <div class="walls">
         <button v-for="w in WALLPAPERS" :key="w.key" type="button" class="wp" :class="{ on: chatPrefs.wallpaper === w.key, locked: w.vip && !chatPrefs.vip }" @click="pickWall(w.key, w.vip)">
           <ChatWallpaper :kind="w.key" class="wp-art" />
-          <span class="wp-name">{{ w.vip ? '👑 ' : '' }}{{ $t(w.name) }}</span>
+          <span class="wp-name"><AppIcon v-if="w.vip" name="crown" :size="13" filled class="ei ei-gold" /> {{ $t(w.name) }}</span>
           <span v-if="chatPrefs.wallpaper === w.key" class="wp-tick" aria-hidden="true">✓</span>
         </button>
       </div>
@@ -835,7 +835,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
       <div v-if="conv" class="menu">
         <div class="cprefs">
           <button class="li" @click="conv.muted ? setPrefs({ mute: 'off' }) : (muteOpen = !muteOpen)">
-            <span aria-hidden="true">{{ conv.muted ? '🔔' : '🔕' }}</span> {{ conv.muted ? $t('Unmute') : $t('Mute notifications') }}
+            <AppIcon :name="conv.muted ? 'bell' : 'bell-off'" :size="18" /> {{ conv.muted ? $t('Unmute') : $t('Mute notifications') }}
             <span v-if="mutedLabel" class="small muted">· {{ mutedLabel }}</span>
           </button>
           <div v-if="muteOpen && !conv.muted" class="mute-opts">
@@ -843,8 +843,8 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: '1w' })">{{ $t('1 week') }}</button>
             <button class="btn btn-ghost btn-sm" @click="setPrefs({ mute: 'always' })">{{ $t('Always') }}</button>
           </div>
-          <button class="li" @click="setPrefs({ pinned: !conv.pinned })"><span aria-hidden="true">📌</span> {{ conv.pinned ? $t('Unpin chat') : $t('Pin to the top') }}</button>
-          <button class="li" @click="wallOpen = true"><span aria-hidden="true">🎨</span> {{ $t('Chat wallpaper') }}</button>
+          <button class="li" @click="setPrefs({ pinned: !conv.pinned })"><AppIcon name="pin" :size="18" /> {{ conv.pinned ? $t('Unpin chat') : $t('Pin to the top') }}</button>
+          <button class="li" @click="wallOpen = true"><AppIcon name="palette" :size="18" /> {{ $t('Chat wallpaper') }}</button>
           <button class="li" @click="setPrefs({ archived: !conv.archived })"><AppIcon name="download" :size="18" /> {{ conv.archived ? $t('Unarchive chat') : $t('Archive chat') }}</button>
         </div>
         <template v-if="conv.kind === 'group'">

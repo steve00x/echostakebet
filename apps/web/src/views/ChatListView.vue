@@ -274,7 +274,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
           <span v-if="c.kind === 'dm'" class="avw" :class="{ 'vip-frame': vipOf(c.other?.id) }"><PlayerAvatar :avatar="c.avatar" :size="46" /><OnlineDot :user-id="c.other?.id" :size="13" /></span>
           <GroupAvatar v-else :id="c.id" :photo-at="c.photoAt" :size="46" />
           <span class="mid">
-            <span class="top"><strong><span :class="{ 'vip-name': c.kind === 'dm' && vipOf(c.other?.id) }">{{ c.name }}</span><UserBadges v-if="c.kind === 'dm'" :user-id="c.other?.id" :size="14" /></strong><span class="small muted when"><span v-if="c.muted" class="flag" :title="$t('Muted')" :aria-label="$t('Muted')">🔕</span><span v-if="c.pinned" class="flag" :title="$t('Pinned')" :aria-label="$t('Pinned')">📌</span>{{ timeAgo(c.lastAt) }}</span></span>
+            <span class="top"><strong><span :class="{ 'vip-name': c.kind === 'dm' && vipOf(c.other?.id) }">{{ c.name }}</span><UserBadges v-if="c.kind === 'dm'" :user-id="c.other?.id" :size="14" /></strong><span class="small muted when"><span v-if="c.muted" class="flag" :title="$t('Muted')" :aria-label="$t('Muted')"><AppIcon name="bell-off" :size="14" /></span><span v-if="c.pinned" class="flag" :title="$t('Pinned')" :aria-label="$t('Pinned')"><AppIcon name="pin" :size="14" /></span>{{ timeAgo(c.lastAt) }}</span></span>
             <span class="small prev" :class="{ muted: !c.unread }">{{ c.other?.blocked ? $t('Blocked') : preview(c) }}</span>
           </span>
           <span v-if="c.unread" class="badge num">{{ c.unread > 99 ? '99+' : c.unread }}</span>

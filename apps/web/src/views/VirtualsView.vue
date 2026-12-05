@@ -337,7 +337,7 @@ watch(view, (v) => v === 'mine' && loadMine());
           </div>
         </div>
         <div v-if="ticker.length" class="ticker" aria-live="polite">
-          <span v-for="(g, i) in ticker" :key="i" class="small"><strong class="num">{{ g.minute }}'</strong> ⚽ {{ $t('Goal: {team}', { team: g.team }) }}</span>
+          <span v-for="(g, i) in ticker" :key="i" class="small"><strong class="num">{{ g.minute }}'</strong> <AppIcon name="soccer" :size="13" class="ei" /> {{ $t('Goal: {team}', { team: g.team }) }}</span>
         </div>
       </template>
     </section>

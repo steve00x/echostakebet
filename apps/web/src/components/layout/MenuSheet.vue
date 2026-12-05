@@ -82,7 +82,7 @@ const products = [
           <button class="li" @click="go('/notifications')"><AppIcon name="bell" :size="18" />{{ $t('Notifications') }}</button>
           <button class="li" @click="go('/account/bonuses')"><AppIcon name="gift" :size="18" />{{ $t('Bonuses & free bets') }}</button>
           <button class="li" @click="go('/account/referrals')"><AppIcon name="users" :size="18" />{{ $t('Refer a friend') }}</button>
-          <button class="li" @click="go('/vip')"><span aria-hidden="true">👑</span>{{ $t('VIP & badges') }}</button>
+          <button class="li" @click="go('/vip')"><AppIcon name="crown" :size="18" filled class="ei-gold" />{{ $t('VIP & badges') }}</button>
           <button class="li" @click="go('/account/alerts')"><AppIcon name="bell" :size="18" />{{ $t('Alerts') }}</button>
           <button class="li" @click="go('/account/transactions')"><AppIcon name="wallet" :size="18" />{{ $t('Transactions') }}</button>
           <button v-if="auth.user.role === 'admin'" class="li admin" @click="go('/admin')"><AppIcon name="shield" :size="18" />{{ $t('Admin console') }}</button>

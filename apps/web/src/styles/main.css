@@ -829,6 +829,16 @@ button.chip {
   }
 }
 
+/* Inline icons inside text (replacing emojis). */
+.ei {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.18em;
+}
+.ei-gold {
+  color: var(--gold);
+}
+
 /* The gold dot that flies from a tapped price to the betslip. */
 .slip-fly {
   position: fixed;

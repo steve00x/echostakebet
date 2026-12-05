@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '@/components/AppIcon.vue';
 // Post a status: text on a coloured background, or a photo with a caption.
 import { ref } from 'vue';
 import BottomSheet from '@/components/BottomSheet.vue';
@@ -76,8 +77,8 @@ async function postIt() {
   <BottomSheet v-model:open="open" :title="$t('New status')">
     <div class="sc">
       <div class="seg">
-        <button :class="{ on: mode === 'text' }" @click="mode = 'text'">✏️ {{ $t('Text') }}</button>
-        <button :class="{ on: mode === 'photo' }" @click="mode = 'photo'">📷 {{ $t('Photo / Video') }}</button>
+        <button :class="{ on: mode === 'text' }" @click="mode = 'text'"><AppIcon name="edit" :size="16" class="ei" /> {{ $t('Text') }}</button>
+        <button :class="{ on: mode === 'photo' }" @click="mode = 'photo'"><AppIcon name="camera" :size="16" class="ei" /> {{ $t('Photo / Video') }}</button>
       </div>
       <template v-if="mode === 'text'">
         <div class="preview" :style="{ background: STATUS_BGS[bg] }">
@@ -89,10 +90,10 @@ async function postIt() {
       </template>
       <template v-else>
         <input ref="fileInput" type="file" accept="image/*,video/*" class="sr-only" @change="pick" />
-        <div v-if="prep !== null" class="pickbox prep">🎬 {{ $t('Preparing video… {p}%', { p: Math.round(prep * 100) }) }}</div>
+        <div v-if="prep !== null" class="pickbox prep"><AppIcon name="video" :size="16" class="ei" /> {{ $t('Preparing video… {p}%', { p: Math.round(prep * 100) }) }}</div>
         <video v-else-if="video" :src="video.url" class="ph" controls playsinline @click.stop />
         <img v-else-if="photo" :src="photo.data" class="ph" alt="" @click="fileInput?.click()" />
-        <button v-else class="pickbox" @click="fileInput?.click()">📷 {{ $t('Choose a photo or video') }}</button>
+        <button v-else class="pickbox" @click="fileInput?.click()"><AppIcon name="camera" :size="22" class="ei" /> {{ $t('Choose a photo or video') }}</button>
         <button v-if="video || photo" class="btn btn-ghost btn-sm" @click="fileInput?.click()">{{ $t('Choose another') }}</button>
         <input v-model="caption" class="input" maxlength="300" :placeholder="$t('Add a caption (optional)')" />
       </template>

@@ -37,7 +37,7 @@ async function allow() {
 <template>
   <transition name="np">
     <div v-if="notifyPrompt.open" class="np card" role="dialog" :aria-label="$t('Allow notifications')">
-      <span class="np-ico" aria-hidden="true">🔔</span>
+      <span class="np-ico" aria-hidden="true"><AppIcon name="bell" :size="22" /></span>
       <div class="np-txt">
         <strong>{{ notifyPrompt.reason === 'call' ? $t("Don't miss calls") : $t('Never miss a call or message') }}</strong>
         <span class="small muted">{{ $t('Allow notifications so calls ring and messages arrive even when EchoStake is closed.') }}</span>
@@ -50,7 +50,7 @@ async function allow() {
   </transition>
   <transition name="np">
     <div v-if="notifyPrompt.tip" class="np card tip" role="dialog" :aria-label="$t('Make calls pop on screen')">
-      <span class="np-ico" aria-hidden="true">📲</span>
+      <span class="np-ico" aria-hidden="true"><AppIcon name="mobile" :size="22" /></span>
       <div class="np-txt">
         <strong>{{ $t('Make calls pop on screen') }}</strong>
         <ol class="small muted">

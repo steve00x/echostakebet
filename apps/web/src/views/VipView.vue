@@ -97,7 +97,7 @@ onMounted(() => {
 <template>
   <div class="page vip">
     <section class="hero card">
-      <div class="crown-big" aria-hidden="true">👑</div>
+      <div class="crown-big" aria-hidden="true"><AppIcon name="crown" :size="72" filled class="ei-gold crown-svg" /></div>
       <h1>{{ $t('EchoStake VIP') }}</h1>
       <p class="muted">{{ $t('A gold crown next to your name in chat, pool and friends lists.') }}</p>
       <div v-if="st" class="price">
@@ -111,10 +111,10 @@ onMounted(() => {
       </button>
       <p v-else-if="st" class="muted small">{{ $t('VIP membership is not available right now.') }}</p>
       <ul class="perks">
-        <li>👑 {{ $t('Gold crown next to your name') }}</li>
-        <li>✨ {{ $t('Your name in gold in chats and pool') }}</li>
-        <li>🟡 {{ $t('A gold ring and crown on your avatar') }}</li>
-        <li>🎱 {{ $t('The VIP Crown cue and VIP Royal Emerald cloth in Pool') }}</li>
+        <li><AppIcon name="crown" :size="16" filled class="ei ei-gold" /> {{ $t('Gold crown next to your name') }}</li>
+        <li><AppIcon name="sparkle" :size="16" class="ei ei-gold" /> {{ $t('Your name in gold in chats and pool') }}</li>
+        <li><AppIcon name="gem" :size="16" class="ei ei-gold" /> {{ $t('A gold ring and crown on your avatar') }}</li>
+        <li><AppIcon name="pool" :size="16" class="ei ei-gold" /> {{ $t('The VIP Crown cue and VIP Royal Emerald cloth in Pool') }}</li>
       </ul>
       <ul class="small muted terms">
         <li>{{ $t('Paid from your EchoStake wallet. Top up with M-Pesa first if needed.') }}</li>
@@ -125,8 +125,8 @@ onMounted(() => {
 
     <section class="card card-pad legend">
       <h2>{{ $t('Badges') }}</h2>
-      <p class="row"><span class="ic gold">👑</span> <span><strong>{{ $t('VIP member') }}</strong> · <span class="muted">{{ $t('players who joined VIP') }}</span></span></p>
-      <p class="row"><span class="ic blue">✔</span> <span><strong>{{ $t('Verified') }}</strong> · <span class="muted">{{ $t('EchoStake staff and accounts verified by the CEO') }}</span></span></p>
+      <p class="row"><span class="ic gold"><AppIcon name="crown" :size="18" filled class="ei ei-gold" /></span> <span><strong>{{ $t('VIP member') }}</strong> · <span class="muted">{{ $t('players who joined VIP') }}</span></span></p>
+      <p class="row"><span class="ic blue"><AppIcon name="check" :size="14" /></span> <span><strong>{{ $t('Verified') }}</strong> · <span class="muted">{{ $t('EchoStake staff and accounts verified by the CEO') }}</span></span></p>
       <p v-if="st?.verified" class="small ok">{{ $t('Your account has the blue tick.') }}</p>
     </section>
 
@@ -137,7 +137,7 @@ onMounted(() => {
       <div v-for="h in found" :key="`f${h.id}`" class="hrow">
         <span class="hn"><strong>{{ nameOf(h) }}</strong><UserBadges :user-id="h.id" /></span>
         <span class="acts">
-          <button class="btn btn-ghost btn-sm" @click="setBadge(h, { vipDays: 30 })">👑 +30 {{ $t('days') }}</button>
+          <button class="btn btn-ghost btn-sm" @click="setBadge(h, { vipDays: 30 })"><AppIcon name="crown" :size="14" filled class="ei ei-gold" /> +30 {{ $t('days') }}</button>
           <button v-if="!h.staff" class="btn btn-ghost btn-sm" @click="setBadge(h, { verified: !h.verified })">{{ h.verified ? $t('Remove tick') : $t('Give blue tick') }}</button>
         </span>
       </div>

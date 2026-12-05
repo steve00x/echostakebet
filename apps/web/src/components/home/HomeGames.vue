@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '@/components/AppIcon.vue';
 // Home games row: category tabs with counts and a scrollable row of game tiles.
 import { computed, ref } from 'vue';
 import GameArt, { type ArtKey } from './GameArt.vue';
@@ -41,7 +42,7 @@ const shown = computed(() => (cat.value === 'all' ? TILES : TILES.filter((t) => 
         <span class="art">
           <GameArt :game="g.art" />
           <span class="sheen" aria-hidden="true" />
-          <span v-if="g.badge" class="badge" :class="g.badge.toLowerCase()">{{ g.badge === 'HOT' ? '🔥 ' : '' }}{{ $t(g.badge) }}</span>
+          <span v-if="g.badge" class="badge" :class="g.badge.toLowerCase()"><AppIcon v-if="g.badge === 'HOT'" name="fire" :size="11" class="ei" />{{ $t(g.badge) }}</span>
         </span>
         <strong>{{ $t(g.name) }}</strong>
         <span class="small muted">{{ $t(g.sub) }}</span>

@@ -48,7 +48,7 @@ const status = () =>
       <!-- Video: their picture fills the screen; yours sits in the corner (mirrored, like a mirror). -->
       <video v-if="showVideo" ref="remoteEl" class="remote" :class="{ show: calls.phase === 'active' && !!calls.remoteStream }" autoplay playsinline />
       <video v-if="showVideo && calls.localStream" ref="localEl" class="local" :class="{ mirror: calls.facing === 'user', off: !calls.cameraOn, big: calls.phase !== 'active' }" autoplay playsinline muted />
-      <p class="brand small">🔒 {{ calls.isVideo ? $t('EchoStake video call') : $t('EchoStake voice call') }}</p>
+      <p class="brand small"><AppIcon name="lock" :size="13" class="ei" /> {{ calls.isVideo ? $t('EchoStake video call') : $t('EchoStake voice call') }}</p>
       <div v-if="!(showVideo && calls.phase === 'active')" class="who">
         <span class="ring" :class="{ pulse: calls.phase === 'incoming' || calls.phase === 'outgoing' }">
           <PlayerAvatar :avatar="calls.peer.avatar" :size="112" />

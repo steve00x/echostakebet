@@ -295,7 +295,7 @@ const spinLabel = computed(() => {
       <canvas ref="canvas" class="cv" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" />
       <template v-if="!showcase">
         <transition name="rp">
-          <button v-if="canReplay && !moving" type="button" class="replay" @click="replay">▶ {{ $t('Replay') }}</button>
+          <button v-if="canReplay && !moving" type="button" class="replay" @click="replay"><AppIcon name="play" :size="12" filled class="ei" /> {{ $t('Replay') }}</button>
         </transition>
         <span v-if="replaying" class="replay-tag small" role="status">{{ $t('Replay · slow motion') }}</span>
         <div class="views" role="group" :aria-label="$t('Camera')">

@@ -113,12 +113,12 @@ async function joinRoom() {
   }
 }
 const modes = computed(() => [
-  { key: 'quick', title: t('Quick Match'), sub: t('Matched in seconds, against a player or EchoBot'), icon: '⚡', click: () => go('/pool/quick', 'quick') },
-  { key: 'friends', title: t('Play with Friends'), sub: t('Private room with a code to share'), icon: '🤝', click: () => (needLogin() ? null : (friendsOpen.value = true)) },
-  { key: 'tour', title: t('Tournaments'), sub: t('8-player knockout cups, win coins and the crown'), icon: '👑', click: () => router.push('/pool/tournaments') },
-  { key: 'practice', title: t('Practice Mode'), sub: t('Free play with aiming help and shot stats'), icon: '🎯', click: () => router.push('/pool/practice') },
-  { key: 'board', title: t('Leaderboard'), sub: t('Daily, weekly and all-time rankings'), icon: '🏆', click: () => router.push('/pool/leaderboard') },
-  { key: 'cues', title: t('Cue Collection'), sub: t('Cues, cloths and ball sets to unlock'), icon: '✨', click: () => router.push('/pool/cues') },
+  { key: 'quick', title: t('Quick Match'), sub: t('Matched in seconds, against a player or EchoBot'), icon: 'bolt', click: () => go('/pool/quick', 'quick') },
+  { key: 'friends', title: t('Play with Friends'), sub: t('Private room with a code to share'), icon: 'users', click: () => (needLogin() ? null : (friendsOpen.value = true)) },
+  { key: 'tour', title: t('Tournaments'), sub: t('8-player knockout cups, win coins and the crown'), icon: 'crown', click: () => router.push('/pool/tournaments') },
+  { key: 'practice', title: t('Practice Mode'), sub: t('Free play with aiming help and shot stats'), icon: 'target', click: () => router.push('/pool/practice') },
+  { key: 'board', title: t('Leaderboard'), sub: t('Daily, weekly and all-time rankings'), icon: 'trophy', click: () => router.push('/pool/leaderboard') },
+  { key: 'cues', title: t('Cue Collection'), sub: t('Cues, cloths and ball sets to unlock'), icon: 'sparkle', click: () => router.push('/pool/cues') },
 ]);
 const ago = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);
 // VIP members get a gold name and a crown frame.
@@ -150,10 +150,10 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
               <span class="xpbar"><span :style="{ width: `${levelProgress * 100}%` }" /></span>
             </span>
             <span class="chips small">
-              <span class="chip-g">🪙 <b class="num">{{ p.coins.toLocaleString() }}</b></span>
-              <span class="chip-g">⭐ <b class="num">{{ p.rating }}</b></span>
+              <span class="chip-g"><AppIcon name="coin" :size="16" class="ei ei-gold" /> <b class="num">{{ p.coins.toLocaleString() }}</b></span>
+              <span class="chip-g"><AppIcon name="star" :size="15" filled class="ei ei-gold" /> <b class="num">{{ p.rating }}</b></span>
               <span class="chip-g">{{ p.wins }}W · {{ p.losses }}L</span>
-              <span v-if="p.streak >= 2" class="chip-g hot">🔥 {{ p.streak }}</span>
+              <span v-if="p.streak >= 2" class="chip-g hot"><AppIcon name="fire" :size="14" class="ei" /> {{ p.streak }}</span>
             </span>
           </div>
         </div>
@@ -181,7 +181,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 
     <section class="modes">
       <button v-for="m in modes" :key="m.key" class="mode" :class="m.key" :disabled="busy === m.key" @click="m.click()">
-        <span class="mi">{{ m.icon }}</span>
+        <span class="mi"><AppIcon :name="m.icon" :size="24" :filled="m.icon === 'crown'" /></span>
         <span class="mt"><strong>{{ m.title }}</strong><span class="small">{{ m.sub }}</span></span>
         <AppIcon name="chevron-right" :size="18" class="mc" />
       </button>
@@ -210,7 +210,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             :title="!f.username && !f.chat ? $t('They need a username first') : ''"
             @click="challenge(f)"
           >
-            🎱 {{ $t('Challenge') }}
+            <AppIcon name="pool" :size="16" class="ei" /> {{ $t('Challenge') }}
           </button>
         </li>
       </ul>
@@ -549,6 +549,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
   background: radial-gradient(circle at 35% 30%, rgba(214, 180, 106, 0.35), rgba(16, 20, 18, 0.6));
   border: 1px solid rgba(214, 180, 106, 0.35);
   font-size: 24px;
+  color: var(--gold);
 }
 .mt {
   flex: 1;
