@@ -1,6 +1,7 @@
 import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
 import { callsTick, relayTarget } from './services/calls.ts';
+import { pruneStatuses } from './services/status.ts';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
@@ -144,6 +145,15 @@ const poolTimer = setInterval(() => {
   }
 }, 1000);
 poolTimer.unref?.();
+// Status: clear out old statuses and their photos (hourly).
+const statusTimer = setInterval(() => {
+  try {
+    pruneStatuses(db);
+  } catch (e) {
+    console.error('[status] prune failed', e);
+  }
+}, 3600_000);
+statusTimer.unref?.();
 crash.start();
 virtuals.start();
 feed?.start();

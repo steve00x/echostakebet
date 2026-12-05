@@ -452,7 +452,41 @@ function migrate(db: DB): void {
   db.exec('CREATE INDEX IF NOT EXISTS chat_calls_caller ON chat_calls(caller_id, started_at)');
   db.exec('CREATE INDEX IF NOT EXISTS chat_calls_status ON chat_calls(status)');
   addColumn('chat_calls', 'video', 'INTEGER NOT NULL DEFAULT 0');
+  // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
+  addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
+  // Status: 24-hour photo or text posts for your private-chat contacts.
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_statuses (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+    body TEXT,
+    bg TEXT NOT NULL DEFAULT 'emerald',
+    mime TEXT,
+    data BLOB,
+    width INTEGER,
+    height INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    removed_at INTEGER,
+    removed_by INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_statuses_user ON chat_statuses(user_id, expires_at)');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_status_views (
+    status_id INTEGER NOT NULL REFERENCES chat_statuses(id),
+    viewer_id INTEGER NOT NULL REFERENCES users(id),
+    viewed_at INTEGER NOT NULL,
+    PRIMARY KEY (status_id, viewer_id)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_status_reports (
+    id INTEGER PRIMARY KEY,
+    status_id INTEGER NOT NULL REFERENCES chat_statuses(id),
+    reporter_id INTEGER,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    created_at INTEGER NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),

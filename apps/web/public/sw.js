@@ -3,7 +3,7 @@
 // v5: drops copies of ngrok's warning page that v4 could have saved as the app.
 // v9: drops HTML pages an older server sent in place of new scripts.
 // v10: drops saved pages whose security policy blocked chat photos and voice notes.
-const VERSION = 'es-v10';
+const VERSION = 'es-v11';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];
@@ -144,13 +144,35 @@ self.addEventListener('push', (e) => {
   } catch {
     /* plain-text or empty push */
   }
+  // An incoming call: a heads-up alert with Answer and Decline that rings (vibrates) and stays until acted on.
+  if (data.type === 'call') {
+    e.waitUntil(
+      self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: data.tag,
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [600, 300, 600, 300, 600, 300, 600, 300, 600],
+        actions: [
+          { action: 'decline', title: 'Decline' },
+          { action: 'answer', title: 'Answer' },
+        ],
+        data: { url: data.url, type: 'call', callId: data.callId, token: data.token },
+      }),
+    );
+    return;
+  }
+  // The call ended unanswered: replace the ringing alert (same tag) with a missed-call one.
   e.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: data.tag,
-      renotify: true,
+      renotify: data.type !== 'call-end',
       data: { url: data.url },
     }),
   );
@@ -158,7 +180,22 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  const d = e.notification.data || {};
+  // Decline from the call alert: end the call without opening the app.
+  if (d.type === 'call' && e.action === 'decline') {
+    e.waitUntil(
+      fetch('/api/v1/calls/' + d.callId + '/decline-alert', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'ngrok-skip-browser-warning': '1' },
+        body: JSON.stringify({ token: d.token }),
+      }).catch(() => undefined),
+    );
+    return;
+  }
+  // Answer (or tapping the alert): open the app on the call; "answer" picks it up straight away.
+  let target = d.url || '/';
+  if (d.type === 'call' && e.action === 'answer') target += (target.includes('?') ? '&' : '?') + 'answer=1';
+  const url = new URL(target, self.location.origin).href;
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       for (const c of list) {

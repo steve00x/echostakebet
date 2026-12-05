@@ -7,6 +7,8 @@ import { useRoute, useRouter } from 'vue-router';
 import AppRail from './components/layout/AppRail.vue';
 import TopBar from './components/layout/TopBar.vue';
 import CallOverlay from './components/chat/CallOverlay.vue';
+import NotifyPrompt from './components/NotifyPrompt.vue';
+import { askForNotifications, keepSubscribed } from './utils/pushSetup';
 import { useCalls } from './stores/calls';
 import BottomNav from './components/layout/BottomNav.vue';
 import MenuSheet from './components/layout/MenuSheet.vue';
@@ -34,7 +36,13 @@ const route = useRoute();
 // nearly empty page behind the game (just the footer) for a moment.
 // Voice calls: start listening once logged in.
 const calls = useCalls();
-watch(() => auth.loggedIn, (on) => on && calls.init(), { immediate: true });
+watch(() => auth.loggedIn, (on) => {
+  if (!on) return;
+  calls.init();
+  void keepSubscribed(); // allowed before: make sure this phone still gets alerts
+}, { immediate: true });
+// Opening chat: offer to turn on alerts (once, then not for a week after "Not now").
+watch(() => route.path, (p) => auth.loggedIn && p.startsWith('/chat') && setTimeout(() => askForNotifications('chat'), 1500), { immediate: true });
 const instantSwap = ref(false);
 const router = useRouter();
 // On first load the page waits for the login check and its code; until then show
@@ -152,6 +160,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <WalletSheet />
     <HelpChat v-if="!immersive" />
     <CallOverlay />
+    <NotifyPrompt />
     <ToastStack />
   </div>
 </template>

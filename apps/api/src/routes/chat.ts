@@ -6,7 +6,10 @@ import { parse } from '../lib/validate.ts';
 import { requireUser } from '../lib/http.ts';
 import { badRequest } from '../lib/errors.ts';
 import { presenceFor } from '../services/presence.ts';
-import { answerCall, currentCall, endCall, reportCall, startCall } from '../services/calls.ts';
+import {
+  deleteStatus, postStatus, reportStatus, replyToStatus, staffDismissStatusReport, staffRemoveStatus, staffStatusReports, statusFeed, statusImage, statusViewers, viewStatus,
+} from '../services/status.ts';
+import { answerCall, currentCall, declineFromAlert, endCall, reportCall, startCall } from '../services/calls.ts';
 import {
   acceptChatTerms, addMembers, setChatPrefs, setWallpaper, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
@@ -46,10 +49,44 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     setChatPrefs(db, userId, convId, parse(z.object({ mute: z.enum(['8h', '1w', 'always', 'off']).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional() }), req.body));
     return { conversation: conversation(db, userId, convId) };
   });
+  // ---- Status: 24-hour posts for your private-chat contacts ----
+  app.get('/status', async (req) => statusFeed(db, await me(req)));
+  app.post('/status', { bodyLimit: 1_200_000, ...limited(10) }, async (req) => {
+    const b = parse(z.object({
+      kind: z.enum(['text', 'image']), body: z.string().max(400).optional(), bg: z.string().max(20).optional(),
+      data: z.string().max(1_100_000).optional(), width: z.number().int().positive().max(4096).optional(), height: z.number().int().positive().max(4096).optional(),
+    }), req.body);
+    return { status: postStatus(db, await me(req), b) };
+  });
+  app.get('/status/:id/image', async (req, reply) => {
+    const f = statusImage(db, await me(req), parse(id, req.params).id);
+    reply.header('cache-control', 'private, max-age=3600').header('x-content-type-options', 'nosniff').type(f.mime);
+    return reply.send(Buffer.from(f.data));
+  });
+  app.post('/status/:id/view', async (req) => {
+    viewStatus(db, await me(req), parse(id, req.params).id);
+    return { ok: true };
+  });
+  app.get('/status/:id/viewers', async (req) => ({ viewers: statusViewers(db, await me(req), parse(id, req.params).id) }));
+  app.post('/status/:id/reply', limited(20), async (req) => replyToStatus(db, await me(req), parse(id, req.params).id, parse(z.object({ body: z.string().trim().min(1).max(1000) }), req.body).body));
+  app.delete('/status/:id', async (req) => {
+    deleteStatus(db, await me(req), parse(id, req.params).id);
+    return { ok: true };
+  });
+  app.post('/status/:id/report', limited(10), async (req) => {
+    reportStatus(db, await me(req), parse(id, req.params).id, parse(z.object({ reason: z.string().max(300) }), req.body).reason, req.ip);
+    return { ok: true };
+  });
+
   // ---- Voice calls (private chats only) ----
   app.post('/chat/:id/call', limited(10), async (req) => {
     const b = parse(z.object({ video: z.boolean().optional() }), req.body ?? {});
     return startCall(db, await me(req), parse(id, req.params).id, Date.now(), !!b.video);
+  });
+  // Decline from the phone's call alert (no login; the alert carries the call's one-time secret).
+  app.post('/calls/:id/decline-alert', limited(20), async (req) => {
+    declineFromAlert(db, parse(id, req.params).id, parse(z.object({ token: z.string().min(16).max(64) }), req.body).token);
+    return { ok: true };
   });
   app.get('/calls/current', async (req) => currentCall(db, await me(req)));
   app.post('/calls/:id/answer', async (req) => answerCall(db, await me(req), parse(id, req.params).id));
@@ -181,6 +218,21 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/chat/:id/invite-code', async (req) => ({ code: newInviteCode(db, await me(req), parse(id, req.params).id) }));
 
   // ---- Staff: CEO and Directors (the 'chat' permission, enforced for all /admin routes) ----
+  // Status moderation (same 'chat' permission as all /admin/chat routes).
+  app.get('/admin/chat/statuses', async (req) => ({ reports: staffStatusReports(db, parse(z.object({ status: z.enum(['open', 'closed']).default('open') }), req.query).status === 'open') }));
+  app.get('/admin/chat/statuses/:id/image', async (req, reply) => {
+    const f = statusImage(db, await me(req), parse(id, req.params).id, true);
+    reply.header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').type(f.mime);
+    return reply.send(Buffer.from(f.data));
+  });
+  app.post('/admin/chat/statuses/:id/remove', async (req) => {
+    staffRemoveStatus(db, await me(req), parse(id, req.params).id, req.ip);
+    return { ok: true };
+  });
+  app.post('/admin/chat/status-reports/:id/dismiss', async (req) => {
+    staffDismissStatusReport(db, await me(req), parse(id, req.params).id, req.ip);
+    return { ok: true };
+  });
   app.get('/admin/chat/reports', async (req) => ({ reports: staffReports(db, parse(z.object({ status: z.enum(['open', 'closed']).default('open') }), req.query).status) }));
   app.get('/admin/chat/flags', async (req) => ({ flags: staffFlags(db, parse(z.object({ status: z.enum(['open', 'closed']).default('open') }), req.query).status) }));
   app.post('/admin/chat/flags/:id/close', async (req) => {

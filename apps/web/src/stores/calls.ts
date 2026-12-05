@@ -8,6 +8,7 @@ import { useLive } from './live';
 import { useAuth } from './auth';
 import { useUi } from './ui';
 import { t } from '@/i18n';
+import { askForNotifications } from '@/utils/pushSetup';
 
 export interface CallPerson { id: number; username: string; avatar: string }
 export interface CallDTO {
@@ -118,7 +119,12 @@ export const useCalls = defineStore('calls', () => {
           call.value = r.call;
           if (r.call.status === 'ringing' && r.call.callee.id === me.value) {
             phase.value = 'incoming';
-            ring(true);
+            // Opened with "Answer" from the phone's call alert: pick it up straight away.
+            const q = new URLSearchParams(location.search);
+            if (q.get('answer') === '1' && Number(q.get('call')) === r.call.id) {
+              history.replaceState(history.state, '', location.pathname);
+              void answer();
+            } else ring(true);
           }
         }
       })
@@ -347,6 +353,8 @@ export const useCalls = defineStore('calls', () => {
   function dismiss() {
     phase.value = 'idle';
     call.value = null;
+    // After a call: if alerts are not allowed yet, offer them (so calls reach you when the app is closed).
+    askForNotifications('call');
   }
 
   return { phase, call, peer, muted, timer, endedText, localStream, remoteStream, cameraOn, facing, isVideo, init, start, answer, hangUp, toggleMute, toggleCamera, flipCamera, report, dismiss };

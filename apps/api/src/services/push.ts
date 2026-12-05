@@ -73,25 +73,25 @@ export function wantsPush(prefs: AlertPrefs, kind: string) {
   return true; // system messages
 }
 
-export type PushSender = (sub: webpush.PushSubscription, payload: string) => Promise<unknown>;
+export type PushSender = (sub: webpush.PushSubscription, payload: string, opts?: { urgent?: boolean; ttl?: number }) => Promise<unknown>;
 
 /** Sends a notification to every device the player enabled. Dead subscriptions are removed. */
 export async function sendPush(
-  db: DB, userId: number, n: { kind: string; title: string; body: string; link: string | null; tag?: string },
-  send: PushSender = (sub, payload) => {
+  db: DB, userId: number, n: { kind: string; title: string; body: string; link: string | null; tag?: string; extra?: Record<string, unknown>; urgent?: boolean; ttl?: number },
+  send: PushSender = (sub, payload, opts) => {
     const k = vapidKeys(db);
     const subject = config.brand.supportEmail ? `mailto:${config.brand.supportEmail}` : config.publicBaseUrl || 'mailto:support@echostake.invalid';
-    return webpush.sendNotification(sub, payload, { vapidDetails: { subject, publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 3600 });
+    return webpush.sendNotification(sub, payload, { vapidDetails: { subject, publicKey: k.publicKey, privateKey: k.privateKey }, TTL: opts?.ttl ?? 3600, ...(opts?.urgent ? { urgency: 'high' as const } : {}) });
   },
 ) {
   if (!wantsPush(getPrefs(db, userId), n.kind)) return 0;
   const subs = all(db, 'SELECT * FROM push_subscriptions WHERE user_id = ?', userId);
-  const payload = JSON.stringify({ title: n.title, body: n.body, url: n.link ?? '/notifications', tag: n.tag ?? n.kind });
+  const payload = JSON.stringify({ title: n.title, body: n.body, url: n.link ?? '/notifications', tag: n.tag ?? n.kind, ...(n.extra ?? {}) });
   let sent = 0;
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+        await send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { urgent: n.urgent, ttl: n.ttl });
         sent++;
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;

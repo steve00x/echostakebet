@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, onBeforeUnmount } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue';
 import { ApiError, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { t } from '@/i18n';
+import { enablePush, showTestAlert } from '@/utils/pushSetup';
 
 interface Prefs { pushBets: boolean; pushMatches: boolean; pushPromos: boolean; smsWins: boolean; pushChat: boolean; pushChatPreview: boolean }
 
@@ -27,15 +28,6 @@ const TOGGLES: { key: keyof Prefs; title: string; text: string; icon: string }[]
   { key: 'smsWins', title: 'SMS when a bet wins', text: 'A text message to your phone number, even without data.', icon: 'phone' },
 ];
 
-async function registration() {
-  return (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register('/sw.js'));
-}
-
-const keyBytes = (b64: string) => {
-  const s = (b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-};
-
 onMounted(async () => {
   try {
     const r = await get<{ prefs: Prefs; devices: number; publicKey: string }>('/alerts');
@@ -53,27 +45,52 @@ onMounted(async () => {
 
 async function enable() {
   if (!supported) return;
+  refreshPermission();
+  // Still blocked (by Chrome or by Android): the phone won't even ask, so say where to fix it.
+  if (Notification.permission === 'denied') {
+    ui.toast(t('Still blocked. In Chrome: lock icon → Permissions → Notifications → Allow. In phone Settings: Chrome → Notifications → this site → Allow. Then reload.'), 'error');
+    return;
+  }
   busy.value = true;
   try {
-    permission.value = await Notification.requestPermission();
-    if (permission.value !== 'granted') {
-      ui.toast(t('Notifications are blocked. Allow them in your browser settings for this site.'), 'error');
+    const r = await enablePush();
+    permission.value = Notification.permission;
+    if (r.result !== 'on') {
+      // 'default' = the request was dismissed or Chrome quietly declined it (look for a bell in the address bar).
+      ui.toast(Notification.permission === 'default' ? t('No answer to the request. If Chrome shows a bell in the address bar, tap it and choose Allow.') : t('Notifications are blocked. Allow them in your browser settings for this site.'), 'error');
       return;
     }
-    const reg = await registration();
-    await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey.value) });
-    const r = await post<{ devices: number }>('/push/subscribe', sub.toJSON());
-    devices.value = r.devices;
+    if (r.devices !== undefined) devices.value = r.devices;
     thisDevice.value = true;
     ui.toast(t('Notifications are on for this device'), 'success');
+    void showTestAlert(t('EchoStake alerts are on ✅'), t('Press and hold this notification, tap Settings, and turn on "Pop on screen" so calls appear over your screen.'));
   } catch (e) {
-    ui.toast(e instanceof ApiError ? e.message : t('Could not turn on notifications on this device'), 'error');
+    // Show the real reason, so a problem can be fixed.
+    const why = e instanceof ApiError ? e.message : e instanceof Error ? e.message : '';
+    ui.toast(why ? `${t('Could not turn on notifications on this device')}: ${why}` : t('Could not turn on notifications on this device'), 'error');
   } finally {
     busy.value = false;
   }
 }
 
+/** Keep the permission up to date (e.g. after allowing notifications in the browser's settings). */
+function refreshPermission() {
+  if (supported) permission.value = Notification.permission;
+}
+onMounted(() => {
+  window.addEventListener('focus', refreshPermission);
+  document.addEventListener('visibilitychange', refreshPermission);
+  void navigator.permissions?.query({ name: 'notifications' as PermissionName }).then((st) => (st.onchange = refreshPermission)).catch(() => undefined);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshPermission);
+  document.removeEventListener('visibilitychange', refreshPermission);
+});
+
+async function testAlert() {
+  const ok = await showTestAlert(t('EchoStake test alert'), t('Press and hold this notification, tap Settings, and turn on "Pop on screen".'));
+  if (!ok) ui.toast(t('Allow notifications first'), 'error');
+}
 async function disable() {
   busy.value = true;
   try {
@@ -118,10 +135,12 @@ async function toggle(key: keyof Prefs) {
           <template v-else-if="thisDevice">{{ $t('On. You will get alerts even when EchoStake is closed.') }}</template>
           <template v-else>{{ $t('Get bet results and kick-off reminders even when EchoStake is closed.') }}</template>
         </p>
+        <p v-if="supported" class="small muted">{{ $t('Status on this phone') }}: <strong>{{ permission === 'granted' ? $t('Allowed') : permission === 'denied' ? $t('Blocked') : $t('Not asked yet') }}</strong></p>
         <p v-if="devices" class="small muted">{{ $t('Devices with notifications on: {n}', { n: devices }) }}</p>
       </div>
-      <button v-if="supported && !thisDevice" class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy || permission === 'denied'" @click="enable">{{ $t('Turn on') }}</button>
+      <button v-if="supported && !thisDevice" class="btn btn-primary btn-sm" :aria-busy="busy" :disabled="busy" @click="enable">{{ $t('Turn on') }}</button>
       <button v-else-if="thisDevice" class="btn btn-ghost btn-sm" :disabled="busy" @click="disable">{{ $t('Turn off') }}</button>
+      <button v-if="thisDevice" class="btn btn-ghost btn-sm" @click="testAlert">{{ $t('Send a test alert') }}</button>
     </section>
 
     <SkeletonBlock v-if="!prefs" :rows="4" :height="56" />

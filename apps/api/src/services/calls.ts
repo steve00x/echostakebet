@@ -8,7 +8,7 @@
 //  - brand-new accounts can't call yet (settings.callsMinAccountHours);
 //  - a few calls per hour at most; a player already on a call is busy;
 //  - either side can report a call afterwards: it goes straight to moderators.
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound, tooMany } from '../lib/errors.ts';
 import { bus } from '../lib/events.ts';
@@ -105,11 +105,17 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
   return tx(db, () => {
     if (live(db, callerId, now)) throw conflict('IN_CALL', 'You are already on a call');
     if (live(db, other.id as number, now)) throw conflict('BUSY', `${other.username} is on another call`);
-    const { id } = run(db, "INSERT INTO chat_calls (conversation_id, caller_id, callee_id, status, started_at, video) VALUES (?, ?, ?, 'ringing', ?, ?)", convId, callerId, other.id, now, video ? 1 : 0);
+    const token = randomBytes(16).toString('hex');
+    const { id } = run(db, "INSERT INTO chat_calls (conversation_id, caller_id, callee_id, status, started_at, video, push_token) VALUES (?, ?, ?, 'ringing', ?, ?, ?)", convId, callerId, other.id, now, video ? 1 : 0, token);
     const call = callDTO(db, getCall(db, id)!);
     bus.publish('call', { userIds: [other.id as number], event: 'call:incoming', payload: call });
     // Their phone rings even when the app is closed (as a notification).
-    sendPush(db, other.id as number, { kind: 'chat', title: video ? `📹 ${me.username} is video calling you` : `📞 ${me.username} is calling you`, body: 'Tap to answer on EchoStake', link: `/chat/${convId}?call=${id}`, tag: `call-${id}` }).catch(() => undefined);
+    // A heads-up call alert with Answer and Decline, sent as urgent and short-lived (it's useless after the ring).
+    sendPush(db, other.id as number, {
+      kind: 'chat', title: video ? `📹 ${me.username} is video calling you` : `📞 ${me.username} is calling you`, body: 'EchoStake call · tap Answer',
+      link: `/chat/${convId}?call=${id}`, tag: `call-${id}`, urgent: true, ttl: Math.ceil(RING_MS / 1000),
+      extra: { type: 'call', callId: id, token, video },
+    }).catch(() => undefined);
     return { call, ice: iceServers(callerId, now) };
   });
 }
@@ -138,6 +144,13 @@ function finish(db: DB, c: Row, status: 'ended' | 'missed' | 'declined', by: num
   const call = callDTO(db, getCall(db, c.id as number)!);
   const others = [c.caller_id as number, c.callee_id as number].filter((id) => id !== by);
   bus.publish('call', { userIds: others, event: 'call:ended', payload: call });
+  if (status === 'missed') {
+    // Replace the ringing call alert on their phone with a missed-call one.
+    sendPush(db, c.callee_id as number, {
+      kind: 'chat', title: `Missed ${call.video ? 'video ' : ''}call from ${call.caller.username}`, body: 'Tap to open the chat and call back',
+      link: `/chat/${c.conversation_id}`, tag: `call-${c.id}`, extra: { type: 'call-end', callId: c.id },
+    }).catch(() => undefined);
+  }
   if (status === 'missed') notify(db, c.callee_id as number, { kind: 'system', title: `Missed ${call.video ? 'video ' : ''}call from ${call.caller.username}`, body: 'Open the chat to call back.', link: `/chat/${c.conversation_id}` }, now);
 }
 
@@ -147,6 +160,14 @@ export function endCall(db: DB, userId: number, callId: number, now = Date.now()
   if (c.status === 'ringing') finish(db, c, c.callee_id === userId ? 'declined' : 'missed', userId, now);
   else if (c.status === 'active') finish(db, c, 'ended', userId, now);
   return callDTO(db, getCall(db, callId)!);
+}
+
+/** "Decline" tapped on the phone's call alert (no login: the call's one-time secret proves it's the callee's alert). */
+export function declineFromAlert(db: DB, callId: number, token: string, now = Date.now()) {
+  const c = getCall(db, callId);
+  const ok = !!c?.push_token && token.length === (c.push_token as string).length && timingSafeEqual(Buffer.from(token), Buffer.from(c.push_token as string));
+  if (!c || !ok) throw notFound('Call not found');
+  if (c.status === 'ringing') finish(db, c, 'declined', c.callee_id as number, now);
 }
 
 /** Unanswered calls become missed; forgotten calls are closed. Run every second. */

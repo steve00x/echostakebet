@@ -127,3 +127,33 @@ describe('mute, pin and archive', () => {
     expect((await req(a.token, 'PUT', `/chat/${ids[5]}/prefs`, { pinned: true })).statusCode).toBe(409);
   });
 });
+
+describe('call alerts on the phone', () => {
+  it('a call sends an Answer/Decline alert; Decline works from the alert; an unanswered call turns it into a missed call', async () => {
+    const { t, req, a, b, dm, flush } = await setup();
+    const { updateSettings } = await import('../src/services/settings.ts');
+    const { callsTick, RING_MS } = await import('../src/services/calls.ts');
+    updateSettings(t.db, { callsMinAccountHours: 0 });
+    sent.length = 0;
+    const call = (await req(a.token, 'POST', `/chat/${dm}/call`)).json().call;
+    await flush();
+    const alert = sent.find((s) => s.endpoint.endsWith('/Baraka'))!.payload as unknown as { type: string; callId: number; token: string; tag: string; title: string };
+    expect(alert).toMatchObject({ type: 'call', callId: call.id, tag: `call-${call.id}`, title: '📞 Amina is calling you' });
+    expect(alert.token).toMatch(/^[a-f0-9]{32}$/);
+
+    // Decline straight from the alert (no login): a wrong secret is refused, the right one ends the call.
+    const decline = (token: string) => t.app.inject({ method: 'POST', url: `/api/v1/calls/${call.id}/decline-alert`, payload: { token } });
+    expect((await decline('0'.repeat(32))).statusCode).toBe(404);
+    expect((await decline(alert.token)).statusCode).toBe(200);
+    expect((await req(a.token, 'GET', '/calls/current')).json().call).toBeNull();
+
+    // Unanswered: the ringing alert becomes a missed-call alert (same tag, so it replaces it).
+    sent.length = 0;
+    const c2 = (await req(a.token, 'POST', `/chat/${dm}/call`)).json().call;
+    callsTick(t.db, c2.startedAt + RING_MS + 1);
+    await flush();
+    const missed = sent.filter((s) => s.endpoint.endsWith('/Baraka')).at(-1)!.payload as unknown as { type: string; tag: string; title: string };
+    expect(missed).toMatchObject({ type: 'call-end', tag: `call-${c2.id}`, title: 'Missed call from Amina' });
+    void b;
+  });
+});
