@@ -25,6 +25,7 @@ const replyText = ref('');
 const viewersOpen = ref(false);
 const viewers = ref<(StatusPerson & { viewedAt: number })[]>([]);
 const DURATION = 6000;
+const vidEl = ref<HTMLVideoElement | null>(null);
 let raf = 0;
 let last = 0;
 
@@ -35,7 +36,7 @@ async function show() {
   const s = cur.value;
   if (!s) return;
   if (!props.mine) void status.markSeen(s.id);
-  if (s.kind === 'image') img.value = await blobUrl(`/status/${s.id}/image`);
+  if (s.kind !== 'text') img.value = await blobUrl(`/status/${s.id}/image`);
 }
 function next() {
   if (i.value < props.items.length - 1) i.value++;
@@ -52,6 +53,16 @@ const tick = (ts: number) => {
   raf = requestAnimationFrame(tick);
   const dt = last ? ts - last : 0;
   last = ts;
+  if (cur.value?.kind === 'video') {
+    // Video: the progress follows the clip; it moves on when the clip ends.
+    const v = vidEl.value;
+    if (v) {
+      if ((paused.value || viewersOpen.value) && !v.paused) v.pause();
+      else if (!paused.value && !viewersOpen.value && v.paused && !v.ended) void v.play().catch(() => undefined);
+      if (v.duration) progress.value = v.currentTime / v.duration;
+    }
+    return;
+  }
   if (paused.value || viewersOpen.value || (cur.value?.kind === 'image' && !img.value)) return;
   progress.value += dt / DURATION;
   if (progress.value >= 1) next();
@@ -110,6 +121,11 @@ async function report() {
     <!-- the status -->
     <div class="stage" :style="cur.kind === 'text' ? { background: STATUS_BGS[cur.bg] ?? STATUS_BGS.emerald } : {}" @pointerdown="paused = true" @pointerup="paused = false; tap($event)" @pointercancel="paused = false">
       <p v-if="cur.kind === 'text'" class="txt">{{ cur.body }}</p>
+      <template v-else-if="cur.kind === 'video'">
+        <video v-if="img" ref="vidEl" :src="img" class="photo" autoplay playsinline @ended="next" />
+        <div v-else class="loading" />
+        <p v-if="cur.body" class="cap">{{ cur.body }}</p>
+      </template>
       <template v-else>
         <img v-if="img" :src="img" class="photo" alt="" />
         <div v-else class="loading" />

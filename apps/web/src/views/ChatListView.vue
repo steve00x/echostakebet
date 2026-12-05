@@ -24,7 +24,7 @@ interface Status { enabled: boolean; hasUsername: boolean; accepted: boolean; ba
 interface Conv {
   id: number; kind: 'dm' | 'group'; name: string; avatar: string | null; photoAt?: number | null; members: number; unread: number; lastAt: number;
   muted?: boolean; pinned?: boolean; archived?: boolean;
-  other: { id: number; blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | null; from: string | null; mine: boolean } | null;
+  other: { id: number; blocked: boolean } | null; last: { body: string | null; event?: boolean; media?: 'image' | 'audio' | 'video' | null; from: string | null; mine: boolean } | null;
 }
 /** A search result: `name` is the username, or a masked number for someone without one. */
 interface Found { id: number; username: string | null; name: string; avatar: string; onChat: boolean }
@@ -195,7 +195,7 @@ const preview = (c: Conv) => {
   if (c.last.body === null) return t('Message deleted');
   if (c.last.event) return c.last.body ?? '';
   const who = c.last.mine ? t('You') + ': ' : c.kind === 'group' && c.last.from ? c.last.from + ': ' : '';
-  const what = c.last.media === 'image' ? `📷 ${c.last.body || t('Photo')}` : c.last.media === 'audio' ? `🎤 ${t('Voice note')}` : c.last.body;
+  const what = c.last.media === 'image' ? `📷 ${c.last.body || t('Photo')}` : c.last.media === 'audio' ? `🎤 ${t('Voice note')}` : c.last.media === 'video' ? `🎬 ${c.last.body || t('Video')}` : c.last.body;
   return who + what;
 };
 const dateTime = (ts: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' }).format(ts);

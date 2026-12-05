@@ -6,7 +6,7 @@ import AppIcon from '../AppIcon.vue';
 import { mediaUrl } from '@/utils/chatMedia';
 
 const props = withDefaults(
-  defineProps<{ media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null }; mine?: boolean; base?: string }>(),
+  defineProps<{ media: { id: number; kind: 'image' | 'audio' | 'video'; durationMs: number | null; width: number | null; height: number | null; expired?: boolean; expiresAt?: number | null }; mine?: boolean; base?: string }>(),
   { mine: false, base: '/chat/media' },
 );
 const url = ref<string | null>(null);
@@ -20,6 +20,8 @@ async function load() {
   else failed.value = true;
 }
 onMounted(() => {
+  // Videos load only when tapped (they're big: no surprise data use).
+  if (props.media.kind === 'video') return;
   // Voice notes load straight away (small); photos when they scroll into view.
   if (props.media.kind === 'audio' || typeof IntersectionObserver === 'undefined') return void load();
   seen = new IntersectionObserver((e) => {
@@ -35,6 +37,7 @@ onBeforeUnmount(() => {
   audio.value?.pause();
 });
 
+const vLoading = ref(false);
 // ---- Photo ----
 const ratio = computed(() => (props.media.width && props.media.height ? `${props.media.width} / ${props.media.height}` : '4 / 3'));
 const full = ref(false);
@@ -76,6 +79,17 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
         </div>
       </Teleport>
     </template>
+    <template v-else-if="media.kind === 'video'">
+      <span v-if="media.expired" class="vid gone">🎬 {{ $t('Video expired') }}</span>
+      <span v-else class="vid" :style="{ aspectRatio: ratio }">
+        <video v-if="url" :src="url" controls playsinline autoplay class="vplay" @click.stop />
+        <button v-else type="button" class="vtap" :aria-label="$t('Play video')" @click.stop="vLoading = true; load()">
+          <span class="vbtn">{{ vLoading && !failed ? '…' : '▶' }}</span>
+          <span class="vlen num">{{ clock((media.durationMs ?? 0) / 1000) }}</span>
+        </button>
+        <span v-if="media.expiresAt" class="vexp small">{{ $t('Disappears in {h} h', { h: Math.max(1, Math.ceil((media.expiresAt - Date.now()) / 3600_000)) }) }}</span>
+      </span>
+    </template>
     <template v-else>
       <button type="button" class="play" :disabled="!url" :aria-label="playing ? $t('Pause') : $t('Play voice note')" @click.stop="toggle">
         <svg v-if="!playing" viewBox="0 0 24 24" width="18" height="18"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
@@ -93,6 +107,70 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 <style scoped>
 .cm {
   display: block;
+}
+.vid {
+  position: relative;
+  display: block;
+  width: min(240px, 62vw);
+  max-height: 360px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+.vid.gone {
+  aspect-ratio: auto;
+  padding: 14px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-style: italic;
+}
+.vplay {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.vtap {
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: radial-gradient(circle at 50% 40%, #173a2b, #050706);
+  color: #fff;
+  cursor: pointer;
+}
+.vbtn {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--gold-grad);
+  color: #15110a;
+  font-size: 22px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.vlen {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+}
+.vexp {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #e6c987;
+  pointer-events: none;
 }
 .ph {
   display: block;

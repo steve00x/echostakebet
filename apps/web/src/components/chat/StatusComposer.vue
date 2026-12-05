@@ -5,7 +5,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import { ApiError } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { STATUS_BGS, useStatus } from '@/stores/status';
-import { shrinkPhoto } from '@/utils/chatMedia';
+import { prepareVideo, shrinkPhoto } from '@/utils/chatMedia';
 import { t } from '@/i18n';
 
 const open = defineModel<boolean>('open', { default: false });
@@ -15,6 +15,8 @@ const mode = ref<'text' | 'photo'>('text');
 const text = ref('');
 const bg = ref('emerald');
 const photo = ref<{ data: string; width: number; height: number } | null>(null);
+const video = ref<{ data: string; width: number; height: number; durationMs: number } | null>(null);
+const prep = ref<number | null>(null);
 const caption = ref('');
 const busy = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -23,8 +25,22 @@ async function pick(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0];
   (e.target as HTMLInputElement).value = '';
   if (!f) return;
-  if (!f.type.startsWith('image/')) return ui.toast(t('Choose a photo'), 'error');
+  if (f.type.startsWith('video/')) {
+    photo.value = null;
+    prep.value = 0;
+    try {
+      video.value = await prepareVideo(f, (k) => (prep.value = k));
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      ui.toast(m === 'TOO_LONG' ? t('Videos can be up to 30 seconds') : m === 'TOO_BIG' ? t('That video is too big. Try a shorter one.') : t('That video could not be used. Try another one.'), 'error');
+    } finally {
+      prep.value = null;
+    }
+    return;
+  }
+  if (!f.type.startsWith('image/')) return ui.toast(t('Choose a photo or video'), 'error');
   try {
+    video.value = null;
     photo.value = await shrinkPhoto(f);
   } catch {
     ui.toast(t('That photo could not be used. Try another one.'), 'error');
@@ -37,13 +53,15 @@ async function postIt() {
       if (!text.value.trim()) return;
       await status.postText(text.value.trim(), bg.value);
     } else {
-      if (!photo.value) return;
-      await status.postPhoto(photo.value.data, photo.value.width, photo.value.height, caption.value.trim());
+      if (video.value) await status.postVideo(video.value.data, video.value.width, video.value.height, video.value.durationMs, caption.value.trim());
+      else if (photo.value) await status.postPhoto(photo.value.data, photo.value.width, photo.value.height, caption.value.trim());
+      else return;
     }
     ui.toast(t('Status posted. It disappears after 24 hours.'), 'success');
     text.value = '';
     caption.value = '';
     photo.value = null;
+    video.value = null;
     open.value = false;
   } catch (e) {
     ui.toast(e instanceof ApiError ? e.message : t('Could not post your status'), 'error');
@@ -58,7 +76,7 @@ async function postIt() {
     <div class="sc">
       <div class="seg">
         <button :class="{ on: mode === 'text' }" @click="mode = 'text'">✏️ {{ $t('Text') }}</button>
-        <button :class="{ on: mode === 'photo' }" @click="mode = 'photo'">📷 {{ $t('Photo') }}</button>
+        <button :class="{ on: mode === 'photo' }" @click="mode = 'photo'">📷 {{ $t('Photo / Video') }}</button>
       </div>
       <template v-if="mode === 'text'">
         <div class="preview" :style="{ background: STATUS_BGS[bg] }">
@@ -69,13 +87,16 @@ async function postIt() {
         </div>
       </template>
       <template v-else>
-        <input ref="fileInput" type="file" accept="image/*" class="sr-only" @change="pick" />
-        <button v-if="!photo" class="pickbox" @click="fileInput?.click()">📷 {{ $t('Choose a photo') }}</button>
-        <img v-else :src="photo.data" class="ph" alt="" @click="fileInput?.click()" />
+        <input ref="fileInput" type="file" accept="image/*,video/*" class="sr-only" @change="pick" />
+        <div v-if="prep !== null" class="pickbox prep">🎬 {{ $t('Preparing video… {p}%', { p: Math.round(prep * 100) }) }}</div>
+        <video v-else-if="video" :src="video.data" class="ph" controls playsinline @click.stop />
+        <img v-else-if="photo" :src="photo.data" class="ph" alt="" @click="fileInput?.click()" />
+        <button v-else class="pickbox" @click="fileInput?.click()">📷 {{ $t('Choose a photo or video') }}</button>
+        <button v-if="video || photo" class="btn btn-ghost btn-sm" @click="fileInput?.click()">{{ $t('Choose another') }}</button>
         <input v-model="caption" class="input" maxlength="300" :placeholder="$t('Add a caption (optional)')" />
       </template>
       <p class="small muted">{{ $t('Only people you chat with privately can see it. Statuses are moderated and disappear after 24 hours.') }}</p>
-      <button class="btn btn-primary btn-block" :disabled="busy || (mode === 'text' ? !text.trim() : !photo)" @click="postIt">{{ $t('Post status') }}</button>
+      <button class="btn btn-primary btn-block" :disabled="busy || prep !== null || (mode === 'text' ? !text.trim() : !photo && !video)" @click="postIt">{{ $t('Post status') }}</button>
     </div>
   </BottomSheet>
 </template>
@@ -149,6 +170,11 @@ async function postIt() {
   border: 2px dashed rgba(214, 180, 106, 0.5);
   background: rgba(214, 180, 106, 0.06);
   color: var(--text);
+  font-weight: 800;
+}
+.prep {
+  display: grid;
+  place-items: center;
   font-weight: 800;
 }
 .ph {

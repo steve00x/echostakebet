@@ -4,7 +4,7 @@ import { ref } from 'vue';
 import { del, get, post } from '@/api/client';
 
 export interface StatusItem {
-  id: number; kind: 'text' | 'image'; body: string | null; bg: string; width: number | null; height: number | null;
+  id: number; kind: 'text' | 'image' | 'video'; body: string | null; bg: string; width: number | null; height: number | null;
   createdAt: number; expiresAt: number; seen: boolean; views: number | null;
 }
 export interface StatusPerson { id: number; username: string; avatar: string }
@@ -32,6 +32,10 @@ export const useStatus = defineStore('status', () => {
     await post('/status', { kind: 'image', data, width, height, body });
     await load();
   }
+  async function postVideo(data: string, width: number, height: number, durationMs: number, body: string) {
+    await post('/status', { kind: 'video', data, width, height, durationMs, body });
+    await load();
+  }
   async function markSeen(id: number) {
     for (const g of contacts.value) {
       const s = g.statuses.find((x) => x.id === id);
@@ -49,7 +53,7 @@ export const useStatus = defineStore('status', () => {
     await del(`/status/${id}`);
     await load();
   }
-  return { mine, contacts, loaded, load, postText, postPhoto, markSeen, reply, viewers, report, remove };
+  return { mine, contacts, loaded, load, postText, postPhoto, postVideo, markSeen, reply, viewers, report, remove };
 });
 
 /** Background styles for text statuses (same keys as the server). */

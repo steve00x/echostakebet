@@ -16,7 +16,7 @@ import { useChatPrefs } from '@/stores/chatPrefs';
 import { WALLPAPERS } from '@shared/wallpapers';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
-import { blobToDataUrl, recordingType, shrinkPhoto } from '@/utils/chatMedia';
+import { blobToDataUrl, prepareVideo, recordingType, shrinkPhoto } from '@/utils/chatMedia';
 import { ApiError, del, get, patch, post, put } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
@@ -192,7 +192,8 @@ async function pickPhoto(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0];
   (e.target as HTMLInputElement).value = '';
   if (!file) return;
-  if (!file.type.startsWith('image/')) return ui.toast(t('Choose a photo'), 'error');
+  if (file.type.startsWith('video/')) return void sendVideo(file);
+  if (!file.type.startsWith('image/')) return ui.toast(t('Choose a photo or video'), 'error');
   try {
     photo.value = await shrinkPhoto(file);
     caption.value = text.value.trim();
@@ -214,6 +215,27 @@ async function upload(payload: object) {
     uploading.value = false;
   }
 }
+// ---- Video clips (up to 30 s; shrunk on the phone if needed; gone after 72 hours) ----
+const videoProgress = ref<number | null>(null);
+async function sendVideo(file: File) {
+  videoProgress.value = 0;
+  try {
+    const v = await prepareVideo(file, (k) => (videoProgress.value = k));
+    const ok = await upload({ kind: 'video', data: v.data, width: v.width, height: v.height, durationMs: v.durationMs, caption: text.value.trim() || undefined, replyTo: replyTo.value?.id ?? null });
+    if (ok) {
+      replyTo.value = null;
+      text.value = '';
+    }
+  } catch (e) {
+    const m = e instanceof Error ? e.message : '';
+    ui.toast(m === 'TOO_LONG' ? t('Videos can be up to 30 seconds') : m === 'TOO_BIG' ? t('That video is too big. Try a shorter one.') : t('That video could not be used. Try another one.'), 'error');
+  } finally {
+    videoProgress.value = null;
+  }
+}
+const camMenu = ref(false);
+const videoCamInput = ref<HTMLInputElement | null>(null);
+
 async function sendPhoto() {
   if (!photo.value) return;
   const ok = await upload({ kind: 'image', data: photo.value.data, width: photo.value.width, height: photo.value.height, caption: caption.value.trim() || undefined, replyTo: replyTo.value?.id ?? null });
@@ -384,7 +406,7 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener('resize', keepBottom);
   window.removeEventListener('resize', keepBottom);
 });
-const quoteText = (r: NonNullable<ChatMessage['reply']>) => (r.deleted ? t('Message deleted') : r.body || (r.media === 'image' ? t('Photo') : r.media === 'audio' ? t('Voice note') : ''));
+const quoteText = (r: NonNullable<ChatMessage['reply']>) => (r.deleted ? t('Message deleted') : r.body || (r.media === 'image' ? t('Photo') : r.media === 'audio' ? t('Voice note') : r.media === 'video' ? t('Video') : ''));
 async function removeMsg(m: ChatMessage) {
   try {
     await del(`/chat/messages/${m.id}`);
@@ -704,16 +726,25 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <span class="cb-ico"><AppIcon :name="editingMsg ? 'edit' : 'chat'" :size="15" /></span>
         <span class="cb-txt">
           <strong>{{ editingMsg ? $t('Editing message') : $t('Replying to {n}', { n: replyTo?.username ?? '' }) }}</strong>
-          <span class="muted">{{ editingMsg ? editingMsg.body : replyTo?.body || (replyTo?.media?.kind === 'image' ? $t('Photo') : $t('Voice note')) }}</span>
+          <span class="muted">{{ editingMsg ? editingMsg.body : replyTo?.body || (replyTo?.media?.kind === 'image' ? $t('Photo') : replyTo?.media?.kind === 'video' ? $t('Video') : $t('Voice note')) }}</span>
         </span>
         <button type="button" class="icon" :aria-label="$t('Cancel')" @click="cancelCompose"><AppIcon name="close" :size="16" /></button>
       </div>
       <div v-if="emojiOpen && !rec" class="emojis card" role="dialog" :aria-label="$t('Emoji')">
         <button v-for="e in EMOJI" :key="e" type="button" class="emo" @click="addEmoji(e)">{{ e }}</button>
       </div>
+      <div v-if="camMenu" class="cam-menu card">
+        <button type="button" @click="camMenu = false; cameraInput?.click()">📷 {{ $t('Take a photo') }}</button>
+        <button type="button" @click="camMenu = false; videoCamInput?.click()">🎥 {{ $t('Record a video') }}</button>
+      </div>
+      <div v-if="videoProgress !== null" class="vprog card" role="status">
+        <span>🎬 {{ videoProgress < 1 ? $t('Preparing video… {p}%', { p: Math.round(videoProgress * 100) }) : $t('Sending video…') }}</span>
+        <span class="vbar"><i :style="{ width: `${Math.round(videoProgress * 100)}%` }" /></span>
+      </div>
       <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send(); emojiOpen = false">
-        <input ref="photoInput" type="file" accept="image/*" class="sr-only" @change="pickPhoto" />
+        <input ref="photoInput" type="file" accept="image/*,video/*" class="sr-only" @change="pickPhoto" />
         <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="sr-only" @change="pickPhoto" />
+        <input ref="videoCamInput" type="file" accept="video/*" capture="environment" class="sr-only" @change="pickPhoto" />
         <button type="button" class="icon attach" :disabled="uploading" :aria-label="$t('Attach a photo')" :title="$t('Attach a photo')" @click="photoInput?.click()">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" /></svg>
         </button>
@@ -722,7 +753,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
           <button type="button" class="icon emo-btn" :class="{ on: emojiOpen }" :aria-label="$t('Emoji')" :aria-expanded="emojiOpen" @click="emojiOpen = !emojiOpen">
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><circle cx="9" cy="10" r=".6" fill="currentColor" /><circle cx="15" cy="10" r=".6" fill="currentColor" /></svg>
           </button>
-          <button type="button" class="icon cam-btn" :disabled="uploading" :aria-label="$t('Take a photo')" :title="$t('Take a photo')" @click="cameraInput?.click()">
+          <button type="button" class="icon cam-btn" :disabled="uploading" :aria-label="$t('Camera')" :title="$t('Camera')" @click="camMenu = !camMenu">
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3" /><circle cx="12" cy="13" r="3.5" /><path d="M8.5 6l1.5-2h4l1.5 2" /></svg>
           </button>
         </div>
@@ -1819,5 +1850,39 @@ h3 {
 }
 .wp-note {
   margin: 12px 0 0;
+}
+.cam-menu,
+.vprog {
+  display: flex;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid rgba(214, 180, 106, 0.4);
+}
+.cam-menu button {
+  flex: 1;
+  min-height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+}
+.vprog {
+  flex-direction: column;
+  font-weight: 700;
+}
+.vbar {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.vbar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #39dda0, #d6b46a);
 }
 </style>

@@ -18,10 +18,10 @@ export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
   id: number; conversationId: number; userId: number; username: string | null; avatar: string;
   body: string | null; deleted: boolean; createdAt: number; hidden?: boolean; edited?: boolean;
-  media: { id: number; kind: 'image' | 'audio'; durationMs: number | null; width: number | null; height: number | null } | null;
+  media: { id: number; kind: 'image' | 'audio' | 'video'; durationMs: number | null; width: number | null; height: number | null; expired?: boolean; expiresAt?: number | null } | null;
   /** A group notice ("Bea added Dee") instead of a message. */
   event?: ChatEvent | null;
-  reply?: { id: number; username: string | null; body: string | null; media: 'image' | 'audio' | null; deleted: boolean } | null;
+  reply?: { id: number; username: string | null; body: string | null; media: 'image' | 'audio' | 'video' | null; deleted: boolean } | null;
   reactions?: Reaction[];
 }
 
