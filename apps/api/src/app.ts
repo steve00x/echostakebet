@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { config } from './config.ts';
 import { AppError, forbidden } from './lib/errors.ts';
 import { MONEY_COUNTRIES } from '../../../packages/shared/phone.ts';
-import { pageMeta, renderIndex } from './lib/seo.ts';
+import { linkBase, pageMeta, renderIndex } from './lib/seo.ts';
 import type { AppContext } from './context.ts';
 import { authRoutes } from './routes/auth.ts';
 import { publicRoutes } from './routes/public.ts';
@@ -139,7 +139,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
     };
     // "/" is a folder to the file server, so the home page has its own route.
     app.get('/', (req, reply) =>
-      reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(renderIndex(page(), pageMeta(ctx.db, req.url), req.url, config.publicBaseUrl)),
+      reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(renderIndex(page(), pageMeta(ctx.db, req.url), req.url, linkBase(req.headers, config.publicBaseUrl))),
     );
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/') || req.method !== 'GET') {
@@ -151,7 +151,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}) {
       if (path.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(path)) {
         return reply.status(404).header('cache-control', 'no-store').type('text/plain; charset=utf-8').send('Not found');
       }
-      const html = renderIndex(page(), pageMeta(ctx.db, req.url), req.url, config.publicBaseUrl);
+      const html = renderIndex(page(), pageMeta(ctx.db, req.url), req.url, linkBase(req.headers, config.publicBaseUrl));
       return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(html);
     });
   } else {

@@ -81,6 +81,21 @@ export function pageMeta(db: DB, path: string): PageMeta {
   return STATIC[p] ?? DEFAULT;
 }
 
+/**
+ * The address link previews point at: the one the visitor actually opened (the dev tunnel,
+ * ngrok, or the real domain), so the preview picture loads from a working address. Only
+ * the configured public address and known tunnel hosts are trusted; anything else falls
+ * back to PUBLIC_BASE_URL (which stays the M-Pesa callback address either way).
+ */
+export function linkBase(headers: Record<string, string | string[] | undefined>, publicBaseUrl: string): string {
+  const raw = headers['x-forwarded-host'] ?? headers.host;
+  const host = String(Array.isArray(raw) ? raw[0] : (raw ?? '')).split(',')[0]!.trim().toLowerCase();
+  if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) return publicBaseUrl;
+  const configured = publicBaseUrl.replace(/^https?:\/\//, '').toLowerCase();
+  const trusted = host === configured || /\.(devtunnels\.ms|ngrok-free\.dev|ngrok-free\.app|ngrok\.app|ngrok\.io)$/.test(host);
+  return trusted ? `https://${host}` : publicBaseUrl;
+}
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Writes the page's tags into the index.html template. */
