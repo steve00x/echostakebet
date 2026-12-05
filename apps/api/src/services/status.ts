@@ -8,7 +8,7 @@ import { avatarOf } from '../../../../packages/shared/avatars.ts';
 import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
 import { alertAdmins } from './admin-alerts.ts';
-import { chatUser, sendMessage, MEDIA_LIMITS, sniffMedia } from './chat.ts';
+import { chatUser, sendMessage, MEDIA_LIMITS, sniffMedia, videoMime } from './chat.ts';
 import { flagReasons, isNewAccount, LINK } from './chat-safety.ts';
 
 export const STATUS_LIFE_MS = 24 * 3600_000;
@@ -43,7 +43,7 @@ function canSee(db: DB, viewerId: number, s: Row, now: number) {
 
 export function postStatus(
   db: DB, userId: number,
-  input: { kind: 'text' | 'image'; body?: string; bg?: string; data?: string; width?: number; height?: number },
+  input: { kind: 'text' | 'image' | 'video'; body?: string; bg?: string; data?: string; width?: number; height?: number; durationMs?: number },
   now = Date.now(),
 ) {
   const me = chatUser(db, userId, now);
@@ -52,18 +52,24 @@ export function postStatus(
   const today = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_statuses WHERE user_id = ? AND created_at > ?', userId, now - 24 * 3600_000)!.n);
   if (today >= STATUS_LIMITS.perDay) throw tooMany(`You can post up to ${STATUS_LIMITS.perDay} statuses a day`);
   const fresh = isNewAccount(me.created_at as number, getSettings(db).chatNewAccountMinutes, now);
-  if (fresh && input.kind === 'image') throw forbidden('NEW_ACCOUNT', 'New accounts can post photo statuses after their first hour.');
+  if (fresh && input.kind !== 'text') throw forbidden('NEW_ACCOUNT', 'New accounts can post photo and video statuses after their first hour.');
   if (fresh && LINK.test(body)) throw forbidden('NEW_ACCOUNT', 'New accounts can post links after their first hour.');
   let bytes: Buffer | null = null;
   let mime: string | null = null;
-  if (input.kind === 'image') {
+  if (input.kind !== 'text') {
     const b64 = (input.data ?? '').replace(/^data:[a-z]+\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i, '');
-    if (!b64 || !/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw badRequest('INVALID_FILE', 'That photo could not be read');
+    if (!b64 || !/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw badRequest('INVALID_FILE', 'That file could not be read');
     bytes = Buffer.from(b64, 'base64');
-    const real = sniffMedia(bytes);
-    if (!real || real.kind !== 'image') throw badRequest('INVALID_FILE', 'Post a JPG, PNG or WebP photo');
-    if (bytes.length > MEDIA_LIMITS.imageBytes) throw badRequest('TOO_BIG', 'That photo is too big');
-    mime = real.mime;
+    if (input.kind === 'image') {
+      const real = sniffMedia(bytes);
+      if (!real || real.kind !== 'image') throw badRequest('INVALID_FILE', 'Post a JPG, PNG or WebP photo');
+      if (bytes.length > MEDIA_LIMITS.imageBytes) throw badRequest('TOO_BIG', 'That photo is too big');
+      mime = real.mime;
+    } else {
+      mime = videoMime(bytes);
+      if (!mime) throw badRequest('INVALID_FILE', 'Post an MP4 or WebM video');
+      if (bytes.length > MEDIA_LIMITS.videoBytes) throw badRequest('TOO_BIG', 'That video is too big. Keep it under 30 seconds.');
+    }
   }
   const bg = (STATUS_BACKGROUNDS as readonly string[]).includes(input.bg ?? '') ? input.bg! : 'emerald';
   const dim = (n?: number) => (n && n > 0 && n <= 4096 ? Math.round(n) : null);
@@ -88,7 +94,7 @@ function statusDTO(db: DB, s: Row, viewerId: number, now: number) {
   const mine = s.user_id === viewerId;
   return {
     id: s.id as number,
-    kind: s.kind as 'text' | 'image',
+    kind: s.kind as 'text' | 'image' | 'video',
     body: (s.body ?? null) as string | null,
     bg: s.bg as StatusBg,
     width: (s.width ?? null) as number | null,
@@ -134,7 +140,7 @@ export function statusFeed(db: DB, userId: number, now = Date.now()) {
 /** The photo of a status (to its author, a contact who may see it, or staff). */
 export function statusImage(db: DB, viewerId: number, statusId: number, staff = false, now = Date.now()) {
   const s = one(db, 'SELECT * FROM chat_statuses WHERE id = ?', statusId);
-  if (!s || s.kind !== 'image' || !s.data || (!staff && !canSee(db, viewerId, s, now))) throw notFound('Not found');
+  if (!s || s.kind === 'text' || !s.data || (!staff && !canSee(db, viewerId, s, now))) throw notFound('Not found');
   return { mime: s.mime as string, data: s.data as Uint8Array };
 }
 
@@ -159,7 +165,7 @@ export function replyToStatus(db: DB, userId: number, statusId: number, text: st
   const key = [userId, s.user_id as number].sort((a, b) => a - b).join(':');
   const conv = one(db, 'SELECT id FROM chat_conversations WHERE dm_key = ?', key);
   if (!conv) throw notFound('Status not found');
-  const about = s.kind === 'image' ? '📷 Photo' : `"${String(s.body ?? '').slice(0, 60)}"`;
+  const about = s.kind === 'image' ? '📷 Photo' : s.kind === 'video' ? '🎬 Video' : `"${String(s.body ?? '').slice(0, 60)}"`;
   return { conversationId: conv.id as number, message: sendMessage(db, userId, conv.id as number, `↪️ Status ${about}\n${text}`, now) };
 }
 

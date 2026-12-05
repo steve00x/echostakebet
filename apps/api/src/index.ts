@@ -2,6 +2,7 @@ import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
 import { callsTick, relayTarget } from './services/calls.ts';
 import { pruneStatuses } from './services/status.ts';
+import { pruneChatVideos } from './services/chat.ts';
 import { assertConfig, config } from './config.ts';
 import { one, openDb } from './db.ts';
 import { getPrefs, sendPush } from './services/push.ts';
@@ -149,6 +150,7 @@ poolTimer.unref?.();
 const statusTimer = setInterval(() => {
   try {
     pruneStatuses(db);
+    pruneChatVideos(db);
   } catch (e) {
     console.error('[status] prune failed', e);
   }

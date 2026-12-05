@@ -90,3 +90,37 @@ describe('status', () => {
     expect((await feed(b.token)).contacts[0].statuses.map((x: { id: number }) => x.id)).toEqual([bad.id]);
   });
 });
+
+describe('video clips', () => {
+  // A tiny WebM header and an MP4 ("ftyp") header: enough to be recognised as video containers.
+  const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200, 1)]);
+  const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(200, 2)]);
+
+  it('a video in chat plays for members, then expires after 72 hours and its file is cleared', async () => {
+    const { t, req, a, b, c, dm } = await setup();
+    const { VIDEO_KEEP_MS, pruneChatVideos } = await import('../src/services/chat.ts');
+    const msg = (await req(a.token, 'POST', `/chat/${dm}/media`, { kind: 'video', data: WEBM.toString('base64'), durationMs: 12_000, width: 480, height: 640 })).json().message;
+    expect(msg.media).toMatchObject({ kind: 'video', durationMs: 12_000, expired: false });
+    expect(msg.media.expiresAt - Date.now()).toBeGreaterThan(VIDEO_KEEP_MS - 60_000);
+    expect((await req(b.token, 'GET', `/chat/media/${msg.media.id}`)).statusCode).toBe(200);
+    expect((await req(c.token, 'GET', `/chat/media/${msg.media.id}`)).statusCode).toBe(404); // not a member
+    // Not a real video container: refused.
+    expect((await req(a.token, 'POST', `/chat/${dm}/media`, { kind: 'video', data: Buffer.alloc(300, 7).toString('base64') })).statusCode).toBe(400);
+    // 72 hours later: expired for everyone, and the hourly clean-up deletes the file.
+    run(t.db, 'UPDATE chat_media SET expires_at = ? WHERE id = ?', Date.now() - 1000, msg.media.id);
+    expect((await req(b.token, 'GET', `/chat/media/${msg.media.id}`)).statusCode).toBe(404);
+    const list = (await req(b.token, 'GET', `/chat/${dm}/messages`)).json().messages;
+    expect(list.find((m: { id: number }) => m.id === msg.id).media.expired).toBe(true);
+    pruneChatVideos(t.db);
+    expect(one(t.db, 'SELECT size FROM chat_media WHERE id = ?', msg.media.id)!.size).toBe(0);
+  });
+
+  it('video statuses work like photo ones (24 hours, contacts only)', async () => {
+    const { req, a, b, c } = await setup();
+    const s = (await req(a.token, 'POST', '/status', { kind: 'video', data: MP4.toString('base64'), durationMs: 9000, body: 'Goal!' })).json().status;
+    expect(s).toMatchObject({ kind: 'video', body: 'Goal!' });
+    expect(s.expiresAt - s.createdAt).toBe(STATUS_LIFE_MS);
+    expect((await req(b.token, 'GET', `/status/${s.id}/image`)).headers['content-type']).toMatch(/^video\/mp4/);
+    expect((await req(c.token, 'GET', `/status/${s.id}/image`)).statusCode).toBe(404);
+  });
+});

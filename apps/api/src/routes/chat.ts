@@ -51,10 +51,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
   // ---- Status: 24-hour posts for your private-chat contacts ----
   app.get('/status', async (req) => statusFeed(db, await me(req)));
-  app.post('/status', { bodyLimit: 1_200_000, ...limited(10) }, async (req) => {
+  app.post('/status', { bodyLimit: 13_000_000, ...limited(10) }, async (req) => {
     const b = parse(z.object({
-      kind: z.enum(['text', 'image']), body: z.string().max(400).optional(), bg: z.string().max(20).optional(),
-      data: z.string().max(1_100_000).optional(), width: z.number().int().positive().max(4096).optional(), height: z.number().int().positive().max(4096).optional(),
+      kind: z.enum(['text', 'image', 'video']), body: z.string().max(400).optional(), bg: z.string().max(20).optional(),
+      durationMs: z.number().int().min(0).max(31_000).optional(),
+      data: z.string().max(12_800_000).optional(), width: z.number().int().positive().max(4096).optional(), height: z.number().int().positive().max(4096).optional(),
     }), req.body);
     return { status: postStatus(db, await me(req), b) };
   });
@@ -146,11 +147,11 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { message: sendMessage(db, await me(req), parse(id, req.params).id, b.body, Date.now(), b.replyTo) };
   });
   // Photos and voice notes: the file travels as base64 in JSON (resized / recorded small on the phone).
-  app.post('/chat/:id/media', { bodyLimit: 1_800_000, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/chat/:id/media', { bodyLimit: 13_000_000, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const b = parse(
       z.object({
-        kind: z.enum(['image', 'audio']),
-        data: z.string().min(16).max(1_700_000),
+        kind: z.enum(['image', 'audio', 'video']),
+        data: z.string().min(16).max(12_800_000),
         caption: z.string().max(2000).optional(),
         replyTo: z.number().int().positive().nullable().optional(),
         durationMs: z.number().int().min(0).max(120_000).optional(),

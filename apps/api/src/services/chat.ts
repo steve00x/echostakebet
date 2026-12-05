@@ -238,7 +238,7 @@ function conversationDTO(db: DB, c: Row, me: number) {
     pinned: !!c.pinned_at,
     archived: c.archived === 1,
     lastAt: (c.last_message_at ?? c.created_at) as number,
-    last: last ? { body: last.deleted_at ? null : last.event ? eventText(JSON.parse(last.event), last.username) : (last.body as string), event: !!last.event, media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | null), from: last.username as string | null, mine: last.user_id === me } : null,
+    last: last ? { body: last.deleted_at ? null : last.event ? eventText(JSON.parse(last.event), last.username) : (last.body as string), event: !!last.event, media: last.deleted_at ? null : ((last.media_kind ?? null) as 'image' | 'audio' | 'video' | null), from: last.username as string | null, mine: last.user_id === me } : null,
   };
 }
 
@@ -646,19 +646,25 @@ function messageDTO(m: Row, staff = false) {
         id: m.reply_to as number,
         username: (m.reply_username ?? null) as string | null,
         body: m.reply_deleted ? null : String(m.reply_body ?? '').slice(0, 160),
-        media: m.reply_deleted ? null : ((m.reply_media ?? null) as 'image' | 'audio' | null),
+        media: m.reply_deleted ? null : ((m.reply_media ?? null) as 'image' | 'audio' | 'video' | null),
         deleted: !!m.reply_deleted,
       }
       : null,
     // A photo or voice note: its details only; the file itself is fetched separately by members.
     media:
       m.media_id && (!deleted || staff)
-        ? { id: m.media_id as number, kind: m.media_kind as 'image' | 'audio', durationMs: (m.media_duration ?? null) as number | null, width: (m.media_w ?? null) as number | null, height: (m.media_h ?? null) as number | null }
+        ? {
+          id: m.media_id as number, kind: m.media_kind as 'image' | 'audio' | 'video', durationMs: (m.media_duration ?? null) as number | null,
+          width: (m.media_w ?? null) as number | null, height: (m.media_h ?? null) as number | null,
+          // Videos disappear after 72 hours.
+          expiresAt: (m.media_exp ?? null) as number | null,
+          expired: !!m.media_exp && (m.media_exp as number) <= Date.now(),
+        }
         : null,
   };
 }
 // Never selects the file bytes, only what the list needs.
-const MSG_SELECT = `SELECT m.*, u.username, u.avatar, md.kind AS media_kind, md.duration_ms AS media_duration, md.width AS media_w, md.height AS media_h,
+const MSG_SELECT = `SELECT m.*, u.username, u.avatar, md.kind AS media_kind, md.duration_ms AS media_duration, md.width AS media_w, md.height AS media_h, md.expires_at AS media_exp,
     r.body AS reply_body, r.deleted_at AS reply_deleted, ru.username AS reply_username, rmd.kind AS reply_media
   FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id
   LEFT JOIN chat_messages r ON r.id = m.reply_to LEFT JOIN users ru ON ru.id = r.user_id LEFT JOIN chat_media rmd ON rmd.id = r.media_id`;
@@ -762,7 +768,7 @@ function store(db: DB, userId: number, convId: number, body: string, mediaId: nu
  * haven't muted the chat and haven't blocked the sender. One alert per chat
  * (newer ones replace it), with the text unless they hide previews.
  */
-function alertMembers(db: DB, convId: number, fromId: number, body: string, media: 'image' | 'audio' | null, now: number) {
+function alertMembers(db: DB, convId: number, fromId: number, body: string, media: 'image' | 'audio' | 'video' | null, now: number) {
   const c = one(db, 'SELECT kind, name FROM chat_conversations WHERE id = ?', convId);
   if (!c) return;
   const sender = nameOf(db, fromId);
@@ -772,7 +778,7 @@ function alertMembers(db: DB, convId: number, fromId: number, body: string, medi
       AND user_id NOT IN (SELECT user_id FROM chat_blocks WHERE blocked_id = ?)`,
     convId, fromId, now, fromId,
   );
-  const text = body ? (body.length > 90 ? `${body.slice(0, 87)}…` : body) : media === 'image' ? '📷 Photo' : '🎤 Voice note';
+  const text = body ? (body.length > 90 ? `${body.slice(0, 87)}…` : body) : media === 'image' ? '📷 Photo' : media === 'video' ? '🎬 Video' : '🎤 Voice note';
   for (const r of rows) {
     const to = r.user_id as number;
     if (isOnline(to)) continue;
@@ -816,7 +822,15 @@ export function sendMessage(db: DB, userId: number, convId: number, raw: string,
 
 // ---------- photos and voice notes ----------
 
-export const MEDIA_LIMITS = { imageBytes: 600 * 1024, audioBytes: 1200 * 1024, audioMs: 60_000, perDay: 60 };
+export const MEDIA_LIMITS = { imageBytes: 600 * 1024, audioBytes: 1200 * 1024, audioMs: 60_000, perDay: 60, videoBytes: 9 * 1024 * 1024, videoMs: 31_000 };
+/** Videos sent in chats disappear after 72 hours (to keep storage small). */
+export const VIDEO_KEEP_MS = 72 * 3600_000;
+/** A video container (MP4 or WebM) - the app says it's a video; the bytes must be a real container. */
+export function videoMime(b: Buffer): string | null {
+  if (b.length > 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
+  if (b.length > 12 && b.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+  return null;
+}
 
 /** What a file really is, from its first bytes (never the name or what the browser claims). */
 export function sniffMedia(b: Buffer): { kind: 'image' | 'audio'; mime: string } | null {
@@ -831,7 +845,7 @@ export function sniffMedia(b: Buffer): { kind: 'image' | 'audio'; mime: string }
 
 export function sendMedia(
   db: DB, userId: number, convId: number,
-  input: { kind: 'image' | 'audio'; data: string; caption?: string; durationMs?: number; width?: number; height?: number; replyTo?: number | null },
+  input: { kind: 'image' | 'audio' | 'video'; data: string; caption?: string; durationMs?: number; width?: number; height?: number; replyTo?: number | null },
   now = Date.now(),
 ) {
   const body = cleanBody(input.caption ?? '');
@@ -842,16 +856,24 @@ export function sendMedia(
   const b64 = input.data.replace(/^data:[a-z]+\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i, '');
   if (!/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw badRequest('INVALID_FILE', 'That file could not be read');
   const bytes = Buffer.from(b64, 'base64');
-  const real = sniffMedia(bytes);
-  if (!real || real.kind !== input.kind) throw badRequest('INVALID_FILE', input.kind === 'image' ? 'Send a JPG, PNG or WebP photo' : 'That voice note could not be read');
-  const max = real.kind === 'image' ? MEDIA_LIMITS.imageBytes : MEDIA_LIMITS.audioBytes;
-  if (bytes.length > max) throw badRequest('TOO_BIG', real.kind === 'image' ? 'That photo is too big' : 'That voice note is too long');
-  const durationMs = real.kind === 'audio' ? Math.max(0, Math.min(MEDIA_LIMITS.audioMs, Math.round(input.durationMs ?? 0))) : null;
-  const dim = (n?: number) => (real.kind === 'image' && n && n > 0 && n <= 4096 ? Math.round(n) : null);
+  let real = sniffMedia(bytes);
+  if (input.kind === 'video') {
+    const vm = videoMime(bytes);
+    if (!vm) throw badRequest('INVALID_FILE', 'Send an MP4 or WebM video');
+    if (bytes.length > MEDIA_LIMITS.videoBytes) throw badRequest('TOO_BIG', 'That video is too big. Keep it under 30 seconds.');
+    real = { kind: 'video' as never, mime: vm };
+  } else if (!real || real.kind !== input.kind) {
+    throw badRequest('INVALID_FILE', input.kind === 'image' ? 'Send a JPG, PNG or WebP photo' : 'That voice note could not be read');
+  }
+  const kind = input.kind;
+  const max = kind === 'image' ? MEDIA_LIMITS.imageBytes : kind === 'audio' ? MEDIA_LIMITS.audioBytes : MEDIA_LIMITS.videoBytes;
+  if (bytes.length > max) throw badRequest('TOO_BIG', kind === 'image' ? 'That photo is too big' : 'That voice note is too long');
+  const durationMs = kind === 'image' ? null : Math.max(0, Math.min(kind === 'video' ? MEDIA_LIMITS.videoMs : MEDIA_LIMITS.audioMs, Math.round(input.durationMs ?? 0)));
+  const dim = (n?: number) => (kind !== 'audio' && n && n > 0 && n <= 4096 ? Math.round(n) : null);
   const { id: mediaId } = run(
     db,
-    'INSERT INTO chat_media (conversation_id, uploader_id, kind, mime, data, size, duration_ms, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    convId, userId, real.kind, real.mime, bytes, bytes.length, durationMs, dim(input.width), dim(input.height), now,
+    'INSERT INTO chat_media (conversation_id, uploader_id, kind, mime, data, size, duration_ms, width, height, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    convId, userId, kind, real!.mime, bytes, bytes.length, durationMs, dim(input.width), dim(input.height), now, kind === 'video' ? now + VIDEO_KEEP_MS : null,
   );
   return store(db, userId, convId, body, mediaId, now, replyTo);
 }
@@ -861,7 +883,13 @@ export function getMedia(db: DB, userId: number, mediaId: number) {
   const md = one(db, 'SELECT md.*, m.deleted_at FROM chat_media md JOIN chat_messages m ON m.media_id = md.id WHERE md.id = ?', mediaId);
   if (!md || md.deleted_at) throw notFound('Not found');
   member(db, md.conversation_id, userId);
+  if (md.expires_at && (md.expires_at as number) <= Date.now()) throw notFound('This video has expired');
   return { mime: md.mime as string, data: md.data as Uint8Array };
+}
+
+/** Expired chat videos: the file is deleted (the message stays, saying the video expired). */
+export function pruneChatVideos(db: DB, now = Date.now()) {
+  run(db, "UPDATE chat_media SET data = X'', size = 0 WHERE kind = 'video' AND expires_at IS NOT NULL AND expires_at <= ? AND size > 0", now);
 }
 
 /** The file for moderators (CEO and Directors), even if the player deleted it. */

@@ -455,6 +455,7 @@ function migrate(db: DB): void {
   // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
   addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
+  addColumn('chat_media', 'expires_at', 'INTEGER');
   // Status: 24-hour photo or text posts for your private-chat contacts.
   db.exec(`CREATE TABLE IF NOT EXISTS chat_statuses (
     id INTEGER PRIMARY KEY,
@@ -487,6 +488,31 @@ function migrate(db: DB): void {
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
     created_at INTEGER NOT NULL
   )`);
+  // Video clips: widen the "kind" checks on the media and status tables. SQLite can't
+  // change a CHECK in place, so the table is rebuilt once (rows and indexes kept).
+  const widenCheck = (table: string, from: string, to: string) => {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as Row | undefined;
+    if (!row || !String(row.sql).includes(from)) return;
+    const indexes = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table) as Row[]).map((r) => String(r.sql));
+    const createNew = String(row.sql).replace(from, to).replace(new RegExp(`^CREATE TABLE (IF NOT EXISTS )?"?${table}"?`), `CREATE TABLE ${table}__new`);
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.exec('BEGIN');
+      db.exec(createNew);
+      db.exec(`INSERT INTO ${table}__new SELECT * FROM ${table}`);
+      db.exec(`DROP TABLE ${table}`);
+      db.exec(`ALTER TABLE ${table}__new RENAME TO ${table}`);
+      for (const ix of indexes) db.exec(ix);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  };
+  widenCheck('chat_media', "kind IN ('image', 'audio')", "kind IN ('image', 'audio', 'video')");
+  widenCheck('chat_statuses', "kind IN ('text', 'image')", "kind IN ('text', 'image', 'video')");
   db.exec(`CREATE TABLE IF NOT EXISTS chat_join_requests (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
     user_id INTEGER NOT NULL REFERENCES users(id),
