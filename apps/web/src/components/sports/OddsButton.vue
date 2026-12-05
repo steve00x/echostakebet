@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import AppIcon from '../AppIcon.vue';
+import { flyToSlip } from '@/utils/flyToSlip';
 
 const props = defineProps<{ odds: number; status: string; selected: boolean; label?: string }>();
-defineEmits<{ select: [] }>();
+const emit = defineEmits<{ select: [] }>();
+const btn = ref<HTMLButtonElement | null>(null);
+function pick() {
+  if (!props.selected && btn.value) flyToSlip(btn.value);
+  emit('select');
+}
 
 const flash = ref<'up' | 'down' | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -20,17 +26,23 @@ watch(
 
 <template>
   <button
+    ref="btn"
     class="odds"
     :class="[{ selected, locked: status !== 'active' }, flash && `flash-${flash}`]"
     :disabled="status !== 'active'"
     :aria-pressed="selected"
     :aria-label="`${label ?? ''} odds ${odds.toFixed(2)}${status !== 'active' ? ' suspended' : ''}`"
-    @click.stop="$emit('select')"
+    @click.stop="pick"
   >
     <span v-if="label" class="label">{{ label }}</span>
     <AppIcon v-if="status !== 'active'" name="lock" :size="14" />
     <span v-else class="value num">
-      <span v-if="flash" class="arrow" :class="flash">{{ flash === 'up' ? '↑' : '↓' }}</span>{{ odds.toFixed(2) }}
+      <span v-if="flash" class="arrow" :class="flash" aria-hidden="true">{{ flash === 'up' ? '▲' : '▼' }}</span>
+      <span class="roll">
+        <Transition :name="flash === 'down' ? 'roll-down' : 'roll-up'">
+          <span :key="odds" class="rv">{{ odds.toFixed(2) }}</span>
+        </Transition>
+      </span>
     </span>
   </button>
 </template>
@@ -60,6 +72,7 @@ watch(
   transform: scale(0.96);
 }
 .odds.selected {
+  animation: pick-pop 0.28s var(--ease);
   background: var(--gold-grad);
   color: var(--coral-ink);
   border-color: transparent;
@@ -123,8 +136,64 @@ watch(
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 .arrow {
-  font-size: 12px;
-  margin-right: 3px;
+  font-size: 9px;
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+/* The new price rolls in from below (rise) or above (drop). */
+.roll {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.rv {
+  display: inline-block;
+}
+.roll-up-enter-active,
+.roll-up-leave-active,
+.roll-down-enter-active,
+.roll-down-leave-active {
+  transition: transform 0.35s var(--ease), opacity 0.35s;
+}
+.roll-up-leave-active,
+.roll-down-leave-active {
+  position: absolute;
+  left: 0;
+}
+.roll-up-enter-from,
+.roll-down-leave-to {
+  transform: translateY(100%);
+  opacity: 0;
+}
+.roll-up-leave-to,
+.roll-down-enter-from {
+  transform: translateY(-100%);
+  opacity: 0;
+}
+@keyframes pick-pop {
+  0% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .odds.selected,
+  .flash-up,
+  .flash-down {
+    animation: none;
+  }
+  .roll-up-enter-active,
+  .roll-up-leave-active,
+  .roll-down-enter-active,
+  .roll-down-leave-active {
+    transition: none;
+  }
 }
 .arrow.up {
   color: var(--success);

@@ -18,7 +18,7 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
     <RouterLink to="/" class="item" :class="{ on: on('/') }"><AppIcon name="home" /><span>{{ $t('Home') }}</span></RouterLink>
     <RouterLink to="/sports" class="item" :class="{ on: on('/sports') || on('/s/') }"><AppIcon name="soccer" /><span>{{ $t('Sports') }}</span></RouterLink>
     <div class="fab-slot">
-      <button class="fab" :class="{ has: slip.count }" :aria-label="$t('Open betslip')" @click="ui.slipOpen = true">
+      <button class="fab" data-slip-target :class="{ has: slip.count }" :aria-label="$t('Open betslip')" @click="ui.slipOpen = true">
         <AppIcon name="ticket" :size="24" />
         <span v-if="slip.count" :key="slip.count" class="count num">{{ slip.count }}</span>
       </button>

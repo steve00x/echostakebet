@@ -91,7 +91,7 @@ function done(goToBets: boolean) {
 <template>
   <section class="slip" :class="{ card: !embedded, embedded }">
     <header v-if="!embedded" class="head">
-      <h2>{{ $t('Betslip') }} <span v-if="slip.count" class="badge" :key="slip.count">{{ slip.count }}</span></h2>
+      <h2 data-slip-target>{{ $t('Betslip') }} <span v-if="slip.count" class="badge" :key="slip.count">{{ slip.count }}</span></h2>
       <button v-if="slip.count" class="link" @click="slip.clear()"><AppIcon name="trash" :size="15" /> {{ $t('Clear') }}</button>
     </header>
 
