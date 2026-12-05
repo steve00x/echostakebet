@@ -115,6 +115,32 @@ describe('video clips', () => {
     expect(one(t.db, 'SELECT size FROM chat_media WHERE id = ?', msg.media.id)!.size).toBe(0);
   });
 
+  it('videos upload as raw bytes and stream through a signed link with byte ranges', async () => {
+    const { t, req, a, b, c, dm } = await setup();
+    const up = await t.app.inject({
+      method: 'POST', url: `/api/v1/chat/${dm}/media/video?durationMs=8000&width=360&height=640&caption=Goal`,
+      headers: { ...auth(a.token), 'content-type': 'application/octet-stream' }, payload: MP4,
+    });
+    expect(up.statusCode).toBe(200);
+    const msg = up.json().message;
+    expect(msg).toMatchObject({ body: 'Goal', media: { kind: 'video', durationMs: 8000, width: 360 } });
+    // Only members get a link; the link works without the sign-in header.
+    expect((await req(c.token, 'GET', `/chat/media/${msg.media.id}/link`)).statusCode).toBe(404);
+    const { path } = (await req(b.token, 'GET', `/chat/media/${msg.media.id}/link`)).json();
+    const full = await t.app.inject({ method: 'GET', url: `/api/v1${path}` });
+    expect(full.statusCode).toBe(200);
+    expect(full.headers['content-type']).toMatch(/^video\/mp4/);
+    expect(full.rawPayload.length).toBe(MP4.length);
+    const part = await t.app.inject({ method: 'GET', url: `/api/v1${path}`, headers: { range: 'bytes=4-11' } });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers['content-range']).toBe(`bytes 4-11/${MP4.length}`);
+    expect(part.rawPayload.toString()).toBe('ftypmp42');
+    // A tampered link is refused; so is a link once the video expires.
+    expect((await t.app.inject({ method: 'GET', url: `/api/v1${path.replace(/s=./, 's=X')}` })).statusCode).toBe(403);
+    run(t.db, 'UPDATE chat_media SET expires_at = ? WHERE id = ?', Date.now() - 1000, msg.media.id);
+    expect((await t.app.inject({ method: 'GET', url: `/api/v1${path}` })).statusCode).toBe(404);
+  });
+
   it('video statuses work like photo ones (24 hours, contacts only)', async () => {
     const { req, a, b, c } = await setup();
     const s = (await req(a.token, 'POST', '/status', { kind: 'video', data: MP4.toString('base64'), durationMs: 9000, body: 'Goal!' })).json().status;

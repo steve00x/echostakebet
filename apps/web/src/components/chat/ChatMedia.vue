@@ -3,6 +3,7 @@
 // voice notes have a simple play / pause bar. Files load only when shown.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppIcon from '../AppIcon.vue';
+import { get } from '@/api/client';
 import { mediaUrl } from '@/utils/chatMedia';
 
 const props = withDefaults(
@@ -14,7 +15,19 @@ const failed = ref(false);
 const root = ref<HTMLElement | null>(null);
 let seen: IntersectionObserver | undefined;
 
+let streamed = false;
 async function load() {
+  // Chat videos stream: they start playing while they download.
+  if (props.media.kind === 'video' && props.base === '/chat/media' && !streamed) {
+    streamed = true;
+    try {
+      const { path } = await get<{ path: string }>(`/chat/media/${props.media.id}/link`);
+      url.value = '/api/v1' + path;
+      return;
+    } catch {
+      // Fall back to downloading it whole.
+    }
+  }
   const u = await mediaUrl(`${props.base}/${props.media.id}`);
   if (u) url.value = u;
   else failed.value = true;
@@ -38,6 +51,12 @@ onBeforeUnmount(() => {
 });
 
 const vLoading = ref(false);
+// If streaming fails (an old link, a tunnel page), download the whole file instead.
+function onVideoError() {
+  if (!url.value?.startsWith('/api/v1/')) return void (failed.value = true);
+  url.value = null;
+  void load();
+}
 // ---- Photo ----
 const ratio = computed(() => (props.media.width && props.media.height ? `${props.media.width} / ${props.media.height}` : '4 / 3'));
 const full = ref(false);
@@ -82,7 +101,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
     <template v-else-if="media.kind === 'video'">
       <span v-if="media.expired" class="vid gone">🎬 {{ $t('Video expired') }}</span>
       <span v-else class="vid" :style="{ aspectRatio: ratio }">
-        <video v-if="url" :src="url" controls playsinline autoplay class="vplay" @click.stop />
+        <video v-if="url" :src="url" controls playsinline autoplay preload="auto" class="vplay" @click.stop @error="onVideoError" />
         <button v-else type="button" class="vtap" :aria-label="$t('Play video')" @click.stop="vLoading = true; load()">
           <span class="vbtn">{{ vLoading && !failed ? '…' : '▶' }}</span>
           <span class="vlen num">{{ clock((media.durationMs ?? 0) / 1000) }}</span>

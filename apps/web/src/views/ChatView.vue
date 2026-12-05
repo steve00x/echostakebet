@@ -17,7 +17,7 @@ import { WALLPAPERS } from '@shared/wallpapers';
 import ChatMedia from '@/components/chat/ChatMedia.vue';
 import GroupAvatar from '@/components/chat/GroupAvatar.vue';
 import { blobToDataUrl, prepareVideo, recordingType, shrinkPhoto } from '@/utils/chatMedia';
-import { ApiError, del, get, patch, post, put } from '@/api/client';
+import { ApiError, del, get, patch, post, put, uploadBinary } from '@/api/client';
 import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { eventText, useChat, type ChatMessage, type Reaction } from '@/stores/chat';
@@ -217,11 +217,27 @@ async function upload(payload: object) {
 }
 // ---- Video clips (up to 30 s; shrunk on the phone if needed; gone after 72 hours) ----
 const videoProgress = ref<number | null>(null);
+const sendPct = ref<number | null>(null);
 async function sendVideo(file: File) {
   videoProgress.value = 0;
   try {
     const v = await prepareVideo(file, (k) => (videoProgress.value = k));
-    const ok = await upload({ kind: 'video', data: v.data, width: v.width, height: v.height, durationMs: v.durationMs, caption: text.value.trim() || undefined, replyTo: replyTo.value?.id ?? null });
+    sendPct.value = 0;
+    const q = new URLSearchParams({ durationMs: String(v.durationMs), width: String(v.width), height: String(v.height) });
+    if (text.value.trim()) q.set('caption', text.value.trim());
+    if (replyTo.value) q.set('replyTo', String(replyTo.value.id));
+    uploading.value = true;
+    let ok = false;
+    try {
+      const { message } = await uploadBinary<{ message: ChatMessage }>(`/chat/${id.value}/media/video?${q}`, v.blob, (k) => (sendPct.value = k));
+      if (!msgs.value.some((x) => x.id === message.id)) msgs.value.push(message);
+      await toBottom(true);
+      ok = true;
+    } catch (e) {
+      ui.toast(e instanceof ApiError ? e.message : t('Not sent. Check your connection.'), 'error');
+    } finally {
+      uploading.value = false;
+    }
     if (ok) {
       replyTo.value = null;
       text.value = '';
@@ -231,6 +247,7 @@ async function sendVideo(file: File) {
     ui.toast(m === 'TOO_LONG' ? t('Videos can be up to 30 seconds') : m === 'TOO_BIG' ? t('That video is too big. Try a shorter one.') : t('That video could not be used. Try another one.'), 'error');
   } finally {
     videoProgress.value = null;
+    sendPct.value = null;
   }
 }
 const camMenu = ref(false);
@@ -738,8 +755,8 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <button type="button" @click="camMenu = false; videoCamInput?.click()">🎥 {{ $t('Record a video') }}</button>
       </div>
       <div v-if="videoProgress !== null" class="vprog card" role="status">
-        <span>🎬 {{ videoProgress < 1 ? $t('Preparing video… {p}%', { p: Math.round(videoProgress * 100) }) : $t('Sending video…') }}</span>
-        <span class="vbar"><i :style="{ width: `${Math.round(videoProgress * 100)}%` }" /></span>
+        <span>🎬 {{ videoProgress < 1 ? $t('Preparing video… {p}%', { p: Math.round(videoProgress * 100) }) : $t('Sending video… {p}%', { p: Math.round((sendPct ?? 0) * 100) }) }}</span>
+        <span class="vbar"><i :style="{ width: `${Math.round((sendPct ?? videoProgress) * 100)}%` }" /></span>
       </div>
       <form v-if="!rec && !(conv?.kind === 'group' && !conv.can.send) && !otherBlocked" class="composer card" @submit.prevent="send(); emojiOpen = false">
         <input ref="photoInput" type="file" accept="image/*,video/*" class="sr-only" @change="pickPhoto" />

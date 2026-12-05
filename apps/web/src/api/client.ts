@@ -127,6 +127,27 @@ export async function blobUrl(path: string): Promise<string | null> {
   }
 }
 
+/** Uploads a file as raw bytes, reporting progress 0..1 (fetch can't report upload progress). */
+export async function uploadBinary<T>(path: string, file: Blob, onProgress?: (k: number) => void): Promise<T> {
+  const once = () =>
+    new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', BASE + path);
+      for (const [k, v] of Object.entries(COMMON)) x.setRequestHeader(k, v);
+      x.setRequestHeader('content-type', 'application/octet-stream');
+      if (accessToken) x.setRequestHeader('authorization', 'Bearer ' + accessToken);
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+      x.onload = () => resolve({ status: x.status, text: x.responseText });
+      x.onerror = () => reject(new ApiError(0, { code: 'NETWORK', message: 'Network error. Check your connection.' }));
+      x.send(file);
+    });
+  let r = await once();
+  if (r.status === 401 && accessToken && (await refreshSession())) r = await once();
+  const data = r.text ? JSON.parse(r.text) : {};
+  if (r.status < 200 || r.status >= 300) throw new ApiError(r.status, data.error ?? { code: 'ERROR', message: 'Request failed (' + r.status + ')' });
+  return data as T;
+}
+
 export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>('POST', path, body);
 export const put = <T>(path: string, body: unknown = {}) => api<T>('PUT', path, body);

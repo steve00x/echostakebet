@@ -5,7 +5,7 @@ import BottomSheet from '@/components/BottomSheet.vue';
 import { ApiError } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { STATUS_BGS, useStatus } from '@/stores/status';
-import { prepareVideo, shrinkPhoto } from '@/utils/chatMedia';
+import { blobToDataUrl, prepareVideo, shrinkPhoto } from '@/utils/chatMedia';
 import { t } from '@/i18n';
 
 const open = defineModel<boolean>('open', { default: false });
@@ -15,7 +15,7 @@ const mode = ref<'text' | 'photo'>('text');
 const text = ref('');
 const bg = ref('emerald');
 const photo = ref<{ data: string; width: number; height: number } | null>(null);
-const video = ref<{ data: string; width: number; height: number; durationMs: number } | null>(null);
+const video = ref<{ blob: Blob; url: string; width: number; height: number; durationMs: number } | null>(null);
 const prep = ref<number | null>(null);
 const caption = ref('');
 const busy = ref(false);
@@ -29,7 +29,8 @@ async function pick(e: Event) {
     photo.value = null;
     prep.value = 0;
     try {
-      video.value = await prepareVideo(f, (k) => (prep.value = k));
+      const v = await prepareVideo(f, (k) => (prep.value = k));
+      video.value = { ...v, url: URL.createObjectURL(v.blob) };
     } catch (e) {
       const m = e instanceof Error ? e.message : '';
       ui.toast(m === 'TOO_LONG' ? t('Videos can be up to 30 seconds') : m === 'TOO_BIG' ? t('That video is too big. Try a shorter one.') : t('That video could not be used. Try another one.'), 'error');
@@ -53,7 +54,7 @@ async function postIt() {
       if (!text.value.trim()) return;
       await status.postText(text.value.trim(), bg.value);
     } else {
-      if (video.value) await status.postVideo(video.value.data, video.value.width, video.value.height, video.value.durationMs, caption.value.trim());
+      if (video.value) await status.postVideo(await blobToDataUrl(video.value.blob), video.value.width, video.value.height, video.value.durationMs, caption.value.trim());
       else if (photo.value) await status.postPhoto(photo.value.data, photo.value.width, photo.value.height, caption.value.trim());
       else return;
     }
@@ -89,7 +90,7 @@ async function postIt() {
       <template v-else>
         <input ref="fileInput" type="file" accept="image/*,video/*" class="sr-only" @change="pick" />
         <div v-if="prep !== null" class="pickbox prep">🎬 {{ $t('Preparing video… {p}%', { p: Math.round(prep * 100) }) }}</div>
-        <video v-else-if="video" :src="video.data" class="ph" controls playsinline @click.stop />
+        <video v-else-if="video" :src="video.url" class="ph" controls playsinline @click.stop />
         <img v-else-if="photo" :src="photo.data" class="ph" alt="" @click="fileInput?.click()" />
         <button v-else class="pickbox" @click="fileInput?.click()">📷 {{ $t('Choose a photo or video') }}</button>
         <button v-if="video || photo" class="btn btn-ghost btn-sm" @click="fileInput?.click()">{{ $t('Choose another') }}</button>

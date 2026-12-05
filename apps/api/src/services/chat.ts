@@ -845,7 +845,7 @@ export function sniffMedia(b: Buffer): { kind: 'image' | 'audio'; mime: string }
 
 export function sendMedia(
   db: DB, userId: number, convId: number,
-  input: { kind: 'image' | 'audio' | 'video'; data: string; caption?: string; durationMs?: number; width?: number; height?: number; replyTo?: number | null },
+  input: { kind: 'image' | 'audio' | 'video'; data: string | Uint8Array; caption?: string; durationMs?: number; width?: number; height?: number; replyTo?: number | null },
   now = Date.now(),
 ) {
   const body = cleanBody(input.caption ?? '');
@@ -853,9 +853,13 @@ export function sendMedia(
   const replyTo = replyTarget(db, convId, input.replyTo);
   const today = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_media WHERE uploader_id = ? AND created_at > ?', userId, now - DAY)!.n);
   if (today >= MEDIA_LIMITS.perDay) throw tooMany(`You can send up to ${MEDIA_LIMITS.perDay} photos and voice notes a day`);
-  const b64 = input.data.replace(/^data:[a-z]+\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i, '');
-  if (!/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw badRequest('INVALID_FILE', 'That file could not be read');
-  const bytes = Buffer.from(b64, 'base64');
+  let bytes: Buffer;
+  if (typeof input.data === 'string') {
+    const b64 = input.data.replace(/^data:[a-z]+\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i, '');
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw badRequest('INVALID_FILE', 'That file could not be read');
+    bytes = Buffer.from(b64, 'base64');
+  } else bytes = Buffer.from(input.data);
+  if (bytes.length < 12) throw badRequest('INVALID_FILE', 'That file could not be read');
   let real = sniffMedia(bytes);
   if (input.kind === 'video') {
     const vm = videoMime(bytes);

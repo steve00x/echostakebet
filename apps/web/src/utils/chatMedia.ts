@@ -51,20 +51,46 @@ export function recordingType(): string | undefined {
 // ---------- Video clips ----------
 export const VIDEO_MAX_S = 30;
 const VIDEO_MAX_BYTES = 8.6 * 1024 * 1024; // under the server's 9 MB
-const blobToData = (b: Blob) =>
-  new Promise<string>((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result));
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(b);
-  });
+
+/**
+ * Fast shrink: the phone's own video encoder (WebCodecs, through mediabunny), usually several
+ * times faster than playing the clip through. Returns null when the phone can't do it.
+ */
+async function fastShrink(file: File, w: number, h: number, onProgress?: (k: number) => void) {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return null;
+  const mb = await import('mediabunny');
+  const scale = Math.min(1, 640 / Math.max(w, h));
+  const ow = Math.max(2, Math.round((w * scale) / 2) * 2);
+  const oh = Math.max(2, Math.round((h * scale) / 2) * 2);
+  const vcodec = await mb.getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width: ow, height: oh });
+  if (!vcodec) return null;
+  const acodec = await mb.getFirstEncodableAudioCodec(['aac', 'opus']);
+  const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+  try {
+    const target = new mb.BufferTarget();
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+    const conv = await mb.Conversion.init({
+      input,
+      output,
+      showWarnings: false,
+      video: { ...(w >= h ? { width: ow } : { height: oh }), codec: vcodec, bitrate: 1_000_000 },
+      audio: acodec ? { codec: acodec, bitrate: 64_000 } : { discard: true },
+    });
+    if (!conv.isValid) return null;
+    conv.onProgress = (p) => onProgress?.(Math.min(0.99, p));
+    await conv.execute();
+    return target.buffer ? { blob: new Blob([target.buffer], { type: 'video/mp4' }), width: ow, height: oh } : null;
+  } finally {
+    input.dispose();
+  }
+}
 
 /**
  * Gets a video ready to send: checks it's at most 30 seconds, and if the file is
- * too big (phone videos often are), re-encodes it on the phone at about 640p and
- * a modest bitrate. That takes about as long as the clip; onProgress gets 0..1.
+ * too big (phone videos often are), shrinks it on the phone to about 640p: fast with
+ * the phone's encoder when available, else by playing it through (as long as the clip).
  */
-export async function prepareVideo(file: File, onProgress?: (k: number) => void): Promise<{ data: string; width: number; height: number; durationMs: number }> {
+export async function prepareVideo(file: File, onProgress?: (k: number) => void): Promise<{ blob: Blob; width: number; height: number; durationMs: number }> {
   const src = URL.createObjectURL(file);
   const v = document.createElement('video');
   v.src = src;
@@ -84,8 +110,19 @@ export async function prepareVideo(file: File, onProgress?: (k: number) => void)
     const okType = /video\/(mp4|webm)/.test(file.type);
     if (okType && file.size <= VIDEO_MAX_BYTES) {
       onProgress?.(1);
-      return { data: await blobToData(file), width, height, durationMs: Math.round(duration * 1000) };
+      return { blob: file, width, height, durationMs: Math.round(duration * 1000) };
     }
+    const durationMs = Math.round(duration * 1000);
+    try {
+      const fast = await fastShrink(file, width, height, onProgress);
+      if (fast && fast.blob.size <= VIDEO_MAX_BYTES) {
+        onProgress?.(1);
+        return { ...fast, durationMs };
+      }
+    } catch {
+      // Fall back to the slower way below.
+    }
+    onProgress?.(0);
     // Re-encode: draw the frames onto a smaller canvas and record it (with the sound).
     const cap = (v as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream;
     if (typeof MediaRecorder === 'undefined' || !cap) throw new Error('TOO_BIG');
@@ -119,7 +156,7 @@ export async function prepareVideo(file: File, onProgress?: (k: number) => void)
     const blob = new Blob(chunks, { type: 'video/webm' });
     if (blob.size > VIDEO_MAX_BYTES) throw new Error('TOO_BIG');
     onProgress?.(1);
-    return { data: await blobToData(blob), width: cw, height: ch, durationMs: Math.round(duration * 1000) };
+    return { blob, width: cw, height: ch, durationMs };
   } finally {
     v.pause();
     URL.revokeObjectURL(src);

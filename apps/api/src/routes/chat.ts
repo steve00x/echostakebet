@@ -1,5 +1,7 @@
 // Player chat routes, and the staff (CEO / Director) chat oversight routes.
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { config } from '../config.ts';
 import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { parse } from '../lib/validate.ts';
@@ -161,6 +163,53 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
       req.body,
     );
     return { message: sendMedia(db, await me(req), parse(id, req.params).id, b) };
+  });
+  // Videos travel as raw bytes (no base64: about a quarter less to upload); details in the query.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 9_700_000 }, (_req, body, done) => done(null, body));
+  app.post('/chat/:id/media/video', { bodyLimit: 9_700_000, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    if (!Buffer.isBuffer(req.body)) throw badRequest('INVALID_FILE', 'Send the video file');
+    const q = parse(
+      z.object({
+        caption: z.string().max(2000).optional(),
+        replyTo: z.coerce.number().int().positive().optional(),
+        durationMs: z.coerce.number().int().min(0).max(120_000).optional(),
+        width: z.coerce.number().int().min(1).max(10_000).optional(),
+        height: z.coerce.number().int().min(1).max(10_000).optional(),
+      }),
+      req.query,
+    );
+    return { message: sendMedia(db, await me(req), parse(id, req.params).id, { kind: 'video', data: req.body, ...q }) };
+  });
+  // Videos stream (play while downloading): a short-lived signed link, because a <video>
+  // tag can't send the sign-in header. Membership and expiry are checked again on every request.
+  const mediaSig = (mediaId: number, userId: number, exp: number) =>
+    createHmac('sha256', `echostake-media:${config.jwtSecret}`).update(`${mediaId}.${userId}.${exp}`).digest('base64url');
+  app.get('/chat/media/:id/link', async (req) => {
+    const userId = await me(req);
+    const mediaId = parse(id, req.params).id;
+    getMedia(db, userId, mediaId);
+    const exp = Date.now() + 6 * 3600_000;
+    return { path: `/chat/media/${mediaId}/stream?u=${userId}&e=${exp}&s=${mediaSig(mediaId, userId, exp)}` };
+  });
+  app.get('/chat/media/:id/stream', async (req, reply) => {
+    const mediaId = parse(id, req.params).id;
+    const q = parse(z.object({ u: z.coerce.number().int().positive(), e: z.coerce.number().int(), s: z.string().max(100) }), req.query);
+    const want = Buffer.from(mediaSig(mediaId, q.u, q.e));
+    const got = Buffer.from(q.s);
+    if (q.e < Date.now() || want.length !== got.length || !timingSafeEqual(want, got)) return reply.code(403).send({ error: { code: 'LINK', message: 'This link has expired' } });
+    const f = getMedia(db, q.u, mediaId);
+    const buf = Buffer.from(f.data);
+    const total = buf.length;
+    reply.header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=3600').header('x-content-type-options', 'nosniff').type(f.mime);
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+      if (start < 0) start = 0;
+      if (start >= total || start > end) return reply.code(416).header('content-range', `bytes */${total}`).send();
+      return reply.code(206).header('content-range', `bytes ${start}-${end}/${total}`).send(buf.subarray(start, end + 1));
+    }
+    return reply.send(buf);
   });
   app.get('/chat/media/:id', async (req, reply) => {
     const f = getMedia(db, await me(req), parse(id, req.params).id);
