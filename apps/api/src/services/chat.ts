@@ -207,6 +207,30 @@ export function findPlayers(db: DB, userId: number, q: string, now = Date.now())
 
 // ---------- conversations ----------
 
+/**
+ * Calls from new accounts: an account younger than settings.callsMinAccountHours must be
+ * allowed by the other person first. needed: I'm new and not allowed yet; state: my request;
+ * incoming: the other person (new) is waiting for my answer.
+ */
+export function callPermit(db: DB, convId: number, me: number, otherId: number, now = Date.now()) {
+  const hours = getSettings(db).callsMinAccountHours;
+  const isNew = (uid: number) => {
+    if (hours <= 0) return false;
+    const u = one(db, 'SELECT created_at FROM users WHERE id = ?', uid);
+    return !!u && now - (u.created_at as number) < hours * 3600_000;
+  };
+  const row = (uid: number) => one(db, 'SELECT status, decided_at FROM chat_call_permits WHERE conversation_id = ? AND requester_id = ?', convId, uid);
+  const mine = row(me);
+  const theirs = row(otherId);
+  const state = (mine?.status ?? 'none') as 'none' | 'pending' | 'allowed' | 'declined';
+  return {
+    needed: isNew(me) && state !== 'allowed',
+    state,
+    declinedAt: state === 'declined' ? ((mine!.decided_at ?? null) as number | null) : null,
+    incoming: theirs?.status === 'pending' && isNew(otherId),
+  };
+}
+
 function conversationDTO(db: DB, c: Row, me: number) {
   const last = one(db, 'SELECT m.id, m.body, m.user_id, m.created_at, m.deleted_at, m.event, u.username, md.kind AS media_kind FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1', c.id);
   const unread = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL AND event IS NULL', c.id, c.last_read_id ?? 0, me)!.n);
@@ -229,6 +253,7 @@ function conversationDTO(db: DB, c: Row, me: number) {
     photoAt: c.kind === 'group' && c.photo_media_id ? ((c.photo_at ?? c.created_at) as number) : null,
     settings: c.kind === 'group' ? settingsOf(c) : null,
     can: c.kind === 'group' ? powers(c, c.role ?? null) : { editInfo: false, send: true, add: false, settings: false, approve: false },
+    callPermit: c.kind === 'dm' && other ? callPermit(db, c.id as number, me, other.id as number) : null,
     pending: c.kind === 'group' && (c.role === 'owner' || c.role === 'admin')
       ? Number(one(db, 'SELECT COUNT(*) AS n FROM chat_join_requests WHERE conversation_id = ?', c.id)!.n)
       : 0,
@@ -562,7 +587,10 @@ export type ChatEvent =
   /** A pool challenge: the friend taps Join to sit down at the table. */
   | { type: 'pool_invite'; code: string }
   /** A voice call between the two (how it ended, and how long it lasted). */
-  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean };
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean }
+  /** A new account asks to call; the answer (allowed or not now). */
+  | { type: 'call_request' }
+  | { type: 'call_permit'; allowed: boolean };
 
 /** The notice as text (the app shows the same wording, translated). */
 export function eventText(e: ChatEvent, actor: string | null): string {
@@ -583,6 +611,8 @@ export function eventText(e: ChatEvent, actor: string | null): string {
       const kind = e.video ? 'video' : 'voice';
       return e.status === 'ended' ? `${e.video ? 'Video' : 'Voice'} call · ${Math.floor((e.seconds ?? 0) / 60)}:${String((e.seconds ?? 0) % 60).padStart(2, '0')}` : e.status === 'declined' ? 'Call declined' : `Missed ${kind} call from ${a}`;
     }
+    case 'call_request': return `${a} asked to call you`;
+    case 'call_permit': return e.allowed ? `${a} allowed calls` : `${a} said not now to calls`;
     case 'description': return `${a} changed the group description`;
     case 'photo': return `${a} changed the group photo`;
     case 'photo_removed': return `${a} removed the group photo`;

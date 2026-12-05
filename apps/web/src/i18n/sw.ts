@@ -1672,4 +1672,12 @@ export const SW: Record<string, string> = {
   'Choose another': 'Chagua nyingine',
   'Sending video… {p}%': 'Inatuma video… {p}%',
   'OK': 'Sawa',
+  'Waiting for {name} to allow calls': 'Inasubiri {name} akuruhusu kupiga simu',
+  'New accounts need permission to make calls for their first day. Ask {name} to allow calls?': 'Akaunti mpya zinahitaji ruhusa kupiga simu katika siku yao ya kwanza. Muombe {name} akuruhusu kupiga simu?',
+  'Request sent. You can call once {name} allows it.': 'Ombi limetumwa. Utaweza kupiga simu {name} akikuruhusu.',
+  '{a} wants to call you': '{a} anataka kukupigia simu',
+  'New account: allow voice and video calls from them?': 'Akaunti mpya: kumruhusu akupigie simu ya sauti na video?',
+  '{a} asked to call you': '{a} aliomba kukupigia simu',
+  '{a} allowed calls': '{a} aliruhusu simu',
+  '{a} said not now to calls': '{a} alisema si sasa kwa simu',
 };

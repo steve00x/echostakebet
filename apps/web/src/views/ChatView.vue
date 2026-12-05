@@ -32,6 +32,8 @@ interface Conv {
   inviteCode: string | null; other: { id: number; blocked: boolean; onChat: boolean } | null; memberList: Member[];
   description: string | null; photoAt: number | null; settings: GroupSettings | null; pending: number;
   can: { editInfo: boolean; send: boolean; add: boolean; settings: boolean; approve: boolean };
+  /** Calls from new accounts need the other person's OK first. */
+  callPermit?: { needed: boolean; state: 'none' | 'pending' | 'allowed' | 'declined'; declinedAt: number | null; incoming: boolean } | null;
   /** Private chats: the other person has read up to this message (null: read receipts off). */
   readUpTo?: number | null;
   muted?: boolean; mutedUntil?: number | null; pinned?: boolean; archived?: boolean;
@@ -74,6 +76,48 @@ function atBottom() {
 async function toBottom(smooth = false) {
   await nextTick();
   scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+async function reloadConv() {
+  try {
+    conv.value = (await get<{ conversation: Conv }>(`/chat/${id.value}`)).conversation;
+  } catch {
+    // Keep what we have.
+  }
+}
+// ---- Calls from new accounts: ask first ----
+const lastCallRequestId = computed(() => [...msgs.value].reverse().find((m) => m.event?.type === 'call_request')?.id ?? null);
+async function tryCall(video: boolean) {
+  const c = conv.value;
+  if (!c) return;
+  const p = c.callPermit;
+  if (p?.needed) {
+    const name = c.name;
+    if (p.state === 'pending') return ui.toast(t('Waiting for {name} to allow calls', { name }), 'info');
+    if (!(await askConfirm(t('New accounts need permission to make calls for their first day. Ask {name} to allow calls?', { name })))) return;
+    try {
+      const r = await post<{ state: string }>(`/chat/${c.id}/call-request`);
+      if (r.state === 'allowed') return void calls.start(c.id, video);
+      ui.toast(t('Request sent. You can call once {name} allows it.', { name }), 'success');
+    } catch (e) {
+      ui.toast(e instanceof ApiError ? e.message : t('Not sent. Check your connection.'), 'error');
+    }
+    return void reloadConv();
+  }
+  void calls.start(c.id, video);
+}
+const answeringPermit = ref(false);
+async function answerPermit(allow: boolean) {
+  if (!conv.value) return;
+  answeringPermit.value = true;
+  try {
+    await post(`/chat/${conv.value.id}/call-request/answer`, { allow });
+    await reloadConv();
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : t('Not sent. Check your connection.'), 'error');
+  } finally {
+    answeringPermit.value = false;
+  }
 }
 
 async function load() {
@@ -120,6 +164,7 @@ onMounted(() => {
       const stick = atBottom() || m.userId === auth.user?.id;
       msgs.value.push(m);
       typers.value.delete(m.userId);
+      if (m.event?.type === 'call_request' || m.event?.type === 'call_permit') void reloadConv();
       if (stick) await toBottom(true);
       void post(`/chat/${id.value}/read`).catch(() => undefined);
     },
@@ -668,8 +713,8 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             <span v-else class="small muted">{{ conv.kind === 'group' ? $t('{n} members · tap to see them', { n: conv.members }) : conv.other && !conv.other.onChat ? $t('Not on chat yet: they will see your messages when they join') : $t('Private chat') }}</span>
           </span>
         </button>
-        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Voice call')" :title="$t('Voice call')" @click="calls.start(conv.id)"><AppIcon name="phone" :size="19" /></button>
-        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Video call')" :title="$t('Video call')" @click="calls.start(conv.id, true)">
+        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Voice call')" :title="$t('Voice call')" @click="tryCall(false)"><AppIcon name="phone" :size="19" /></button>
+        <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Video call')" :title="$t('Video call')" @click="tryCall(true)">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5" /><path d="M16 10l6-3v10l-6-3" /></svg>
         </button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
@@ -693,6 +738,17 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
             </span>
             <button v-if="!mine(r.m)" class="btn btn-primary btn-sm" :disabled="joiningPool" @click="joinPool(r.m.event.code)">{{ $t('Join') }}</button>
             <RouterLink v-else to="/pool" class="btn btn-ghost btn-sm">{{ $t('Open table') }}</RouterLink>
+          </div>
+          <div v-else-if="r.m.event?.type === 'call_request' && !mine(r.m) && conv?.callPermit?.incoming && r.m.id === lastCallRequestId" class="pinv card">
+            <span class="pi-ico" aria-hidden="true"><AppIcon name="phone" :size="22" /></span>
+            <span class="pi-txt">
+              <strong>{{ $t('{a} wants to call you', { a: r.m.username ?? $t('Someone') }) }}</strong>
+              <span class="small muted">{{ $t('New account: allow voice and video calls from them?') }}</span>
+            </span>
+            <span class="pi-acts">
+              <button class="btn btn-ghost btn-sm" :disabled="answeringPermit" @click="answerPermit(false)">{{ $t('Not now') }}</button>
+              <button class="btn btn-primary btn-sm" :disabled="answeringPermit" @click="answerPermit(true)">{{ $t('Allow') }}</button>
+            </span>
           </div>
           <p v-else-if="r.m.event" class="notice small">{{ eventText(r.m.event, r.m.username, t) }}</p>
           <div v-else :id="`m${r.m.id}`" class="msg" :class="{ me: mine(r.m) }">
@@ -1047,6 +1103,11 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
   padding: 10px 12px;
   border: 1px solid rgba(214, 180, 106, 0.45);
   background: linear-gradient(135deg, rgba(7, 91, 60, 0.35), rgba(16, 20, 18, 0.6));
+}
+.pi-acts {
+  display: flex;
+  gap: 6px;
+  flex: none;
 }
 .pi-ico {
   font-size: 26px;

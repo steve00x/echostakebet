@@ -455,6 +455,15 @@ function migrate(db: DB): void {
   // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
   addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
+  // New accounts (under settings.callsMinAccountHours old) ask before they can call someone.
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_call_permits (
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    requester_id INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'declined')),
+    created_at INTEGER NOT NULL,
+    decided_at INTEGER,
+    PRIMARY KEY (conversation_id, requester_id)
+  )`);
   addColumn('chat_media', 'expires_at', 'INTEGER');
   // Status: 24-hour photo or text posts for your private-chat contacts.
   db.exec(`CREATE TABLE IF NOT EXISTS chat_statuses (

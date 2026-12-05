@@ -11,7 +11,7 @@ import { presenceFor } from '../services/presence.ts';
 import {
   deleteStatus, postStatus, reportStatus, replyToStatus, staffDismissStatusReport, staffRemoveStatus, staffStatusReports, statusFeed, statusImage, statusViewers, viewStatus,
 } from '../services/status.ts';
-import { answerCall, currentCall, declineFromAlert, endCall, reportCall, startCall } from '../services/calls.ts';
+import { answerCall, answerCallPermission, currentCall, declineFromAlert, endCall, reportCall, requestCallPermission, startCall } from '../services/calls.ts';
 import {
   acceptChatTerms, addMembers, setChatPrefs, setWallpaper, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
   decideRequest, getMedia, groupPhoto, joinRequests, setGroupPhoto, updateGroupInfo, updateGroupSettings, listConversations, markRead, messages, sendMedia, staffMedia, myBlocks, newInviteCode, openDm, removeMember, reportMessage, sendMessage, setMemberRole,
@@ -91,6 +91,10 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
     declineFromAlert(db, parse(id, req.params).id, parse(z.object({ token: z.string().min(16).max(64) }), req.body).token);
     return { ok: true };
   });
+  // New accounts ask before calling; the other person allows it or says not now.
+  app.post('/chat/:id/call-request', limited(10), async (req) => requestCallPermission(db, await me(req), parse(id, req.params).id));
+  app.post('/chat/:id/call-request/answer', limited(20), async (req) =>
+    answerCallPermission(db, await me(req), parse(id, req.params).id, parse(z.object({ allow: z.boolean() }), req.body).allow));
   app.get('/calls/current', async (req) => currentCall(db, await me(req)));
   app.post('/calls/:id/answer', async (req) => answerCall(db, await me(req), parse(id, req.params).id));
   app.post('/calls/:id/end', async (req) => ({ call: endCall(db, await me(req), parse(id, req.params).id) }));

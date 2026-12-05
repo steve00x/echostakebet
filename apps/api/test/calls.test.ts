@@ -76,6 +76,36 @@ describe('voice calls', () => {
     expect(fresh.json().error.message).toMatch(/24 hours/);
   });
 
+  it('new accounts ask to call; the other person allows it (or says not now, and they can ask again a day later)', async () => {
+    const { t, req, a, b, c, dm } = await setup();
+    updateSettings(t.db, { callsMinAccountHours: 24 });
+    const { id: dm2 } = (await req(c.token, 'POST', '/chat/dm', { username: 'Baraka' })).json();
+    const permit = async (token: string, conv: number) => (await req(token, 'GET', `/chat/${conv}`)).json().conversation.callPermit;
+    expect(await permit(c.token, dm2)).toMatchObject({ needed: true, state: 'none' });
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call`)).json().error.code).toBe('CALL_PERMISSION');
+
+    // Chebet asks; Baraka sees the request; asking twice doesn't post twice.
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call-request`)).json().state).toBe('pending');
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call-request`)).json().state).toBe('pending');
+    const notices = (await req(b.token, 'GET', `/chat/${dm2}/messages`)).json().messages.filter((m: { event?: { type: string } }) => m.event?.type === 'call_request');
+    expect(notices).toHaveLength(1);
+    expect(await permit(b.token, dm2)).toMatchObject({ incoming: true });
+    // Only Baraka answers. Not now: Chebet can't ask again today.
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call-request/answer`, { allow: true })).statusCode).toBe(404);
+    expect((await req(b.token, 'POST', `/chat/${dm2}/call-request/answer`, { allow: false })).json().state).toBe('declined');
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call-request`)).statusCode).toBe(429);
+    // A day later she asks again, and Baraka allows it: now she can call.
+    t.db.prepare('UPDATE chat_call_permits SET decided_at = ? WHERE requester_id = ?').run(Date.now() - 25 * 3600_000, c.userId);
+    await req(c.token, 'POST', `/chat/${dm2}/call-request`);
+    await req(b.token, 'POST', `/chat/${dm2}/call-request/answer`, { allow: true });
+    expect(await permit(c.token, dm2)).toMatchObject({ needed: false, state: 'allowed' });
+    expect((await req(c.token, 'POST', `/chat/${dm2}/call`)).statusCode).toBe(200);
+    // Baraka calling a new account needs nothing; older accounts never need to ask.
+    t.db.prepare('UPDATE users SET created_at = ? WHERE id IN (?, ?)').run(Date.now() - 48 * 3600_000, a.userId, b.userId);
+    expect(await permit(a.token, dm)).toMatchObject({ needed: false });
+    expect((await req(a.token, 'POST', `/chat/${dm}/call-request`)).json().state).toBe('allowed');
+  });
+
   it('unanswered calls become missed calls; declining ends it; the caller cancelling is a missed call', async () => {
     const { t, req, a, b, dm, lastNotice } = await setup();
     const r1 = (await req(a.token, 'POST', `/chat/${dm}/call`)).json().call;

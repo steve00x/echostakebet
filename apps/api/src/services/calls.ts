@@ -5,7 +5,7 @@
 // Safety (calls can't be read like messages, and are never recorded):
 //  - only between two players who already have a private chat;
 //  - blocking either way stops calls; chat bans apply;
-//  - brand-new accounts can't call yet (settings.callsMinAccountHours);
+//  - brand-new accounts (settings.callsMinAccountHours) must ask first; the other person allows it;
 //  - a few calls per hour at most; a player already on a call is busy;
 //  - either side can report a call afterwards: it goes straight to moderators.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -17,7 +17,7 @@ import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
 import { notify } from './notifications.ts';
 import { alertAdmins } from './admin-alerts.ts';
-import { blocked, chatUser, postEvent } from './chat.ts';
+import { blocked, callPermit, chatUser, postEvent } from './chat.ts';
 import { sendPush } from './push.ts';
 
 /** How long a call rings before it's a missed call. */
@@ -87,9 +87,6 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
   const s = getSettings(db);
   if (!s.callsEnabled) throw forbidden('CALLS_OFF', 'Calls are switched off right now.');
   const me = chatUser(db, callerId, now);
-  if (s.callsMinAccountHours > 0 && now - (me.created_at as number) < s.callsMinAccountHours * 3600_000) {
-    throw forbidden('NEW_ACCOUNT', `New accounts can call after ${s.callsMinAccountHours} hours.`);
-  }
   const conv = one(db, "SELECT c.id FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? WHERE c.id = ? AND c.kind = 'dm'", callerId, convId);
   if (!conv) throw notFound('You can only call someone you already chat with privately');
   const other = one(
@@ -100,6 +97,9 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
   if (!other) throw notFound('Player not found');
   if (!other.username || !other.chat_accepted_at) throw conflict('NOT_ON_CHAT', "They haven't joined chat yet, so they can't take calls.");
   if (blocked(db, callerId, other.id)) throw forbidden('BLOCKED', "You can't call this player");
+  if (callPermit(db, convId, callerId, other.id as number, now).needed) {
+    throw forbidden('CALL_PERMISSION', `New accounts need permission to call for the first ${s.callsMinAccountHours} hours. Ask ${other.username} to allow calls.`);
+  }
   const recent = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_calls WHERE caller_id = ? AND started_at > ?', callerId, now - 3600_000)!.n);
   if (recent >= CALLS_PER_HOUR) throw tooMany('You have made a lot of calls. Try again a bit later.');
   return tx(db, () => {
@@ -118,6 +118,47 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
     }).catch(() => undefined);
     return { call, ice: iceServers(callerId, now) };
   });
+}
+
+/** The DM and the other person, for call requests. */
+function dmOther(db: DB, userId: number, convId: number) {
+  chatUser(db, userId);
+  const conv = one(db, "SELECT c.id FROM chat_conversations c JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? WHERE c.id = ? AND c.kind = 'dm'", userId, convId);
+  if (!conv) throw notFound('Chat not found');
+  const other = one(db, 'SELECT u.id, u.username FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? AND m.user_id != ? AND u.deleted_at IS NULL', convId, userId);
+  if (!other) throw notFound('Player not found');
+  if (blocked(db, userId, other.id as number)) throw forbidden('BLOCKED', "You can't call this player");
+  return other;
+}
+
+/** A new account asks the other person for permission to call (once; again a day after "not now"). */
+export function requestCallPermission(db: DB, userId: number, convId: number, now = Date.now()) {
+  const other = dmOther(db, userId, convId);
+  const p = callPermit(db, convId, userId, other.id as number, now);
+  if (!p.needed) return { state: 'allowed' as const };
+  if (p.state === 'pending') return { state: 'pending' as const };
+  if (p.state === 'declined' && p.declinedAt && now - p.declinedAt < 24 * 3600_000) {
+    throw tooMany(`${other.username} said not now. You can ask again tomorrow.`);
+  }
+  run(db, `INSERT INTO chat_call_permits (conversation_id, requester_id, status, created_at) VALUES (?, ?, 'pending', ?)
+    ON CONFLICT (conversation_id, requester_id) DO UPDATE SET status = 'pending', created_at = excluded.created_at, decided_at = NULL`, convId, userId, now);
+  postEvent(db, convId, userId, { type: 'call_request' }, now);
+  const me = one(db, 'SELECT username FROM users WHERE id = ?', userId);
+  sendPush(db, other.id as number, { kind: 'chat', title: `📞 ${me?.username ?? 'A player'} wants to call you`, body: 'Open the chat to allow calls', link: `/chat/${convId}`, tag: `call-permit-${convId}` }).catch(() => undefined);
+  return { state: 'pending' as const };
+}
+
+/** The other person allows calls from the new account, or says not now. */
+export function answerCallPermission(db: DB, userId: number, convId: number, allow: boolean, now = Date.now()) {
+  const other = dmOther(db, userId, convId);
+  const r = run(db, "UPDATE chat_call_permits SET status = ?, decided_at = ? WHERE conversation_id = ? AND requester_id = ? AND status = 'pending'", allow ? 'allowed' : 'declined', now, convId, other.id);
+  if (!r.changes) throw notFound('There is no call request to answer');
+  postEvent(db, convId, userId, { type: 'call_permit', allowed: allow }, now);
+  if (allow) {
+    const me = one(db, 'SELECT username FROM users WHERE id = ?', userId);
+    sendPush(db, other.id as number, { kind: 'chat', title: `${me?.username ?? 'They'} allowed calls`, body: 'You can call them now', link: `/chat/${convId}`, tag: `call-permit-${convId}` }).catch(() => undefined);
+  }
+  return { state: allow ? ('allowed' as const) : ('declined' as const) };
 }
 
 function participant(db: DB, userId: number, callId: number) {

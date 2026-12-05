@@ -12,7 +12,10 @@ export type ChatEvent =
   /** A pool challenge card (Join button). */
   | { type: 'pool_invite'; code: string }
   /** A voice call (how it ended, how long). */
-  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean };
+  | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean }
+  /** A new account asks to call; the answer. */
+  | { type: 'call_request' }
+  | { type: 'call_permit'; allowed: boolean };
 
 export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
@@ -115,6 +118,8 @@ export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?:
         ? `${ic} ${e.video ? t('Video call') : t('Voice call')} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
         : e.status === 'declined' ? `${ic} ${t('Call declined')}` : `${ic} ${e.video ? t('Missed video call from {a}', { a }) : t('Missed voice call from {a}', { a })}`;
     }
+    case 'call_request': return t('{a} asked to call you', { a });
+    case 'call_permit': return e.allowed ? t('{a} allowed calls', { a }) : t('{a} said not now to calls', { a });
     case 'description': return t('{a} changed the group description', { a });
     case 'photo': return t('{a} changed the group photo', { a });
     case 'photo_removed': return t('{a} removed the group photo', { a });
