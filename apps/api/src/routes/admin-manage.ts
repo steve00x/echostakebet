@@ -13,6 +13,7 @@ import { audit, requireAdminUser } from '../services/users.ts';
 import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
 import { addFixture, clearMatchOdds, clearResult, clearTableBase, setTableBase, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
+import { syncLeagues } from '../services/league-feed.ts';
 import { evBotStatus, setEvBotAutoRestart, startEvBot, stopEvBot } from '../services/evbot.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
@@ -205,6 +206,13 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     return setMatchOdds(db, adminId, parse(idParam, req.params).id, b, req.ip);
   });
   app.delete('/admin/local-leagues/matches/:id/odds', async (req) => clearMatchOdds(db, await admin(req), parse(idParam, req.params).id, req.ip));
+  // Fetch fixtures, results and the table from the data feed now (it also runs every hour).
+  app.post('/admin/local-leagues/sync', async (req) => {
+    const adminId = await admin(req);
+    const reports = await syncLeagues(db);
+    audit(db, adminId, 'local_feed_sync', { leagues: reports.length }, req.ip);
+    return { reports };
+  });
   app.put('/admin/local-leagues/:id/table', async (req) => {
     const b = parse(
       z.object({

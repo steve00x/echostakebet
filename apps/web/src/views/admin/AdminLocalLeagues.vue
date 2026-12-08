@@ -23,7 +23,10 @@ interface League {
   drafts: { id: number; home: string; away: string; date: string }[];
   matches: LMatch[];
   tableBase: { asOf: number; rows: TableRow[] } | null;
+  feed: FeedStatus | null;
 }
+interface FeedReport { at: number; ok: boolean; error?: string; opened: number; moved: number; results: number; postponed: number; table: boolean; problems: string[] }
+interface FeedStatus { configured: boolean; lastAt: number | null; lastOkAt: number | null; report: FeedReport | null }
 interface TableRow { team: string; won: number; drawn: number; lost: number; gf: number; ga: number }
 interface Overview { solo: boolean; leagues: League[] }
 
@@ -138,6 +141,18 @@ async function clearTable(l: League) {
   delete tables[l.id];
 }
 
+function syncNow() {
+  void act('sync', async () => {
+    const { reports } = await post<{ reports: FeedReport[] }>('/admin/local-leagues/sync');
+    const r = reports[0];
+    if (r && !r.ok) throw new ApiError(502, { code: 'FEED', message: r.error ?? 'The feed did not answer' });
+  }, 'Updated from the data feed');
+}
+const feedLine = (r: FeedReport) =>
+  [r.opened && `${r.opened} opened for betting`, r.moved && `${r.moved} kick-off${r.moved === 1 ? '' : 's'} moved`, r.results && `${r.results} result${r.results === 1 ? '' : 's'} to confirm`, r.postponed && `${r.postponed} postponed`, r.table && 'table updated']
+    .filter(Boolean)
+    .join(' · ') || 'nothing new';
+
 const sections = computed(() =>
   (data.value?.leagues ?? []).map((l) => ({
     l,
@@ -159,6 +174,25 @@ const sections = computed(() =>
 
     <template v-for="{ l, results, open, done } in sections" :key="l.id">
       <h2 class="lname">{{ l.name }}</h2>
+
+      <!-- 0. Data feed -->
+      <section v-if="l.feed" class="card card-pad feedbox">
+        <h3>
+          Data feed
+          <span class="pill" :class="!l.feed.configured || l.feed.report?.ok === false ? 'warn' : ''">{{ !l.feed.configured ? 'not set up' : l.feed.report?.ok === false ? 'problem' : l.feed.lastOkAt ? 'working' : 'waiting' }}</span>
+        </h3>
+        <p v-if="!l.feed.configured" class="muted small">Add <code>APIFOOTBALL_KEY</code> to the server's <code>.env</code> and restart it: fixtures, kick-off times, results and the table then come from apifootball.com every hour.</p>
+        <template v-else>
+          <p class="muted small">
+            Fixtures and kick-off times, results and the table come from apifootball.com every hour. Results still need one admin to enter the same score before bets settle.
+            <template v-if="l.feed.report"><br />Last update {{ dateTime(l.feed.report.at) }}: {{ l.feed.report.ok ? feedLine(l.feed.report) : l.feed.report.error }}</template>
+          </p>
+          <ul v-if="l.feed.report?.problems.length" class="problems small">
+            <li v-for="(p, i) in l.feed.report.problems" :key="i">{{ p }}</li>
+          </ul>
+          <button class="btn btn-ghost btn-sm" :disabled="busy === 'sync'" @click="syncNow">{{ busy === 'sync' ? 'Updating…' : 'Update now' }}</button>
+        </template>
+      </section>
 
       <!-- 1. Scores to enter -->
       <section v-if="results.length" class="card card-pad">
@@ -421,5 +455,13 @@ h3 {
   display: flex;
   gap: 8px;
   margin-top: 10px;
+}
+.problems {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  color: var(--gold, #d97706);
+}
+.problems li + li {
+  margin-top: 4px;
 }
 </style>

@@ -22,6 +22,7 @@ import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
 import { alertAdmins } from './admin-alerts.ts';
 import { LOCAL_LEAGUES, type LocalLeagueSeed } from './local-leagues-data.ts';
+import { feedStatus } from './league-feed.ts';
 import type { MatchUpdate, OddsUpdate } from '../../../../packages/shared/types.ts';
 
 const MIN = 60_000;
@@ -157,7 +158,7 @@ export interface TableBaseRow { team: string; won: number; drawn: number; lost: 
  * records after that date. A real table always balances (every win is someone's loss, every
  * goal scored is one conceded), so an unbalanced one is a typo and is refused.
  */
-export function setTableBase(db: DB, adminId: number, compId: number, asOf: number, rows: TableBaseRow[], ip: string | null = null, now = Date.now()) {
+export function setTableBase(db: DB, adminId: number | null, compId: number, asOf: number, rows: TableBaseRow[], ip: string | null = null, now = Date.now()) {
   const c = localComp(db, compId);
   if (asOf > now) throw badRequest('TABLE_FUTURE', 'The table date cannot be in the future');
   const seen = new Set<string>();
@@ -167,19 +168,20 @@ export function setTableBase(db: DB, adminId: number, compId: number, asOf: numb
     seen.add(r.team);
   }
   const sum = (k: keyof Omit<TableBaseRow, 'team'>) => rows.reduce((s, r) => s + r[k], 0);
-  if (sum('won') !== sum('lost')) throw badRequest('TABLE_UNBALANCED', `Wins (${sum('won')}) and losses (${sum('lost')}) should be equal across the table. Check for a typo.`);
-  if (sum('gf') !== sum('ga')) throw badRequest('TABLE_UNBALANCED', `Goals scored (${sum('gf')}) and conceded (${sum('ga')}) should be equal across the table. Check for a typo.`);
-  if (sum('drawn') % 2) throw badRequest('TABLE_UNBALANCED', `Draws add up to ${sum('drawn')}; every draw counts for two clubs, so it should be even. Check for a typo.`);
+  // Typed in by hand: refuse a table that doesn't add up. (The data feed's table is the official one, as published.)
+  if (adminId !== null && sum('won') !== sum('lost')) throw badRequest('TABLE_UNBALANCED', `Wins (${sum('won')}) and losses (${sum('lost')}) should be equal across the table. Check for a typo.`);
+  if (adminId !== null && sum('gf') !== sum('ga')) throw badRequest('TABLE_UNBALANCED', `Goals scored (${sum('gf')}) and conceded (${sum('ga')}) should be equal across the table. Check for a typo.`);
+  if (adminId !== null && sum('drawn') % 2) throw badRequest('TABLE_UNBALANCED', `Draws add up to ${sum('drawn')}; every draw counts for two clubs, so it should be even. Check for a typo.`);
   tx(db, () => {
     run(db, 'DELETE FROM league_table_base WHERE competition_id = ?', compId);
     for (const r of rows) run(db, 'INSERT INTO league_table_base (competition_id, team, won, drawn, lost, gf, ga) VALUES (?, ?, ?, ?, ?, ?, ?)', compId, r.team, r.won, r.drawn, r.lost, r.gf, r.ga);
     run(
       db,
       'INSERT INTO league_table_base_meta (competition_id, as_of, set_by, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(competition_id) DO UPDATE SET as_of = excluded.as_of, set_by = excluded.set_by, set_at = excluded.set_at',
-      compId, asOf, adminId, now,
+      compId, asOf, adminId ?? 0, now,
     );
   });
-  audit(db, adminId, 'league_table_set', { competitionId: compId, asOf, clubs: rows.length }, ip, now);
+  if (adminId !== null) audit(db, adminId, 'league_table_set', { competitionId: compId, asOf, clubs: rows.length }, ip, now);
   return { ok: true };
 }
 
@@ -232,9 +234,14 @@ export function addFixture(db: DB, adminId: number, compId: number, home: string
   clubIn(c, away);
   if (home === away) throw badRequest('SAME_TEAM', 'Pick two different clubs');
   kenyaTime(date, '00:00'); // checks the date
-  const { id } = run(db, 'INSERT INTO local_fixtures (competition_id, home, away, match_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', compId, home, away, date, adminId, now);
+  const { id } = addFixtureRow(db, adminId, compId, home, away, date, now);
   audit(db, adminId, 'local_fixture_added', { fixtureId: id, home, away, date }, ip, now);
   return { id };
+}
+/** A waiting fixture row (by an admin, or the data feed when adminId is null). */
+export function addFixtureRow(db: DB, adminId: number | null, compId: number, home: string, away: string, date: string, now = Date.now()): Row {
+  const { id } = run(db, 'INSERT INTO local_fixtures (competition_id, home, away, match_date, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', compId, home, away, date, adminId, now);
+  return one(db, 'SELECT * FROM local_fixtures WHERE id = ?', id)!;
 }
 export function removeFixture(db: DB, adminId: number, fixtureId: number, ip: string | null = null, now = Date.now()) {
   const f = one(db, 'SELECT * FROM local_fixtures WHERE id = ?', fixtureId);
@@ -250,9 +257,14 @@ export function publishFixture(db: DB, adminId: number, fixtureId: number, time:
   const f = one(db, 'SELECT * FROM local_fixtures WHERE id = ?', fixtureId);
   if (!f) throw notFound('Fixture not found');
   if (f.match_id) throw conflict('PUBLISHED', 'This match is already open for betting');
-  const c = localComp(db, f.competition_id);
   const day = date ?? (f.match_date as string);
-  const start = kenyaTime(day, time);
+  return openFixture(db, adminId, f, day, kenyaTime(day, time), ip, now);
+}
+
+/** Opens a waiting fixture for betting at a kick-off time (an admin, or the data feed when adminId is null). */
+export function openFixture(db: DB, adminId: number | null, f: Row, day: string, start: number, ip: string | null = null, now = Date.now()) {
+  const c = localComp(db, f.competition_id);
+  const fixtureId = f.id as number;
   if (start < now + PUBLISH_LEAD_MS) throw badRequest('TOO_LATE', 'Kick-off must be at least 10 minutes away to open betting');
   const clash = one(
     db, "SELECT id FROM matches WHERE source = 'local' AND status != 'finished' AND voided = 0 AND ABS(start_time - ?) < ? AND (home IN (?, ?) OR away IN (?, ?))",
@@ -361,6 +373,7 @@ export function localLeaguesOverview(db: DB, now = Date.now()) {
         id: c.id as number,
         name: c.name as string,
         active: c.active !== 0,
+        feed: LOCAL_LEAGUES.find((l) => l.key === c.external_key)?.feed ? feedStatus(db, c.id as number) : null,
         tableBase: meta
           ? {
               asOf: meta.as_of as number,
@@ -375,7 +388,7 @@ export function localLeaguesOverview(db: DB, now = Date.now()) {
           status: m.status as 'upcoming' | 'live' | 'finished', voided: !!m.voided,
           score: m.status === 'finished' ? { home: m.home_score as number, away: m.away_score as number } : null,
           resultOpen: m.status !== 'finished' && now >= (m.start_time as number) + RESULT_AFTER_MS,
-          pending: m.r_home != null && !m.confirmed_at ? { home: m.r_home as number, away: m.r_away as number, by: (m.entered_name ?? 'An admin') as string, byId: m.entered_by as number } : null,
+          pending: m.r_home != null && !m.confirmed_at ? { home: m.r_home as number, away: m.r_away as number, by: (m.entered_by === 0 ? 'the data feed' : (m.entered_name ?? 'An admin')) as string, byId: m.entered_by as number } : null,
           // The 1X2 players see now, and whether a trader set it by hand.
           odds: m.status === 'upcoming' ? odds1x2(m.id as number) : null,
           manualOdds: !!one(db, 'SELECT 1 FROM local_price_overrides WHERE match_id = ?', m.id),

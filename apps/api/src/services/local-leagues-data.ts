@@ -16,6 +16,8 @@ export interface LocalLeagueSeed {
   teams: { name: string; rating: number }[];
   /** [date YYYY-MM-DD (Kenya), home, away] */
   fixtures: [string, string, string][];
+  /** Fixtures, results and the table from apifootball.com (needs APIFOOTBALL_KEY). */
+  feed?: { apifootballLeagueId: string; aliases: Record<string, string> };
 }
 
 export const KENYA_PREMIER: LocalLeagueSeed = {
@@ -23,6 +25,17 @@ export const KENYA_PREMIER: LocalLeagueSeed = {
   category: 'Kenya',
   name: 'Kenya Premier League',
   featured: true,
+  // The feed's names for clubs whose names differ from ours.
+  feed: {
+    apifootballLeagueId: '216',
+    aliases: {
+      'Police FC': 'Kenya Police',
+      Leopards: 'AFC Leopards',
+      Muranga: "Murang'a SEAL",
+      Migori: 'Migori Youth',
+      'Mathare Utd.': 'Mathare United',
+    },
+  },
   teams: [
     { name: 'KCB', rating: 78 },
     { name: 'Gor Mahia', rating: 78 },

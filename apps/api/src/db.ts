@@ -504,6 +504,19 @@ function migrate(db: DB): void {
     ga INTEGER NOT NULL,
     PRIMARY KEY (competition_id, team)
   )`);
+  // The data feed (apifootball.com): which of its matches is which of ours, and each league's last sync.
+  db.exec(`CREATE TABLE IF NOT EXISTS local_feed_links (
+    feed_id TEXT PRIMARY KEY,
+    competition_id INTEGER NOT NULL REFERENCES competitions(id),
+    match_id INTEGER REFERENCES matches(id),
+    postponed_at INTEGER
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS local_feed_state (
+    competition_id INTEGER PRIMARY KEY REFERENCES competitions(id),
+    last_at INTEGER NOT NULL,
+    last_ok_at INTEGER,
+    report TEXT NOT NULL
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS league_table_base_meta (
     competition_id INTEGER PRIMARY KEY REFERENCES competitions(id),
     as_of INTEGER NOT NULL,
