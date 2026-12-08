@@ -66,7 +66,7 @@ export function permissionFor(method: string, path: string): Permission {
   if (p.startsWith('/admin/users')) return 'players';
   if (p.startsWith('/admin/bets')) return 'bets';
   if (p.startsWith('/admin/risk')) return 'risk';
-  if (/^\/admin\/(matches|catalog|sports|competitions|fixtures|feed)/.test(p)) return 'trading';
+  if (/^\/admin\/(matches|catalog|sports|competitions|fixtures|feed|local-leagues)/.test(p)) return 'trading';
   if (/^\/admin\/payouts\/\d+\/(approve|reject)/.test(p)) return 'approve';
   if (/^\/admin\/withdrawals\/\d+\/second/.test(p)) return 'approve';
   if (p.startsWith('/admin/payouts')) return 'payouts';

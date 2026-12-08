@@ -134,7 +134,9 @@ function toDTO(r: Row, now: number, main: MarketDTO | null): MatchDTO {
     awayScore: r.away_score,
     suspended: r.suspended_until > now,
     voided: !!r.voided,
-    real: r.source === 'oddsapi',
+    real: r.source !== 'sim',
+    /** No live score (admin-run league): the score shows only once the result is confirmed. */
+    noLiveScore: r.source === 'local',
     hasStream: !!r.stream_url,
     marketCount: r.market_count,
     /** Open selections on all markets (what "+N more" counts). */
@@ -155,7 +157,7 @@ export type Tab = 'highlights' | 'today' | 'next24' | 'upcoming' | 'live' | 'res
  * Leagues not listed come after, featured ones first. Used for "Top football" and the league chips.
  */
 export const POPULAR_LEAGUES = [
-  'soccer_epl', 'soccer_uefa_champs_league', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
+  'soccer_epl', 'local_ke_premier', 'soccer_uefa_champs_league', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
   'soccer_france_ligue_one', 'soccer_uefa_europa_league', 'soccer_fa_cup', 'soccer_spain_copa_del_rey', 'soccer_italy_coppa_italia',
   'soccer_england_efl_cup', 'soccer_uefa_europa_conference_league', 'soccer_efl_champ', 'soccer_saudi_arabia_pro_league',
   'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'soccer_turkey_super_league', 'soccer_spl', 'soccer_usa_mls',

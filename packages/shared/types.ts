@@ -21,8 +21,10 @@ export interface MatchDTO {
   awayScore: number;
   suspended: boolean;
   voided: boolean;
-  /** True for real fixtures from the data feed (minute is approximate, no timeline). */
+  /** True for real fixtures (data feed or admin-run league): minute is approximate, no timeline. */
   real: boolean;
+  /** Admin-run league: no live score, the score shows once the result is confirmed. */
+  noLiveScore?: boolean;
   /** A provider stream is attached (players with a funded account can watch). */
   hasStream?: boolean;
   marketCount: number;

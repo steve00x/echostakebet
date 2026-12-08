@@ -209,7 +209,7 @@ export function matchCentre(db: DB, matchId: number) {
     table,
     lineups: m.sport_slug === 'soccer' ? { home: lineup(db, m.sport_id, m.home), away: lineup(db, m.sport_id, m.away) } : null,
     // Real fixtures come from an odds feed without match events.
-    timelineSupported: threeWay(m.sport_slug) && m.source !== 'oddsapi',
+    timelineSupported: threeWay(m.sport_slug) && m.source === 'sim',
   };
 }
 

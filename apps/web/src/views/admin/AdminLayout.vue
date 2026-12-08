@@ -21,6 +21,7 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
   { to: '/admin/chat', label: 'Chat', icon: 'shield', need: 'chat' },
   { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers', need: 'trading' },
   { to: '/admin/matches', label: 'Fixtures', icon: 'calendar', need: 'trading' },
+  { to: '/admin/local-leagues', label: 'Kenyan leagues', icon: 'soccer', need: 'trading' },
   { to: '/admin/feed', label: 'Data feed', icon: 'trend', need: 'trading' },
   { to: '/admin/integrations', label: 'Integrations', icon: 'layers', need: 'settings' },
   { to: '/admin/finance', label: 'Finance', icon: 'chart', need: 'finance' },

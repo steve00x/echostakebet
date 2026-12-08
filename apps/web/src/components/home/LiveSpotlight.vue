@@ -74,7 +74,7 @@ onBeforeUnmount(() => clearInterval(timer));
           <span class="side"><span class="crest"><TeamCrest :name="raw.home" :size="44" /></span><span class="nm">{{ raw.home }}</span></span>
           <span class="mid">
             <span class="score num">
-              <template v-if="live.match(raw).status === 'upcoming'"><i class="vs">VS</i></template>
+              <template v-if="live.match(raw).status === 'upcoming' || (raw.noLiveScore && live.match(raw).status === 'live')"><i class="vs">VS</i></template>
               <template v-else><b :class="{ lead: live.match(raw).homeScore > live.match(raw).awayScore }">{{ live.match(raw).homeScore }}</b><i>–</i><b :class="{ lead: live.match(raw).awayScore > live.match(raw).homeScore }">{{ live.match(raw).awayScore }}</b></template>
             </span>
             <span v-if="live.match(raw).status === 'live'" class="period small">{{ period(raw, live.match(raw).minute) }}</span>

@@ -50,8 +50,8 @@ function select(o: OutcomeDTO) {
 
     <RouterLink :to="`/m/${match.id}`" class="teams">
       <span v-if="showLeague" class="league">{{ match.competition.name }}</span>
-      <span class="team"><TeamCrest :name="match.home" :size="22" /><span class="nm">{{ match.home }}</span><b v-if="m.status !== 'upcoming'" class="num sc">{{ m.homeScore }}</b></span>
-      <span class="team"><TeamCrest :name="match.away" :size="22" /><span class="nm">{{ match.away }}</span><b v-if="m.status !== 'upcoming'" class="num sc">{{ m.awayScore }}</b></span>
+      <span class="team"><TeamCrest :name="match.home" :size="22" /><span class="nm">{{ match.home }}</span><b v-if="m.status !== 'upcoming' && !(match.noLiveScore && m.status === 'live')" class="num sc">{{ m.homeScore }}</b></span>
+      <span class="team"><TeamCrest :name="match.away" :size="22" /><span class="nm">{{ match.away }}</span><b v-if="m.status !== 'upcoming' && !(match.noLiveScore && m.status === 'live')" class="num sc">{{ m.awayScore }}</b></span>
     </RouterLink>
 
     <div class="markets" :class="`n${outcomes.length}`">

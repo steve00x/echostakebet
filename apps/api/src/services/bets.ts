@@ -64,7 +64,7 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
     // A real match still marked upcoming after kick-off (e.g. the feed fell behind) is closed too.
     (r) =>
       r.outcome_status !== 'active' || r.match_status === 'finished' || r.suspended_until > now ||
-      (r.match_source === 'oddsapi' && r.match_status === 'upcoming' && r.start_time <= now),
+      (r.match_source !== 'sim' && r.match_status === 'upcoming' && r.start_time <= now),
   );
   if (unavailable.length) {
     throw conflict('SELECTION_UNAVAILABLE', 'Some selections are suspended or closed', {

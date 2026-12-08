@@ -34,7 +34,7 @@ export function ensureTeam(db: DB, sportId: number, competitionId: number, name:
 
 export function ensureTeams(db: DB): void {
   tx(db, () => {
-    for (const c of all(db, 'SELECT id, sport_id, teams FROM competitions ORDER BY id')) {
+    for (const c of all(db, "SELECT c.id, c.sport_id, c.teams FROM competitions c WHERE COALESCE(c.external_key, '') NOT LIKE 'local!_%' ESCAPE '!' ORDER BY c.id")) {
       for (const name of JSON.parse(c.teams) as string[]) ensureTeam(db, c.sport_id, c.id, name);
     }
   });
@@ -101,7 +101,7 @@ const DAY = 86_400_000;
 export function ensureHistory(db: DB, now: number, rng: Rng): void {
   if (one(db, "SELECT value FROM settings WHERE key = 'world.history'")) return;
   tx(db, () => {
-    all(db, 'SELECT c.*, s.slug AS sport_slug FROM competitions c JOIN sports s ON s.id = c.sport_id ORDER BY c.id').forEach((c, ci) => {
+    all(db, "SELECT c.*, s.slug AS sport_slug FROM competitions c JOIN sports s ON s.id = c.sport_id WHERE COALESCE(c.external_key, '') NOT LIKE 'local!_%' ESCAPE '!' ORDER BY c.id").forEach((c, ci) => {
       const sport = sportBySlug(c.sport_slug);
       if (!sport) return;
       const rounds = roundRobin(JSON.parse(c.teams), 8);

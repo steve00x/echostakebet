@@ -113,7 +113,7 @@ export function scheduleFixture(db: DB, comp: Row, home: string, away: string, s
 }
 
 function scheduleFixtures(db: DB, sportSlug: string, count: number, startAt: (i: number) => number, rng: Rng) {
-  const comps = all(db, 'SELECT c.* FROM competitions c JOIN sports s ON s.id = c.sport_id WHERE s.slug = ? AND c.active = 1 AND s.active = 1', sportSlug);
+  const comps = all(db, `SELECT c.* FROM competitions c JOIN sports s ON s.id = c.sport_id WHERE s.slug = ? AND c.active = 1 AND s.active = 1 AND COALESCE(c.external_key, '') NOT LIKE 'local!_%' ESCAPE '!'` /* real clubs (admin-run leagues) are never simulated */, sportSlug);
   if (!comps.length) return;
   for (let i = 0; i < count; i++) {
     const comp = comps[Math.floor(rng() * comps.length)]!;

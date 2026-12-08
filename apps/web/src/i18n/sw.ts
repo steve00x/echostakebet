@@ -1727,4 +1727,5 @@ export const SW: Record<string, string> = {
   '{n} people': 'watu {n}',
   'Group call going on': 'Simu ya kikundi inaendelea',
   'Full': 'Imejaa',
+  'Score after full time': 'Matokeo baada ya mechi kuisha',
 };

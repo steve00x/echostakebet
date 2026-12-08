@@ -2,6 +2,7 @@ import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
 import { callsTick, relayTarget } from './services/calls.ts';
 import { groupCallsTick, groupRelayOk } from './services/group-calls.ts';
+import { ensureLocalLeagues, localLeaguesTick } from './services/local-leagues.ts';
 import { pruneStatuses } from './services/status.ts';
 import { pruneChatVideos } from './services/chat.ts';
 import { assertConfig, config } from './config.ts';
@@ -34,6 +35,7 @@ try {
 
 const db = openDb(config.dbFile);
 if (seed(db)) console.log(`[seed] created ${config.dataSource === 'oddsapi' ? 'base' : 'demo sports'} data`);
+ensureLocalLeagues(db); // admin-run real leagues (Kenyan Premier League); needs the sports from seed()
 
 let feed: Feed | null = null;
 if (config.dataSource === 'oddsapi') {
@@ -153,6 +155,7 @@ const poolTimer = setInterval(() => {
     poolTick(db);
     callsTick(db);
     groupCallsTick(db);
+    localLeaguesTick(db);
   } catch (e) {
     console.error('[pool] tick failed', e);
   }

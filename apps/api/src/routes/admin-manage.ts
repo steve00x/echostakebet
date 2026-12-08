@@ -12,6 +12,7 @@ import { slugify } from '../lib/names.ts';
 import { audit, requireAdminUser } from '../services/users.ts';
 import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
+import { addFixture, clearMatchOdds, clearResult, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
@@ -129,13 +130,51 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (teams.includes(b.name)) throw conflict('EXISTS', 'Team is already in this competition');
     const teamId = tx(db, () => {
       run(db, 'UPDATE competitions SET teams = ? WHERE id = ?', JSON.stringify([...teams, b.name]), id);
-      return ensureTeam(db, c.sport_id, id, b.name);
+      // Real clubs (data feed or admin-run league) never get a made-up squad.
+      return ensureTeam(db, c.sport_id, id, b.name, { squad: !c.external_key });
     });
     clearWorldCaches();
     audit(db, adminId, 'team_added', { competitionId: id, team: b.name }, req.ip);
     reply.code(201);
     return { id: teamId };
   });
+
+  // ---- Admin-run real leagues (Kenyan Premier League): ratings, kick-off times, results ----
+  app.get('/admin/local-leagues', async (req) => {
+    await admin(req);
+    return localLeaguesOverview(db);
+  });
+  app.put('/admin/local-leagues/:id/ratings', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ team: name, rating: z.number().min(1).max(100) }), req.body);
+    return setRating(db, adminId, parse(idParam, req.params).id, b.team, b.rating, req.ip);
+  });
+  app.post('/admin/local-leagues/:id/fixtures', async (req, reply) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ home: name, away: name, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }), req.body);
+    reply.code(201);
+    return addFixture(db, adminId, parse(idParam, req.params).id, b.home, b.away, b.date, req.ip);
+  });
+  app.delete('/admin/local-leagues/fixtures/:id', async (req) => removeFixture(db, await admin(req), parse(idParam, req.params).id, req.ip));
+  app.post('/admin/local-leagues/fixtures/:id/publish', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ time: z.string().regex(/^\d{2}:\d{2}$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
+    return publishFixture(db, adminId, parse(idParam, req.params).id, b.time, b.date ?? null, req.ip);
+  });
+  app.post('/admin/local-leagues/matches/:id/result', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ home: z.number().int().min(0).max(30), away: z.number().int().min(0).max(30) }), req.body);
+    return enterResult(db, adminId, parse(idParam, req.params).id, b.home, b.away, req.ip);
+  });
+  // A trader's own 1X2 for one match (every other market follows); DELETE goes back to the ratings.
+  app.put('/admin/local-leagues/matches/:id/odds', async (req) => {
+    const adminId = await admin(req);
+    const odd = z.number().min(1.01).max(100);
+    const b = parse(z.object({ home: odd, draw: odd, away: odd }), req.body);
+    return setMatchOdds(db, adminId, parse(idParam, req.params).id, b, req.ip);
+  });
+  app.delete('/admin/local-leagues/matches/:id/odds', async (req) => clearMatchOdds(db, await admin(req), parse(idParam, req.params).id, req.ip));
+  app.delete('/admin/local-leagues/matches/:id/result', async (req) => clearResult(db, await admin(req), parse(idParam, req.params).id, req.ip));
 
   // ---- Fixtures ----
   app.post('/admin/fixtures', async (req, reply) => {

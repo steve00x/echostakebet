@@ -455,6 +455,43 @@ function migrate(db: DB): void {
   // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
   addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
+  // Admin-run real leagues (no data feed covers them): team ratings that price the
+  // matches, fixtures waiting for a kick-off time, and results entered by one admin
+  // and confirmed by another before bets settle.
+  db.exec(`CREATE TABLE IF NOT EXISTS local_team_ratings (
+    competition_id INTEGER NOT NULL REFERENCES competitions(id),
+    team TEXT NOT NULL,
+    rating REAL NOT NULL,
+    PRIMARY KEY (competition_id, team)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS local_fixtures (
+    id INTEGER PRIMARY KEY,
+    competition_id INTEGER NOT NULL REFERENCES competitions(id),
+    home TEXT NOT NULL,
+    away TEXT NOT NULL,
+    match_date TEXT NOT NULL,
+    match_id INTEGER REFERENCES matches(id),
+    created_by INTEGER,
+    created_at INTEGER NOT NULL
+  )`);
+  // A trader's own 1X2 price for one admin-run match (instead of the ratings).
+  db.exec(`CREATE TABLE IF NOT EXISTS local_price_overrides (
+    match_id INTEGER PRIMARY KEY REFERENCES matches(id),
+    p_home REAL NOT NULL,
+    p_draw REAL NOT NULL,
+    p_away REAL NOT NULL,
+    set_by INTEGER NOT NULL,
+    set_at INTEGER NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS local_results (
+    match_id INTEGER PRIMARY KEY REFERENCES matches(id),
+    home_score INTEGER NOT NULL,
+    away_score INTEGER NOT NULL,
+    entered_by INTEGER NOT NULL,
+    entered_at INTEGER NOT NULL,
+    confirmed_by INTEGER,
+    confirmed_at INTEGER
+  )`);
   // Group voice calls (up to 8 people talking; each phone connects directly to the others).
   db.exec(`CREATE TABLE IF NOT EXISTS chat_group_calls (
     id INTEGER PRIMARY KEY,

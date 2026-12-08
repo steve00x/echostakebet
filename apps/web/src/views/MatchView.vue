@@ -216,6 +216,7 @@ onBeforeUnmount(() => clearInterval(timer));
           <span v-if="m.status === 'live'" class="live-tag"><span class="pulse" />LIVE{{ match.real ? '' : ` ${m.minute}'` }}</span>
           <span v-else-if="m.status === 'finished'" class="status-pill">{{ match.voided ? $t('Void') : $t('Full time') }}</span>
           <span v-else class="status-pill open" :title="dateTime(match.startTime)">{{ kickoff(match.startTime) }}</span>
+          <span v-if="match.noLiveScore && m.status === 'live'" class="status-pill">{{ $t('Score after full time') }}</span>
           <span v-if="m.suspended" class="status-pill suspended">{{ $t('Markets paused') }}</span>
         </div>
         <div class="teams">
@@ -225,7 +226,7 @@ onBeforeUnmount(() => clearInterval(timer));
             <FavoriteButton v-if="centre?.teams.home" kind="team" :id="centre.teams.home.id" :label="match.home" compact />
           </div>
           <div class="score num" :class="{ dim: m.status === 'upcoming' }">
-            <template v-if="m.status === 'upcoming'">VS</template>
+            <template v-if="m.status === 'upcoming' || (match.noLiveScore && m.status === 'live')">VS</template>
             <template v-else>{{ m.homeScore }}<i>–</i>{{ m.awayScore }}</template>
           </div>
           <div class="side">
@@ -251,7 +252,7 @@ onBeforeUnmount(() => clearInterval(timer));
       </section>
 
       <MatchTracker
-        v-if="m.status === 'live'"
+        v-if="m.status === 'live' && !match.noLiveScore"
         :sport="match.sport"
         :home="match.home"
         :away="match.away"
