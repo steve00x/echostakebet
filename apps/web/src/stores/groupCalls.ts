@@ -1,4 +1,4 @@
-// Group voice calls (up to 4 people). Each phone connects directly to each of
+// Group voice calls (up to 8 people). Each phone connects directly to each of
 // the others (WebRTC): the person joining calls everyone already in the call,
 // and the server only passes connection messages between people who are both
 // in it. Calls are never recorded.

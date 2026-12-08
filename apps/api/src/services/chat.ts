@@ -235,7 +235,7 @@ function groupCallNow(db: DB, convId: number) {
   const g = one(db, "SELECT id FROM chat_group_calls WHERE conversation_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1", convId);
   if (!g) return null;
   const joined = Number(one(db, "SELECT COUNT(*) AS n FROM chat_group_call_members WHERE call_id = ? AND state = 'joined'", g.id)!.n);
-  return { id: g.id as number, joined, max: 4 };
+  return { id: g.id as number, joined, max: 8 }; // GROUP_CALL_MAX in group-calls.ts
 }
 
 function conversationDTO(db: DB, c: Row, me: number) {

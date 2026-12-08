@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bus } from '../src/lib/events.ts';
 import { updateSettings } from '../src/services/settings.ts';
-import { GROUP_SEEN_MS, groupCallsTick, groupRelayOk } from '../src/services/group-calls.ts';
+import { GROUP_CALL_MAX, GROUP_SEEN_MS, groupCallsTick, groupRelayOk } from '../src/services/group-calls.ts';
 import { RING_MS } from '../src/services/calls.ts';
 import { makeApp, registerUser } from './helpers.ts';
 
@@ -18,15 +18,16 @@ async function setup() {
     await req(u.token, 'POST', '/chat/accept');
     return u;
   };
-  const names = ['Amina', 'Baraka', 'Chebet', 'Daudi', 'Eshe', 'Faraji'];
-  const [a, b, c, d, e, f] = await Promise.all(names.map((n, i) => player(`07110004${String(i).padStart(2, '0')}`, n)));
+  const names = ['Amina', 'Baraka', 'Chebet', 'Daudi', 'Eshe', 'Faraji', 'Halima', 'Imani', 'Juma', 'Kito'];
+  const everyone =  await Promise.all(names.map((n, i) => player(`07110004${String(i).padStart(2, '0')}`, n)));
+  const [a, b, c, d, e, f] = everyone;
   const { id: g } = (await req(a!.token, 'POST', '/chat/groups', { name: 'Fans', usernames: names.slice(1) })).json();
   const events: { userIds: number[]; event: string; payload: any }[] = [];
   bus.on('gcall', (ev) => events.push(ev));
   const notices = async (token: string) =>
     ((await req(token, 'GET', `/chat/${g}/messages`)).json().messages as { event?: { type: string; status?: string; people?: number } }[])
       .filter((m) => m.event?.type === 'group_call').map((m) => m.event);
-  return { t, req, a: a!, b: b!, c: c!, d: d!, e: e!, f: f!, g, events, notices };
+  return { t, req, everyone, a: a!, b: b!, c: c!, d: d!, e: e!, f: f!, g, events, notices };
 }
 
 describe('group calls', () => {
@@ -41,7 +42,7 @@ describe('group calls', () => {
     expect(ring.userIds).not.toContain(a.userId);
     expect((await notices(b.token)).at(-1)).toMatchObject({ status: 'started' });
     // The chat shows the call going on.
-    expect((await req(b.token, 'GET', `/chat/${g}`)).json().conversation.groupCall).toMatchObject({ id: r.call.id, joined: 1, max: 4 });
+    expect((await req(b.token, 'GET', `/chat/${g}`)).json().conversation.groupCall).toMatchObject({ id: r.call.id, joined: 1, max: GROUP_CALL_MAX });
     // Baraka opens the app: the call is ringing for him.
     expect((await req(b.token, 'GET', '/gcalls/current')).json()).toMatchObject({ state: 'ringing', call: { id: r.call.id } });
     // He joins and connects to Amina; Chebet joins and connects to both.
@@ -60,18 +61,19 @@ describe('group calls', () => {
     expect((await req(b.token, 'GET', `/chat/${g}`)).json().conversation.groupCall).toBeNull();
   });
 
-  it('holds 4 people at most, and starting again joins the call going on', async () => {
-    const { req, a, b, c, d, e, g } = await setup();
+  it('holds 8 people at most, and starting again joins the call going on', async () => {
+    const { req, everyone, a, b, g } = await setup();
+    expect(GROUP_CALL_MAX).toBe(8);
     const id = (await req(a.token, 'POST', `/chat/${g}/group-call`)).json().call.id;
     // Baraka taps call in the group too: he joins the same call.
     expect((await req(b.token, 'POST', `/chat/${g}/group-call`)).json().call.id).toBe(id);
-    await req(c.token, 'POST', `/gcalls/${id}/join`);
-    await req(d.token, 'POST', `/gcalls/${id}/join`);
-    const full = await req(e.token, 'POST', `/gcalls/${id}/join`);
+    for (const p of everyone.slice(2, GROUP_CALL_MAX)) expect((await req(p.token, 'POST', `/gcalls/${id}/join`)).statusCode).toBe(200);
+    const ninth = everyone[GROUP_CALL_MAX]!;
+    const full = await req(ninth.token, 'POST', `/gcalls/${id}/join`);
     expect(full.statusCode).toBe(409);
     expect(full.json().error.code).toBe('CALL_FULL');
-    await req(d.token, 'POST', `/gcalls/${id}/leave`);
-    expect((await req(e.token, 'POST', `/gcalls/${id}/join`)).statusCode).toBe(200);
+    await req(everyone[3]!.token, 'POST', `/gcalls/${id}/leave`);
+    expect((await req(ninth.token, 'POST', `/gcalls/${id}/join`)).statusCode).toBe(200);
   });
 
   it('only members; blocked people are kept apart; busy players are not rung', async () => {

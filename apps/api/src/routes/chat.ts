@@ -98,7 +98,7 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/chat/:id/call-request/answer', limited(20), async (req) =>
     answerCallPermission(db, await me(req), parse(id, req.params).id, parse(z.object({ allow: z.boolean() }), req.body).allow));
   app.get('/calls/current', async (req) => currentCall(db, await me(req)));
-  // ---- Group voice calls (up to 4 people in a group chat) ----
+  // ---- Group voice calls (up to 8 people in a group chat) ----
   app.post('/chat/:id/group-call', limited(10), async (req) => startGroupCall(db, await me(req), parse(id, req.params).id));
   app.get('/gcalls/current', async (req) => currentGroupCall(db, await me(req)));
   app.post('/gcalls/:id/join', limited(20), async (req) => joinGroupCall(db, await me(req), parse(id, req.params).id));

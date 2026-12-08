@@ -1,4 +1,4 @@
-// Group voice calls: up to 4 people in a group chat talk together. Each phone
+// Group voice calls: up to 8 people in a group chat talk together. Each phone
 // connects directly to each of the others (WebRTC); the server rings the group,
 // keeps the list of who is in the call, and passes connection messages only
 // between people who are both in it. Calls are never recorded.
@@ -6,7 +6,8 @@
 // Rules (on top of the 1-to-1 call rules):
 //  - only members of the group; blocks either way keep two people out of the same call;
 //  - members who muted the group, are on another call, or haven't joined chat aren't rung;
-//  - at most 4 people in the call at once (more can join as others leave);
+//  - at most 8 people in the call at once (more can join as others leave). Bigger calls
+//    need a media server (one upload per phone instead of one per person);
 //  - phones check in every few seconds; a phone that goes quiet is taken out of the call;
 //  - the call ends when the last person leaves.
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
@@ -19,7 +20,7 @@ import { sendPush } from './push.ts';
 import { iceServers, RING_MS } from './calls.ts';
 
 /** Most people talking in one group call (each phone sends its voice to every other one). */
-export const GROUP_CALL_MAX = 4;
+export const GROUP_CALL_MAX = 8;
 export const GROUP_CALLS_PER_HOUR = 10;
 /** How many members one call rings at most (the rest can join from the chat). */
 const RING_LIMIT = 50;

@@ -455,7 +455,7 @@ function migrate(db: DB): void {
   // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
   addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
-  // Group voice calls (up to 4 people talking; each phone connects directly to the others).
+  // Group voice calls (up to 8 people talking; each phone connects directly to the others).
   db.exec(`CREATE TABLE IF NOT EXISTS chat_group_calls (
     id INTEGER PRIMARY KEY,
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),

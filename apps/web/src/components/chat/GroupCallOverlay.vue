@@ -9,6 +9,8 @@ import { t } from '@/i18n';
 
 const g = useGroupCalls();
 const tiles = computed(() => g.inCall);
+// More than 4 people: smaller tiles, so all 8 fit on a phone screen.
+const many = computed(() => tiles.value.length > 4);
 const status = (id: number) => {
   if (id === g.me) return g.muted ? t('Muted') : '';
   const l = g.links[id];
@@ -45,9 +47,9 @@ const ringingText = computed(() => (g.ringingCount ? t('Ringing {n} more…', { 
           <h2>{{ g.call.group }}</h2>
           <p class="st live">{{ g.phase === 'joining' ? $t('Joining…') : g.timer }}</p>
         </div>
-        <ul class="grid" :class="`n${Math.max(2, tiles.length)}`">
+        <ul class="grid" :class="{ many }">
           <li v-for="p in tiles" :key="p.id" class="tile" :class="{ talk: g.speaking.includes(p.id), bad: g.links[p.id] === 'failed' }">
-            <span class="av"><PlayerAvatar :avatar="p.avatar" :size="76" /></span>
+            <span class="av"><PlayerAvatar :avatar="p.avatar" :size="many ? 50 : 76" /></span>
             <strong>{{ p.id === g.me ? $t('You') : p.username }}</strong>
             <span v-if="status(p.id)" class="small faint">{{ status(p.id) }}</span>
           </li>
@@ -86,7 +88,8 @@ const ringingText = computed(() => (g.ringingCount ? t('Ringing {n} more…', { 
   padding: max(28px, env(safe-area-inset-top)) 20px max(36px, env(safe-area-inset-bottom));
   background: radial-gradient(120% 70% at 50% 25%, #0f3d2b 0%, #06140e 55%, #030504 100%);
   color: #f7f5ef;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .gcall > *:not(.glow) {
   position: relative;
@@ -186,6 +189,22 @@ h2 {
 }
 .tile.talk .av {
   box-shadow: 0 0 0 3px #0a120e, 0 0 0 6px #39dda0, 0 0 26px rgba(57, 221, 160, 0.5);
+}
+.grid.many {
+  gap: 10px;
+}
+.grid.many .tile {
+  min-height: 104px;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 18px;
+  font-size: 13px;
+}
+@media (min-width: 640px) {
+  .grid.many {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(100%, 680px);
+  }
 }
 .tile.bad {
   opacity: 0.6;
