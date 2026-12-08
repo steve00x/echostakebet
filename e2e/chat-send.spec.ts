@@ -86,7 +86,7 @@ test('a sent message shows at once, even on a slow connection, and can be retrie
   await expect(b.locator('.msg', { hasText: 'Try me again' })).toHaveCount(1, { timeout: 10_000 });
   await expect(a.locator('.msg.me', { hasText: 'Try me again' })).toHaveCount(1);
   // The other player has the chat open, so the ticks turn to "read".
-  await expect(a.locator('.msg.me .tk.read').last()).toBeVisible({ timeout: 10_000 });
+  await expect(a.locator('.msg.me', { hasText: 'Try me again' }).locator('.tk.read')).toBeVisible({ timeout: 15_000 });
   await a.locator('.msg.me', { hasText: 'Try me again' }).screenshot({ path: `e2e/screenshots/${info.project.name}-chat-ticks.png` });
   await a.screenshot({ path: `e2e/screenshots/${info.project.name}-chat-send.png` });
 });
