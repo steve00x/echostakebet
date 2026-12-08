@@ -28,6 +28,9 @@ export interface ChatMessage {
   event?: ChatEvent | null;
   reply?: { id: number; username: string | null; body: string | null; media: 'image' | 'audio' | 'video' | null; deleted: boolean } | null;
   reactions?: Reaction[];
+  /** Only on this phone: shown at once while the server saves it (negative id until then). */
+  pending?: 'sending' | 'failed';
+  replyToId?: number | null;
 }
 
 /** What the open chat listens to (all optional). */

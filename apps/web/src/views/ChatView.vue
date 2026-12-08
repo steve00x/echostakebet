@@ -2,7 +2,7 @@
 import { askConfirm } from '@/utils/dialog';
 // One chat: messages arrive live; tap a message for Report / Delete / Block.
 // A warning shows on messages that ask for money or a PIN.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import BottomSheet from '@/components/BottomSheet.vue';
@@ -165,6 +165,12 @@ onMounted(() => {
   off = chat.on({
     message: async (m) => {
       if (m.conversationId !== id.value || msgs.value.some((x) => x.id === m.id)) return;
+      // Our own message arriving live before the send finished: it takes the early copy's place.
+      const early = m.userId === auth.user?.id ? msgs.value.find((x) => x.pending === 'sending' && x.body === m.body) : undefined;
+      if (early) {
+        settle(early, m);
+        return;
+      }
       const stick = atBottom() || m.userId === auth.user?.id;
       msgs.value.push(m);
       typers.value.delete(m.userId);
@@ -212,25 +218,65 @@ const editingMsg = ref<ChatMessage | null>(null);
 async function send() {
   const body = text.value.trim();
   if (!body || sending.value) return;
-  sending.value = true;
-  try {
-    if (editingMsg.value) {
+  if (editingMsg.value) {
+    sending.value = true;
+    try {
       await patch(`/chat/messages/${editingMsg.value.id}`, { body });
       Object.assign(editingMsg.value, { body, edited: true });
       editingMsg.value = null;
       text.value = '';
-      return;
+    } catch (e) {
+      ui.toast(e instanceof ApiError ? e.message : t('Message not sent'), 'error');
+    } finally {
+      sending.value = false;
     }
-    const { message } = await post<{ message: ChatMessage }>(`/chat/${id.value}/messages`, { body, replyTo: replyTo.value?.id ?? null });
-    if (!msgs.value.some((x) => x.id === message.id)) msgs.value.push(message);
-    text.value = '';
-    replyTo.value = null;
-    await toBottom(true);
-  } catch (e) {
-    ui.toast(e instanceof ApiError ? e.message : t('Message not sent'), 'error');
-  } finally {
-    sending.value = false;
+    return;
   }
+  // A new message shows at once with a clock; the box clears so the next one can be typed.
+  const r = replyTo.value;
+  const temp: ChatMessage = reactive({
+    id: -(++localSeq),
+    conversationId: id.value,
+    userId: auth.user?.id ?? 0,
+    username: auth.user?.username ?? null,
+    avatar: auth.user?.avatar ?? '',
+    body,
+    deleted: false,
+    createdAt: Date.now(),
+    media: null,
+    reply: r ? { id: r.id, username: r.username, body: r.body, media: r.media?.kind ?? null, deleted: r.deleted } : null,
+    reactions: [],
+    pending: 'sending',
+    replyToId: r?.id ?? null,
+  });
+  msgs.value.push(temp);
+  text.value = '';
+  replyTo.value = null;
+  void toBottom(true);
+  await deliver(temp);
+}
+
+let localSeq = 0;
+/** Save a shown-early message on the server, then swap in the real one (or mark it not sent). */
+async function deliver(temp: ChatMessage) {
+  temp.pending = 'sending';
+  try {
+    const { message } = await post<{ message: ChatMessage }>(`/chat/${temp.conversationId}/messages`, { body: temp.body, replyTo: temp.replyToId ?? null });
+    settle(temp, message);
+  } catch (e) {
+    temp.pending = 'failed';
+    ui.toast(e instanceof ApiError ? e.message : t('Message not sent'), 'error');
+  }
+}
+/** The server's copy replaces the early one (it may already have arrived live). */
+function settle(temp: ChatMessage, real: ChatMessage) {
+  const i = msgs.value.indexOf(temp);
+  if (i === -1) return;
+  if (msgs.value.some((x) => x.id === real.id)) msgs.value.splice(i, 1);
+  else msgs.value.splice(i, 1, real);
+}
+function retry(m: ChatMessage) {
+  if (m.pending === 'failed') void deliver(m);
 }
 // ---- Photos ----
 const photoInput = ref<HTMLInputElement | null>(null);
@@ -767,7 +813,7 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
           <div v-else :id="`m${r.m.id}`" class="msg" :class="{ me: mine(r.m) }">
             <PlayerAvatar v-if="conv?.kind === 'group' && !mine(r.m)" :avatar="r.m.avatar" :size="28" class="mav" :class="{ ghost: !r.showName }" />
             <span class="bcol">
-            <button class="bubble" :class="{ del: r.m.deleted, hid: r.m.hidden }" @click="!r.m.deleted && (picked = r.m)">
+            <button class="bubble" :class="{ del: r.m.deleted, hid: r.m.hidden, failed: r.m.pending === 'failed' }" @click="r.m.pending ? retry(r.m) : !r.m.deleted && (picked = r.m)">
               <span v-if="r.showName" class="who"><span :class="{ 'vip-name': vipOf(r.m.userId) }">{{ r.m.username }}</span><UserBadges :user-id="r.m.userId" :size="12" /></span>
               <span v-if="r.m.reply && !r.m.deleted && !r.m.hidden" class="quoted" role="link" @click.stop="jumpTo(r.m.reply.id)">
                 <strong>{{ r.m.reply.username }}</strong><span>{{ quoteText(r.m.reply) }}</span>
@@ -780,7 +826,9 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
               </template>
               <span class="at">
                 <span v-if="r.m.edited && !r.m.deleted" class="ed">{{ $t('edited') }}</span>{{ time(r.m.createdAt) }}
-                <span v-if="ticks(r.m)" class="tk" :class="ticks(r.m)" :aria-label="ticks(r.m) === 'read' ? $t('Read') : ticks(r.m) === 'delivered' ? $t('Delivered') : $t('Sent')">{{ ticks(r.m) === 'sent' ? '✓' : '✓✓' }}</span>
+                <span v-if="r.m.pending === 'sending'" class="tk sending" role="img" :aria-label="$t('Sending')">🕓</span>
+                <span v-else-if="r.m.pending === 'failed'" class="tk notsent">{{ $t('Not sent · tap to retry') }}</span>
+                <span v-else-if="ticks(r.m)" class="tk" :class="ticks(r.m)" :aria-label="ticks(r.m) === 'read' ? $t('Read') : ticks(r.m) === 'delivered' ? $t('Delivered') : $t('Sent')">{{ ticks(r.m) === 'sent' ? '✓' : '✓✓' }}</span>
               </span>
             </button>
             <span v-if="r.m.reactions?.length && !r.m.deleted" class="reacts">
@@ -1460,6 +1508,19 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
   color: #7dd3fc;
   font-weight: 800;
 }
+.tk.sending {
+  letter-spacing: 0;
+  opacity: 0.75;
+}
+.tk.notsent {
+  letter-spacing: 0;
+  color: #fca5a5;
+  font-weight: 700;
+}
+.bubble.failed {
+  opacity: 0.75;
+  outline: 1px dashed #f87171;
+}
 .reacts {
   display: flex;
   gap: 4px;
@@ -1727,7 +1788,7 @@ h3 {
   color: rgba(255, 255, 255, 0.85);
 }
 .tk.read {
-  color: #e6c987;
+  color: #53bdeb;
 }
 @keyframes msg-in-left {
   from {

@@ -1728,4 +1728,6 @@ export const SW: Record<string, string> = {
   'Group call going on': 'Simu ya kikundi inaendelea',
   'Full': 'Imejaa',
   'Score after full time': 'Matokeo baada ya mechi kuisha',
+  'Sending': 'Inatuma',
+  'Not sent · tap to retry': 'Haijatumwa · gusa ujaribu tena',
 };
