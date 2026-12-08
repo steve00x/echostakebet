@@ -32,7 +32,17 @@ export const useCalls = defineStore('calls', () => {
   const remoteStream = ref<MediaStream | null>(null);
   const cameraOn = ref(true);
   const facing = ref<'user' | 'environment'>('user');
-  const isVideo = computed(() => !!call.value?.video);
+  // Video on right now (a video call, or a voice call switched to video).
+  const videoMode = ref(false);
+  const isVideo = computed(() => videoMode.value);
+  /** Switching a voice call to video: 'asking' = I asked, 'asked' = they asked me. */
+  const videoReq = ref<'none' | 'asking' | 'asked'>('none');
+  let videoReqTimer: ReturnType<typeof setTimeout> | undefined;
+  // Sound output (speaker / earpiece / Bluetooth), where the browser lets us choose.
+  const outputs = ref<{ id: string; label: string }[]>([]);
+  const outputIdx = ref(0);
+  const canPickOutput = computed(() => outputs.value.length > 1);
+  let remoteMS: MediaStream | null = null;
   let ice: Ice = [];
   let pc: RTCPeerConnection | null = null;
   let mic: MediaStream | null = null;
@@ -51,34 +61,55 @@ export const useCalls = defineStore('calls', () => {
   // ---- ringtone and vibration ----
   let ringCtx: AudioContext | null = null;
   let ringTimer: ReturnType<typeof setInterval> | undefined;
+  /** Plays tones: [start offset s, frequencies, length s, volume]. */
+  function tones(list: [number, number[], number, number][]) {
+    try {
+      ringCtx ??= new AudioContext();
+      if (ringCtx.state === 'suspended') void ringCtx.resume();
+      const t0 = ringCtx.currentTime;
+      for (const [k, freqs, len, vol] of list) {
+        for (const f of freqs) {
+          const o = ringCtx.createOscillator();
+          const g = ringCtx.createGain();
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, t0 + k);
+          g.gain.exponentialRampToValueAtTime(vol, t0 + k + 0.02);
+          g.gain.setValueAtTime(vol, t0 + k + Math.max(0.03, len - 0.05));
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + k + len);
+          o.connect(g).connect(ringCtx.destination);
+          o.start(t0 + k);
+          o.stop(t0 + k + len + 0.05);
+        }
+      }
+    } catch {
+      /* no audio until the user taps: the screen still shows the call */
+    }
+  }
   function ring(on: boolean, incoming = true) {
     clearInterval(ringTimer);
     navigator.vibrate?.(0);
     if (!on) return;
     const beep = () => {
-      try {
-        ringCtx ??= new AudioContext();
-        if (ringCtx.state === 'suspended') void ringCtx.resume();
-        const t0 = ringCtx.currentTime;
-        for (const [k, f] of (incoming ? [[0, 880], [0.18, 660], [0.36, 880]] : [[0, 440]]) as [number, number][]) {
-          const o = ringCtx.createOscillator();
-          const g = ringCtx.createGain();
-          o.frequency.value = f;
-          g.gain.setValueAtTime(0.0001, t0 + k);
-          g.gain.exponentialRampToValueAtTime(incoming ? 0.18 : 0.06, t0 + k + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + k + (incoming ? 0.16 : 0.9));
-          o.connect(g).connect(ringCtx.destination);
-          o.start(t0 + k);
-          o.stop(t0 + k + 1);
-        }
-      } catch {
-        /* no audio until the user taps: the screen still shows the call */
+      if (incoming) {
+        tones([[0, [880], 0.16, 0.18], [0.18, [660], 0.16, 0.18], [0.36, [880], 0.16, 0.18]]);
+        navigator.vibrate?.([400, 200, 400]);
+      } else {
+        // Ringback while it rings at their end: "ring-ring" (two short bursts of 400+450 Hz).
+        tones([[0, [400, 450], 0.4, 0.035], [0.6, [400, 450], 0.4, 0.035]]);
       }
-      if (incoming) navigator.vibrate?.([400, 200, 400]);
     };
     beep();
     ringTimer = setInterval(beep, incoming ? 2000 : 3000);
   }
+  /** Short tones: connected (rising) and ended (falling), with a little buzz. */
+  const connectedTone = () => {
+    tones([[0, [660], 0.1, 0.08], [0.12, [990], 0.14, 0.08]]);
+    navigator.vibrate?.(60);
+  };
+  const endedTone = () => {
+    tones([[0, [660], 0.12, 0.07], [0.14, [440], 0.2, 0.07]]);
+    navigator.vibrate?.([80, 60, 80]);
+  };
 
   // ---- live connection ----
   function send(data: unknown) {
@@ -92,6 +123,7 @@ export const useCalls = defineStore('calls', () => {
     s.on('call:incoming', (c: CallDTO) => {
       if (phase.value !== 'idle' && phase.value !== 'ended') return; // already busy: the server will time it out
       call.value = c;
+      videoMode.value = c.video;
       phase.value = 'incoming';
       ring(true);
     });
@@ -117,6 +149,7 @@ export const useCalls = defineStore('calls', () => {
         if (r.call && phase.value === 'idle') {
           ice = r.ice;
           call.value = r.call;
+          videoMode.value = r.call.video;
           if (r.call.status === 'ringing' && r.call.callee.id === me.value) {
             phase.value = 'incoming';
             // Opened with "Answer" from the phone's call alert: pick it up straight away.
@@ -146,21 +179,28 @@ export const useCalls = defineStore('calls', () => {
       if (!mic) await getMic(isVideo.value);
       pc = new RTCPeerConnection({ iceServers: ice });
       for (const tr of mic!.getTracks()) pc.addTrack(tr, mic!);
+      // Voice calls still get an (empty) video slot, so either side can switch to video later
+      // without setting the call up again. It sends nothing until a camera is put in it.
+      if (isCaller && !isVideo.value) pc.addTransceiver('video', { direction: 'sendrecv', streams: [mic!] });
       pc.onicecandidate = (e) => e.candidate && send({ type: 'candidate', candidate: e.candidate.toJSON() });
+      remoteMS = new MediaStream();
       pc.ontrack = (e) => {
-        const stream = e.streams[0] ?? new MediaStream([e.track]);
-        remoteStream.value = stream;
-        // Video calls play sound through the video on the call screen; voice calls through a hidden player.
-        if (isVideo.value) return;
+        if (!remoteMS!.getTracks().includes(e.track)) remoteMS!.addTrack(e.track);
+        remoteStream.value = new MediaStream(remoteMS!.getTracks());
+        // The sound always plays through one hidden player (the video on screen stays muted),
+        // so switching between voice and video never doubles or cuts the audio.
         audio ??= new Audio();
         audio.autoplay = true;
-        audio.srcObject = stream;
+        audio.srcObject = new MediaStream(remoteMS!.getAudioTracks());
         void audio.play().catch(() => undefined);
+        void applyOutput();
       };
       pc.onconnectionstatechange = () => {
         if (!pc) return;
         if (pc.connectionState === 'connected' && phase.value !== 'active') {
           phase.value = 'active';
+          connectedTone();
+          void refreshOutputs();
           connectedAt.value = Date.now();
           clearInterval(clock);
           clock = setInterval(() => (now.value = Date.now()), 500);
@@ -171,7 +211,8 @@ export const useCalls = defineStore('calls', () => {
         }
       };
       if (isCaller) {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: isVideo.value });
+        // No legacy offerToReceive* options: "offerToReceiveVideo: false" would turn the video slot send-only.
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         send({ type: 'offer', sdp: offer.sdp });
       }
@@ -188,9 +229,38 @@ export const useCalls = defineStore('calls', () => {
     const d = raw as { type?: string; sdp?: string; candidate?: RTCIceCandidateInit };
     if (!pc || !d?.type) return;
     try {
+      if (d.type === 'video-request') {
+        if (videoMode.value) return send({ type: 'video-accept' });
+        videoReq.value = 'asked';
+        navigator.vibrate?.([120, 80, 120]);
+        return;
+      }
+      if (d.type === 'video-accept') {
+        clearTimeout(videoReqTimer);
+        if (videoReq.value === 'asking') await enableVideo(true);
+        return;
+      }
+      if (d.type === 'video-decline') {
+        clearTimeout(videoReqTimer);
+        if (videoReq.value === 'asking') ui.toast(t('{name} wants to keep it a voice call', { name: peer.value?.username ?? '' }), 'info');
+        videoReq.value = 'none';
+        return;
+      }
+      if (d.type === 'video-off') {
+        videoReq.value = 'none';
+        disableVideo();
+        return;
+      }
       if (d.type === 'offer' && d.sdp) {
         await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
         remoteSet = true;
+        // Voice call: make our side of the video slot two-way too, ready for a switch to video.
+        for (const tr of pc.getTransceivers()) {
+          if (tr.receiver.track.kind === 'video' && !tr.sender.track) {
+            tr.direction = 'sendrecv';
+            if (mic) tr.sender.setStreams?.(mic);
+          }
+        }
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         send({ type: 'answer', sdp: answer.sdp });
@@ -220,6 +290,7 @@ export const useCalls = defineStore('calls', () => {
       const r = await post<{ call: CallDTO; ice: Ice }>(`/chat/${conversationId}/call`, { video });
       ice = r.ice;
       call.value = r.call;
+      videoMode.value = video;
       phase.value = 'outgoing';
       ring(true, false);
     } catch (e) {
@@ -273,7 +344,7 @@ export const useCalls = defineStore('calls', () => {
     flipping = true;
     const next = facing.value === 'user' ? 'environment' : 'user';
     const size = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
-    const sender = pc?.getSenders().find((x) => x.track?.kind === 'video') ?? null;
+    const sender = videoSender();
     const old = mic.getVideoTracks();
     const oldId = old[0]?.getSettings().deviceId;
     for (const o of old) {
@@ -314,6 +385,94 @@ export const useCalls = defineStore('calls', () => {
     }
     flipping = false;
   }
+  // ---- switching between voice and video ----
+  const videoSender = () => pc?.getTransceivers().find((tr) => tr.receiver.track.kind === 'video')?.sender ?? null;
+  /** Can this call switch to video? (both phones on a version that sets up the video slot) */
+  const canSwitchVideo = () => !!videoSender();
+  function requestVideo() {
+    if (!pc || videoMode.value || videoReq.value !== 'none') return;
+    if (!canSwitchVideo()) return ui.toast(t('To switch to video, both of you need the latest EchoStake. Reload the app and call again.'), 'info');
+    videoReq.value = 'asking';
+    send({ type: 'video-request' });
+    clearTimeout(videoReqTimer);
+    videoReqTimer = setTimeout(() => {
+      if (videoReq.value !== 'asking') return;
+      videoReq.value = 'none';
+      ui.toast(t('{name} did not answer the video request', { name: peer.value?.username ?? '' }), 'info');
+    }, 30_000);
+  }
+  async function acceptVideo() {
+    if (videoReq.value !== 'asked') return;
+    send({ type: 'video-accept' });
+    await enableVideo(false);
+  }
+  function declineVideo() {
+    if (videoReq.value !== 'asked') return;
+    videoReq.value = 'none';
+    send({ type: 'video-decline' });
+  }
+  /** Turn the camera on into the video slot (no new connection needed). */
+  async function enableVideo(iAsked: boolean) {
+    videoReq.value = 'none';
+    const sender = videoSender();
+    if (!pc || !mic || !sender) return;
+    try {
+      facing.value = 'user';
+      const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } });
+      const track = cam.getVideoTracks()[0]!;
+      mic.addTrack(track);
+      await sender.replaceTrack(track);
+      localStream.value = new MediaStream(mic.getTracks());
+      cameraOn.value = true;
+      videoMode.value = true;
+      if (iAsked && call.value) void post(`/calls/${call.value.id}/video`).catch(() => undefined);
+    } catch {
+      ui.toast(t('Allow the camera to switch to video.'), 'error');
+      send({ type: 'video-off' });
+      disableVideo();
+    }
+  }
+  /** Back to a voice call: cameras off on both sides. */
+  function switchToVoice() {
+    send({ type: 'video-off' });
+    disableVideo();
+  }
+  function disableVideo() {
+    for (const tr of mic?.getVideoTracks() ?? []) {
+      tr.stop();
+      mic!.removeTrack(tr);
+    }
+    void videoSender()?.replaceTrack(null).catch(() => undefined);
+    localStream.value = null;
+    cameraOn.value = false;
+    videoMode.value = false;
+  }
+
+  // ---- sound output: speaker / earpiece / Bluetooth (only where the browser allows choosing) ----
+  async function refreshOutputs() {
+    try {
+      if (!('setSinkId' in HTMLMediaElement.prototype)) return;
+      const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'communications');
+      outputs.value = list.map((d, i) => ({ id: d.deviceId, label: d.label || (i === 0 ? t('Phone') : t('Speaker')) }));
+      if (outputIdx.value >= outputs.value.length) outputIdx.value = 0;
+    } catch {
+      outputs.value = [];
+    }
+  }
+  async function applyOutput() {
+    const o = outputs.value[outputIdx.value];
+    const el = audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (!o || !el?.setSinkId) return;
+    await el.setSinkId(o.id).catch(() => undefined);
+  }
+  async function nextOutput() {
+    if (!canPickOutput.value) return;
+    outputIdx.value = (outputIdx.value + 1) % outputs.value.length;
+    await applyOutput();
+    ui.toast(t('Sound: {name}', { name: outputs.value[outputIdx.value]!.label }), 'info');
+  }
+  const outputLabel = computed(() => outputs.value[outputIdx.value]?.label ?? '');
+
   function toggleMute() {
     muted.value = !muted.value;
     for (const tr of mic?.getAudioTracks() ?? []) tr.enabled = !muted.value;
@@ -334,6 +493,10 @@ export const useCalls = defineStore('calls', () => {
   }
   function finish(text: string) {
     ring(false);
+    if (phase.value === 'active' || phase.value === 'outgoing' || phase.value === 'connecting') endedTone();
+    clearTimeout(videoReqTimer);
+    videoReq.value = 'none';
+    remoteMS = null;
     clearInterval(clock);
     const talked = connectedAt.value ? ` · ${timer.value}` : '';
     endedText.value = text + talked;
@@ -347,15 +510,21 @@ export const useCalls = defineStore('calls', () => {
     remoteSet = false;
     muted.value = false;
     connectedAt.value = null;
+    outputs.value = [];
+    outputIdx.value = 0;
     if (phase.value !== 'idle') phase.value = 'ended';
   }
   /** Close the "call ended" screen. */
   function dismiss() {
     phase.value = 'idle';
     call.value = null;
+    videoMode.value = false;
     // After a call: if alerts are not allowed yet, offer them (so calls reach you when the app is closed).
     askForNotifications('call');
   }
 
-  return { phase, call, peer, muted, timer, endedText, localStream, remoteStream, cameraOn, facing, isVideo, init, start, answer, hangUp, toggleMute, toggleCamera, flipCamera, report, dismiss };
+  return {
+    phase, call, peer, muted, timer, endedText, localStream, remoteStream, cameraOn, facing, isVideo, videoReq, canPickOutput, outputLabel,
+    init, start, answer, hangUp, toggleMute, toggleCamera, flipCamera, report, dismiss, requestVideo, acceptVideo, declineVideo, switchToVoice, nextOutput,
+  };
 });

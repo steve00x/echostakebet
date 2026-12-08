@@ -226,6 +226,14 @@ export function relayTarget(db: DB, userId: number, callId: number): number | nu
   return null;
 }
 
+/** A voice call switched to video part-way (so its chat notice says "Video call"). */
+export function markCallVideo(db: DB, userId: number, callId: number) {
+  const c = participant(db, userId, callId);
+  if (c.status !== 'active') throw conflict('NOT_ACTIVE', 'The call is not connected');
+  run(db, 'UPDATE chat_calls SET video = 1 WHERE id = ?', callId);
+  return { ok: true };
+}
+
 /** A call ringing for me, or my call in progress (e.g. after opening the app from the notification). */
 export function currentCall(db: DB, userId: number, now = Date.now()) {
   const c = live(db, userId, now);

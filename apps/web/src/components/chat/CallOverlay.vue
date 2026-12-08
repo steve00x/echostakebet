@@ -46,7 +46,7 @@ const status = () =>
     <div v-if="calls.phase !== 'idle' && calls.peer" class="call" :class="{ vid: showVideo && calls.phase === 'active' }" role="dialog" :aria-label="calls.isVideo ? t('Video call') : t('Voice call')">
       <div class="glow" aria-hidden="true" />
       <!-- Video: their picture fills the screen; yours sits in the corner (mirrored, like a mirror). -->
-      <video v-if="showVideo" ref="remoteEl" class="remote" :class="{ show: calls.phase === 'active' && !!calls.remoteStream }" autoplay playsinline />
+      <video v-if="showVideo" ref="remoteEl" class="remote" :class="{ show: calls.phase === 'active' && !!calls.remoteStream }" autoplay playsinline muted />
       <video v-if="showVideo && calls.localStream" ref="localEl" class="local" :class="{ mirror: calls.facing === 'user', off: !calls.cameraOn, big: calls.phase !== 'active' }" autoplay playsinline muted />
       <p class="brand small"><AppIcon name="lock" :size="13" class="ei" /> {{ calls.isVideo ? $t('EchoStake video call') : $t('EchoStake voice call') }}</p>
       <div v-if="!(showVideo && calls.phase === 'active')" class="who">
@@ -57,11 +57,23 @@ const status = () =>
         <p class="st" :class="{ live: calls.phase === 'active' }">{{ status() }}</p>
       </div>
 
-      <div v-if="calls.phase === 'incoming'" class="btns">
+      <div v-if="calls.phase === 'incoming'" class="btns wide">
         <button class="cb red" :aria-label="$t('Decline')" @click="calls.hangUp()"><AppIcon name="phone" :size="28" class="down" /><span>{{ $t('Decline') }}</span></button>
         <button class="cb green" :aria-label="$t('Answer')" @click="calls.answer()"><AppIcon name="phone" :size="28" /><span>{{ $t('Answer') }}</span></button>
       </div>
       <p v-if="showVideo && calls.phase === 'active'" class="vtimer">{{ calls.peer.username }} · {{ calls.timer }}</p>
+      <button v-if="showVideo && calls.phase === 'active'" type="button" class="tovoice" @click="calls.switchToVoice()">
+        <AppIcon name="phone" :size="14" /> {{ $t('Voice only') }}
+      </button>
+      <!-- They asked to switch this voice call to video. -->
+      <div v-if="calls.videoReq === 'asked' && calls.phase === 'active'" class="vreq" role="alertdialog" :aria-label="$t('Switch to video?')">
+        <AppIcon name="video" :size="22" />
+        <span><strong>{{ $t('{name} wants to switch to video', { name: calls.peer.username }) }}</strong></span>
+        <span class="vreq-acts">
+          <button type="button" class="btn btn-ghost btn-sm" @click="calls.declineVideo()">{{ $t('Not now') }}</button>
+          <button type="button" class="btn btn-primary btn-sm" @click="calls.acceptVideo()">{{ $t('Switch') }}</button>
+        </span>
+      </div>
       <div v-if="calls.phase !== 'incoming' && calls.phase !== 'ended'" class="btns" :class="{ compact: calls.isVideo }">
         <template v-if="calls.isVideo">
           <button class="cb dark" :class="{ on: !calls.cameraOn }" :aria-pressed="!calls.cameraOn" :aria-label="calls.cameraOn ? $t('Camera off') : $t('Camera on')" @click="calls.toggleCamera()">
@@ -73,6 +85,13 @@ const status = () =>
             <span>{{ $t('Flip') }}</span>
           </button>
         </template>
+        <button v-if="!calls.isVideo && calls.phase === 'active'" class="cb dark" :disabled="calls.videoReq !== 'none'" :aria-label="$t('Switch to video')" @click="calls.requestVideo()">
+          <AppIcon name="video" :size="26" /><span>{{ calls.videoReq === 'asking' ? $t('Asking…') : $t('Video') }}</span>
+        </button>
+        <button v-if="calls.canPickOutput && calls.phase === 'active'" class="cb dark" :aria-label="$t('Sound: {name}', { name: calls.outputLabel })" @click="calls.nextOutput()">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></svg>
+          <span class="outl">{{ calls.outputLabel }}</span>
+        </button>
         <button class="cb dark" :class="{ on: calls.muted }" :aria-pressed="calls.muted" :aria-label="calls.muted ? $t('Unmute') : $t('Mute')" @click="calls.toggleMute()">
           <AppIcon :name="calls.muted ? 'mute' : 'volume'" :size="26" /><span>{{ calls.muted ? $t('Unmute') : $t('Mute') }}</span>
         </button>
@@ -181,6 +200,56 @@ const status = () =>
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+.tovoice {
+  position: absolute !important;
+  top: max(60px, calc(env(safe-area-inset-top) + 40px));
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgba(214, 180, 106, 0.45);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #f7f5ef;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+}
+.vreq {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: min(100%, 380px);
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(214, 180, 106, 0.5);
+  background: rgba(6, 20, 14, 0.85);
+  backdrop-filter: blur(10px);
+  color: #d6b46a;
+}
+.vreq strong {
+  color: #f7f5ef;
+}
+.vreq-acts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.outl {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cb:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btns.wide {
+  gap: 56px;
+}
 .btns.compact {
   gap: 22px;
   padding: 14px 18px;
@@ -233,7 +302,9 @@ const status = () =>
 }
 .btns {
   display: flex;
-  gap: 56px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 28px;
   margin-bottom: 4vh;
 }
 .cb {
