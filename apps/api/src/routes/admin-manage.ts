@@ -13,7 +13,7 @@ import { audit, requireAdminUser } from '../services/users.ts';
 import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
 import { addFixture, clearMatchOdds, clearResult, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
-import { evBotStatus, startEvBot, stopEvBot } from '../services/evbot.ts';
+import { evBotStatus, setEvBotAutoRestart, startEvBot, stopEvBot } from '../services/evbot.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
@@ -144,24 +144,31 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
   // ---- The owner's Basketball EV bot (CEO and Directors; off unless EVBOT_DIR is set) ----
   app.get('/admin/ev-bot', async (req) => {
     await admin(req);
-    return evBotStatus();
+    return evBotStatus(db);
   });
   app.post('/admin/ev-bot/start', async (req) => {
     const adminId = await admin(req);
     const b = parse(z.object({ mode: z.enum(['scan', 'dashboard']) }), req.body);
     try {
-      await startEvBot(b.mode);
+      await startEvBot(db, b.mode);
     } catch (e) {
       throw conflict('ev_bot_start', e instanceof Error ? e.message : 'Could not start the bot');
     }
     audit(db, adminId, 'ev_bot_started', { mode: b.mode }, req.ip);
-    return evBotStatus();
+    return evBotStatus(db);
   });
   app.post('/admin/ev-bot/stop', async (req) => {
     const adminId = await admin(req);
     if (!(await stopEvBot())) throw conflict('ev_bot_not_running', 'The bot is not running from EchoStake. Stop it where it was started.');
     audit(db, adminId, 'ev_bot_stopped', {}, req.ip);
-    return evBotStatus();
+    return evBotStatus(db);
+  });
+  app.put('/admin/ev-bot/auto-restart', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ on: z.boolean() }), req.body);
+    setEvBotAutoRestart(db, b.on);
+    audit(db, adminId, b.on ? 'ev_bot_auto_restart_on' : 'ev_bot_auto_restart_off', {}, req.ip);
+    return evBotStatus(db);
   });
 
   app.get('/admin/local-leagues', async (req) => {

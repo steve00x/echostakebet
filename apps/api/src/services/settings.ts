@@ -124,6 +124,7 @@ export const settingsSchema = z.object({
   lineDailyLimitKes: z.number().int().min(0).max(10_000_000),
   /** Text admins (not just the app) when something needs them: payments to assign, late payouts, low balance. */
   adminAlertsSms: z.boolean(),
+  evBotAutoRestart: z.boolean(), // start the owner's Basketball EV bot again if it stops on its own
   /** Warn admins when the business balance drops below this (KES, 0 = off). */
   lowFloatKes: z.number().int().min(0).max(10_000_000),
   /** Warn when the forwarder phone has sent nothing for this many hours during payout hours (0 = off). */
@@ -216,6 +217,7 @@ const defaults = (): PlatformSettings => ({
   mpesaLines: '',
   lineDailyLimitKes: 0,
   adminAlertsSms: false,
+  evBotAutoRestart: false,
   lowFloatKes: 2_000,
   forwarderQuietHours: 3,
   oddsCreditsAlert: 2_000,

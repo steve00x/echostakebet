@@ -4,7 +4,7 @@
 // PC where EVBOT_DIR is set, and shows its dashboard; no bot code, keys or bookmaker logins
 // live in EchoStake.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ApiError, get, post } from '@/api/client';
+import { api, ApiError, get, post } from '@/api/client';
 import AppIcon from '@/components/AppIcon.vue';
 import { useUi } from '@/stores/ui';
 import { askConfirm } from '@/utils/dialog';
@@ -15,7 +15,10 @@ interface BotStatus {
   startedHere: boolean;
   mode: 'scan' | 'dashboard' | null;
   startedAt: number | null;
-  exit: { code: number | null; at: number } | null;
+  exit: { code: number | null; at: number; expected: boolean } | null;
+  autoRestart: boolean;
+  restartAt: number | null;
+  gaveUp: boolean;
   port: number;
   url: string;
   log: string[];
@@ -63,6 +66,24 @@ async function stop() {
   if (!(await askConfirm('Stop the bot?'))) return;
   await act('stop');
 }
+const cancelRestart = () => act('stop');
+
+async function setAutoRestart(on: boolean) {
+  busy.value = true;
+  try {
+    bot.value = await api<BotStatus>('PUT', '/admin/ev-bot/auto-restart', { on });
+    ui.toast(on ? 'The bot will be started again if it stops on its own.' : 'Auto-restart is off.', 'info');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : 'Something went wrong', 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+const restartIn = (at: number) => Math.max(0, Math.round((at - Date.now()) / 1000));
+const restartText = (at: number) => {
+  const s = restartIn(at);
+  return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
+};
 
 const STORE = 'echostake.evbot.url';
 const DEFAULT_URL = 'http://localhost:3000';
@@ -137,9 +158,14 @@ onBeforeUnmount(() => clearInterval(timer));
           <span v-if="!bot.startedHere" class="muted small">(started outside this page)</span>
         </strong>
         <strong v-else>Stopped</strong>
-        <span v-if="!bot.running && bot.exit" class="muted small">Last stopped {{ new Date(bot.exit.at).toLocaleTimeString() }}{{ bot.exit.code ? ` with exit code ${bot.exit.code}` : '' }}</span>
+        <span v-if="!bot.running && bot.exit" class="muted small">
+          {{ bot.exit.expected ? 'Stopped' : 'Stopped on its own' }} at {{ new Date(bot.exit.at).toLocaleTimeString() }}{{ bot.exit.code ? ` with exit code ${bot.exit.code}` : '' }}
+        </span>
+        <span v-if="!bot.running && bot.restartAt" class="small restarting">Restarting in {{ restartText(bot.restartAt) }}…</span>
+        <span v-if="!bot.running && bot.gaveUp" class="small gave-up">It stopped 3 times in 30 minutes, so it wasn't restarted. Check the output.</span>
       </div>
       <div class="actions">
+        <button v-if="!bot.running && bot.restartAt" class="btn btn-ghost" type="button" :disabled="busy" @click="cancelRestart">Cancel restart</button>
         <template v-if="!bot.running">
           <button class="btn btn-primary" type="button" :disabled="busy" @click="startScan"><AppIcon name="trend" :size="16" /> Start bot</button>
           <button class="btn btn-ghost" type="button" :disabled="busy" @click="startDashboard">Dashboard only</button>
@@ -147,6 +173,15 @@ onBeforeUnmount(() => clearInterval(timer));
         <button v-else class="btn btn-danger" type="button" :disabled="busy" @click="stop">Stop bot</button>
         <button v-if="bot.log.length" class="btn btn-ghost" type="button" @click="showLog = !showLog">{{ showLog ? 'Hide' : 'Show' }} output</button>
       </div>
+      <label class="auto">
+        <span class="switch">
+          <input type="checkbox" :checked="bot.autoRestart" :disabled="busy" aria-label="Restart the bot if it stops on its own" @change="setAutoRestart(($event.target as HTMLInputElement).checked)" /><span />
+        </span>
+        <span>
+          <strong>Restart if it stops on its own</strong>
+          <span class="muted small">After 30 s, then 2 and 5 minutes; gives up after 3 stops in 30 minutes. You get a phone alert either way.</span>
+        </span>
+      </label>
       <pre v-if="showLog && bot.log.length" class="log">{{ bot.log.join('\n') }}</pre>
     </div>
 
@@ -227,6 +262,24 @@ onBeforeUnmount(() => clearInterval(timer));
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.auto {
+  flex-basis: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.auto > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.restarting {
+  color: var(--gold, #d97706);
+}
+.gave-up {
+  color: var(--red, #dc2626);
 }
 .log {
   flex-basis: 100%;

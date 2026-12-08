@@ -12,9 +12,10 @@ import { formatKES } from '../../../../packages/shared/money.ts';
 import { reviewStaleClaims } from './deposit-claims.ts';
 import { forwarderLastHeard, remindUnclaimedDeposits } from './sms-deposits.ts';
 
-export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit' | 'forwarder_quiet' | 'odds_credits' | 'chat_report' | 'local_results';
+export type AlertKind = 'to_assign' | 'claim_review' | 'unlinked_sent' | 'late_payouts' | 'low_float' | 'line_limit' | 'forwarder_quiet' | 'odds_credits' | 'chat_report' | 'local_results' | 'ev_bot';
 const THROTTLE: Record<AlertKind, number> = {
   local_results: 3 * 3600_000,
+  ev_bot: 60_000,
   to_assign: 10 * 60_000,
   claim_review: 10 * 60_000,
   unlinked_sent: 10 * 60_000,
