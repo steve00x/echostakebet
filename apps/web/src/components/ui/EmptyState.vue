@@ -18,6 +18,7 @@ withDefaults(defineProps<{ icon?: string; title: string; text?: string; compact?
 
 <style scoped>
 .es {
+  animation: es-in 0.35s var(--ease) both;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -38,6 +39,20 @@ withDefaults(defineProps<{ icon?: string; title: string; text?: string; compact?
   border-radius: 50%;
   color: var(--coral);
   background: var(--coral-soft);
+}
+.es-icon :deep(svg) {
+  animation: es-float 3.2s ease-in-out infinite;
+}
+@keyframes es-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes es-float {
+  50% {
+    transform: translateY(-3px);
+  }
 }
 .compact .es-icon {
   width: 46px;

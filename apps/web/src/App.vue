@@ -45,6 +45,9 @@ watch(() => auth.loggedIn, (on) => {
 // Opening chat: offer to turn on alerts (once, then not for a week after "Not now").
 watch(() => route.path, (p) => auth.loggedIn && p.startsWith('/chat') && setTimeout(() => askForNotifications('chat'), 1500), { immediate: true });
 const instantSwap = ref(false);
+// Which way the page moves: forward (a new page) or back (the back button / swipe).
+const pageAnim = ref<'page-fwd' | 'page-back'>('page-fwd');
+let lastPos = typeof history !== 'undefined' ? Number((history.state as { position?: number } | null)?.position ?? 0) : 0;
 const router = useRouter();
 // On first load the page waits for the login check and its code; until then show
 // a small placeholder, not the footer alone on an empty page.
@@ -52,6 +55,11 @@ const pageReady = ref(false);
 void router.isReady().then(() => (pageReady.value = true));
 router.beforeEach((to, from) => {
   instantSwap.value = to.meta.immersive === true || from.meta.immersive === true;
+});
+router.afterEach(() => {
+  const pos = Number((history.state as { position?: number } | null)?.position ?? 0);
+  pageAnim.value = pos < lastPos ? 'page-back' : 'page-fwd';
+  lastPos = pos;
 });
 
 const favorites = useFavorites();
@@ -140,7 +148,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
             <span class="pw-bar" /><span class="pw-bar short" /><span class="pw-card" /><span class="pw-card" />
           </div>
           <RouterView v-slot="{ Component }">
-            <Transition name="fade" mode="out-in" :css="!instantSwap">
+            <Transition :name="pageAnim" mode="out-in" :css="!instantSwap">
               <component :is="Component" :key="isAdmin ? 'admin' : route.path.startsWith('/chat') ? 'chat' : route.fullPath.split('?')[0]" />
             </Transition>
           </RouterView>

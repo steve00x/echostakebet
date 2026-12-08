@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import TeamCrest from '../sports/TeamCrest.vue';
 import OddsButton from '../sports/OddsButton.vue';
@@ -105,7 +106,11 @@ onBeforeUnmount(() => clearInterval(timer));
           <span class="more">{{ $t('+{n} markets', { n: Math.max(0, raw.marketCount - 1) }) }} <AppIcon name="chevron-right" :size="13" /></span>
         </RouterLink>
       </article>
-      <div v-if="matches && !matches.length" class="card empty" style="flex: 1">{{ $t('No matches right now.') }}</div>
+      <div v-if="matches && !matches.length" class="card" style="flex: 1">
+        <EmptyState compact icon="live" :title="$t('No live matches right now')" :text="$t('See what kicks off next.')">
+          <RouterLink to="/sports" class="btn btn-ghost btn-sm">{{ $t('Upcoming matches') }}</RouterLink>
+        </EmptyState>
+      </div>
     </div>
   </section>
 </template>

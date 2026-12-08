@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
@@ -109,7 +110,7 @@ onBeforeUnmount(() => {
 
       <template v-if="tab === 'play'">
         <div v-if="!loaded" style="padding: 12px"><div v-for="i in 6" :key="i" class="skeleton" style="height: 48px; margin-bottom: 8px" /></div>
-        <div v-else-if="!current" class="empty">{{ $t('The next jackpot opens soon. Check back in a few minutes.') }}</div>
+        <EmptyState v-else-if="!current" icon="trophy" :title="$t('The next jackpot opens soon')" :text="$t('Check back in a few minutes.')" />
         <template v-else>
           <div class="toolbar">
             <span class="small muted">{{ pickedCount }}/{{ current.matches.length }} picked</span>
@@ -139,7 +140,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <div v-if="!results.length" class="empty">{{ $t('No jackpot results yet.') }}</div>
+        <EmptyState v-if="!results.length" compact icon="history" :title="$t('No jackpot results yet')" />
         <details v-for="j in results" :key="j.id" class="result" :open="j === results[0]">
           <summary>
             <strong>{{ j.name }} #{{ j.id }}</strong>

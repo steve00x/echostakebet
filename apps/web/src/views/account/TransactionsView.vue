@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
 import { onMounted, ref } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
 import { download, get } from '@/api/client';
@@ -59,7 +60,9 @@ onMounted(load);
     </section>
     <section class="card">
       <div v-if="!items" style="padding: 12px"><div v-for="i in 5" :key="i" class="skeleton" style="height: 44px; margin-bottom: 8px" /></div>
-      <div v-else-if="!items.length" class="empty">{{ $t('No transactions yet.') }}</div>
+      <EmptyState v-else-if="!items.length" icon="wallet" :title="$t('No transactions yet')" :text="$t('Deposits, bets, wins and withdrawals will show up here.')">
+        <RouterLink to="/account/deposit" class="btn btn-primary btn-sm">{{ $t('Deposit') }}</RouterLink>
+      </EmptyState>
       <template v-else>
         <div v-for="t in items" :key="t.id" class="tx">
           <div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { get } from '@/api/client';
 import type { Bet, BetSelectionView } from '@/api/types';
@@ -68,10 +69,10 @@ onBeforeUnmount(() => clearInterval(timer));
       </div>
       <div v-if="error" class="empty">{{ error }}</div>
       <div v-else-if="!bets" style="padding: 12px"><div v-for="i in 4" :key="i" class="skeleton" style="height: 64px; margin-bottom: 8px" /></div>
-      <div v-else-if="!bets.length" class="empty">
-        <p>No {{ filter === 'all' ? '' : filter }} bets yet.</p>
+      <EmptyState v-else-if="!bets.length" icon="ticket" :title="filter === 'open' ? $t('No open bets') : filter === 'settled' ? $t('No settled bets yet') : $t('No bets yet')" :text="$t('Pick a match, tap the odds and your bets show up here.')">
         <RouterLink to="/" class="btn btn-primary btn-sm">{{ $t('Find a match') }}</RouterLink>
-      </div>
+        <RouterLink to="/jackpots" class="btn btn-ghost btn-sm">{{ $t('Try the jackpot') }}</RouterLink>
+      </EmptyState>
       <template v-else>
         <RouterLink v-for="b in bets" :key="b.id" :to="`/mybets/${b.id}`" class="bet">
           <div>

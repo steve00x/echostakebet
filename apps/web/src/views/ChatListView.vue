@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
 // Chat: private chats and groups. A player needs a username (so their number
 // stays private) and must accept the moderation notice before the first chat.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -260,9 +261,8 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
       </label>
       <StatusRow />
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
-      <div v-else-if="!list.length" class="card empty">
-        <AppIcon name="chat" :size="30" />
-        <p>{{ $t('No chats yet. Start one with a player, or create a group for your friends.') }}</p>
+      <div v-else-if="!list.length" class="card">
+        <EmptyState icon="chat" :title="$t('No chats yet')" :text="$t('Search for a player by username to start a chat, or create a group for your friends.')" />
       </div>
       <div v-else class="card">
         <button v-if="archivedCount || showArchived" type="button" class="row arch" @click="showArchived = !showArchived">

@@ -1,7 +1,12 @@
+<script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue';
+</script>
+
 <template>
-  <section class="card empty">
-    <h1 style="font-size: 48px; color: var(--coral)">404</h1>
-    <p>{{ $t('We couldn\'t find that page.') }}</p>
-    <RouterLink to="/" class="btn btn-primary">{{ $t('Back to home') }}</RouterLink>
+  <section class="card">
+    <EmptyState icon="search" :title="$t('Page not found')" :text="$t('We couldn\'t find that page.')">
+      <RouterLink to="/" class="btn btn-primary btn-sm">{{ $t('Back to home') }}</RouterLink>
+      <RouterLink to="/sports" class="btn btn-ghost btn-sm">{{ $t('Sports') }}</RouterLink>
+    </EmptyState>
   </section>
 </template>
