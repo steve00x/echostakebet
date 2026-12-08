@@ -32,6 +32,7 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
   { to: '/admin/settings', label: 'Settings', icon: 'settings', need: 'settings' },
   { to: '/admin/backups', label: 'Backups', icon: 'database', need: 'settings' },
   { to: '/admin/audit', label: 'Audit log', icon: 'shield', need: 'audit' },
+  { to: '/admin/basketball-ev-bot', label: 'Basketball EV bot', icon: 'trend', need: 'ev-bot' },
 ];
 // Only show the sections this admin's role may use (the server enforces it too).
 const nav = computed(() => all.filter((n) => auth.user?.permissions?.includes(n.need) ?? true));

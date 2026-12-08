@@ -35,9 +35,10 @@ export type Permission =
   | 'settings' // settings, integrations, backups
   | 'audit'
   | 'chat' // read any player chat, handle chat reports, ban from chat (CEO and Directors only)
-  | 'team'; // admins, roles, login history
+  | 'team' // admins, roles, login history
+  | 'ev-bot'; // the owner's own EV bot dashboard, run on their PC (CEO and Directors only)
 
-const ALL: Permission[] = ['overview', 'finance', 'players', 'players.manage', 'bets', 'trading', 'risk', 'payments', 'payouts', 'approve', 'marketing', 'support', 'settings', 'audit', 'team', 'chat'];
+const ALL: Permission[] = ['overview', 'finance', 'players', 'players.manage', 'bets', 'trading', 'risk', 'payments', 'payouts', 'approve', 'marketing', 'support', 'settings', 'audit', 'team', 'chat', 'ev-bot'];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   ceo: ALL,
@@ -74,6 +75,7 @@ export function permissionFor(method: string, path: string): Permission {
   if (/^\/admin\/(broadcasts|campaigns|promo-codes)/.test(p)) return 'marketing';
   if (p.startsWith('/admin/support')) return 'support';
   if (p.startsWith('/admin/audit')) return 'audit';
+  if (p.startsWith('/admin/ev-bot')) return 'ev-bot';
   if (p.startsWith('/admin/chat')) return 'chat';
   if (p.startsWith('/admin/team')) return 'team';
   if (/^\/admin\/(settings|integrations|backups)/.test(p)) return w ? 'settings' : 'settings';

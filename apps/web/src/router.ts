@@ -82,6 +82,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'risk', name: 'admin-risk', component: () => import('./views/admin/AdminRisk.vue'), meta: { title: 'Admin · Risk' } },
       { path: 'team', name: 'admin-team', component: () => import('./views/admin/AdminTeam.vue'), meta: { title: 'Admin · Team' } },
       { path: 'chat', name: 'admin-chat', component: () => import('./views/admin/AdminChat.vue'), meta: { title: 'Admin · Chat' } },
+      { path: 'basketball-ev-bot', name: 'admin-basketball-ev-bot', component: () => import('./views/admin/AdminEvBot.vue'), meta: { title: 'Admin · Basketball EV bot', need: 'ev-bot' } },
       { path: 'audit', name: 'admin-audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'Admin · Audit log' } },
     ],
   },
@@ -110,6 +111,8 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.auth && !auth.loggedIn) return { name: 'login', query: { redirect: to.fullPath } };
   if (to.meta.admin && auth.user?.role !== 'admin') return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
+  // Pages only some admin roles may open (the EV bot: CEO and Directors).
+  if (to.meta.need && !auth.user?.permissions?.includes(to.meta.need as never)) return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
   if (to.meta.guest && auth.loggedIn) return { path: (to.query.redirect as string) || '/' };
 });
 
