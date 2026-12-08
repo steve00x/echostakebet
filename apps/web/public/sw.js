@@ -3,7 +3,7 @@
 // v5: drops copies of ngrok's warning page that v4 could have saved as the app.
 // v9: drops HTML pages an older server sent in place of new scripts.
 // v10: drops saved pages whose security policy blocked chat photos and voice notes.
-const VERSION = 'es-v11';
+const VERSION = 'es-v12';
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/theme-init.js', '/splash-init.js'];
