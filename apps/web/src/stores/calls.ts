@@ -9,6 +9,7 @@ import { useAuth } from './auth';
 import { useUi } from './ui';
 import { t } from '@/i18n';
 import { askForNotifications } from '@/utils/pushSetup';
+import { connectedTone, endedTone, makeRinger } from '@/utils/callTones';
 
 export interface CallPerson { id: number; username: string; avatar: string }
 export interface CallDTO {
@@ -58,58 +59,8 @@ export const useCalls = defineStore('calls', () => {
   const seconds = computed(() => (connectedAt.value ? Math.max(0, Math.floor((now.value - connectedAt.value) / 1000)) : 0));
   const timer = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, '0')}`);
 
-  // ---- ringtone and vibration ----
-  let ringCtx: AudioContext | null = null;
-  let ringTimer: ReturnType<typeof setInterval> | undefined;
-  /** Plays tones: [start offset s, frequencies, length s, volume]. */
-  function tones(list: [number, number[], number, number][]) {
-    try {
-      ringCtx ??= new AudioContext();
-      if (ringCtx.state === 'suspended') void ringCtx.resume();
-      const t0 = ringCtx.currentTime;
-      for (const [k, freqs, len, vol] of list) {
-        for (const f of freqs) {
-          const o = ringCtx.createOscillator();
-          const g = ringCtx.createGain();
-          o.frequency.value = f;
-          g.gain.setValueAtTime(0.0001, t0 + k);
-          g.gain.exponentialRampToValueAtTime(vol, t0 + k + 0.02);
-          g.gain.setValueAtTime(vol, t0 + k + Math.max(0.03, len - 0.05));
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + k + len);
-          o.connect(g).connect(ringCtx.destination);
-          o.start(t0 + k);
-          o.stop(t0 + k + len + 0.05);
-        }
-      }
-    } catch {
-      /* no audio until the user taps: the screen still shows the call */
-    }
-  }
-  function ring(on: boolean, incoming = true) {
-    clearInterval(ringTimer);
-    navigator.vibrate?.(0);
-    if (!on) return;
-    const beep = () => {
-      if (incoming) {
-        tones([[0, [880], 0.16, 0.18], [0.18, [660], 0.16, 0.18], [0.36, [880], 0.16, 0.18]]);
-        navigator.vibrate?.([400, 200, 400]);
-      } else {
-        // Ringback while it rings at their end: "ring-ring" (two short bursts of 400+450 Hz).
-        tones([[0, [400, 450], 0.4, 0.035], [0.6, [400, 450], 0.4, 0.035]]);
-      }
-    };
-    beep();
-    ringTimer = setInterval(beep, incoming ? 2000 : 3000);
-  }
-  /** Short tones: connected (rising) and ended (falling), with a little buzz. */
-  const connectedTone = () => {
-    tones([[0, [660], 0.1, 0.08], [0.12, [990], 0.14, 0.08]]);
-    navigator.vibrate?.(60);
-  };
-  const endedTone = () => {
-    tones([[0, [660], 0.12, 0.07], [0.14, [440], 0.2, 0.07]]);
-    navigator.vibrate?.([80, 60, 80]);
-  };
+  // Ringtone, ringback and vibration (shared with group calls).
+  const ring = makeRinger();
 
   // ---- live connection ----
   function send(data: unknown) {

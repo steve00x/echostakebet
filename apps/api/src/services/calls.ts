@@ -82,6 +82,10 @@ const live = (db: DB, userId: number, now: number) =>
     userId, userId, now - RING_MS, now - MAX_CALL_MS,
   );
 
+/** In a group call right now (phones in one check in every few seconds). */
+const inGroupCall = (db: DB, userId: number, now: number) =>
+  !!one(db, "SELECT 1 FROM chat_group_call_members gm JOIN chat_group_calls c ON c.id = gm.call_id WHERE gm.user_id = ? AND gm.state = 'joined' AND c.status = 'active' AND gm.seen_at > ? LIMIT 1", userId, now - 45_000);
+
 /** Start a call in a private chat. */
 export function startCall(db: DB, callerId: number, convId: number, now = Date.now(), video = false) {
   const s = getSettings(db);
@@ -105,6 +109,8 @@ export function startCall(db: DB, callerId: number, convId: number, now = Date.n
   return tx(db, () => {
     if (live(db, callerId, now)) throw conflict('IN_CALL', 'You are already on a call');
     if (live(db, other.id as number, now)) throw conflict('BUSY', `${other.username} is on another call`);
+    if (inGroupCall(db, callerId, now)) throw conflict('IN_CALL', 'You are already on a call');
+    if (inGroupCall(db, other.id as number, now)) throw conflict('BUSY', `${other.username} is on another call`);
     const token = randomBytes(16).toString('hex');
     const { id } = run(db, "INSERT INTO chat_calls (conversation_id, caller_id, callee_id, status, started_at, video, push_token) VALUES (?, ?, ?, 'ringing', ?, ?, ?)", convId, callerId, other.id, now, video ? 1 : 0, token);
     const call = callDTO(db, getCall(db, id)!);

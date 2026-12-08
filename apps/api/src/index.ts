@@ -1,6 +1,7 @@
 import { Server as SocketServer } from 'socket.io';
 import { presenceActive, presenceJoin, presenceLeave } from './services/presence.ts';
 import { callsTick, relayTarget } from './services/calls.ts';
+import { groupCallsTick, groupRelayOk } from './services/group-calls.ts';
 import { pruneStatuses } from './services/status.ts';
 import { pruneChatVideos } from './services/chat.ts';
 import { assertConfig, config } from './config.ts';
@@ -99,6 +100,13 @@ io.on('connection', (socket) => {
       const to = relayTarget(db, uid, m.callId);
       if (to) io.to(`user:${to}`).emit('call:signal', { callId: m.callId, data: m.data });
     });
+    // Group calls: a connection message for one other person in the call (both must be in it).
+    socket.on('gcall:signal', (msg: unknown) => {
+      const m = msg as { callId?: unknown; to?: unknown; data?: unknown } | null;
+      if (!m || !Number.isInteger(m.callId) || !Number.isInteger(m.to)) return;
+      if (JSON.stringify(m.data ?? null).length > 20_000) return;
+      if (groupRelayOk(db, uid, m.callId as number, m.to as number)) io.to(`user:${m.to}`).emit('gcall:signal', { callId: m.callId, from: uid, data: m.data });
+    });
     socket.on('disconnect', () => presenceLeave(db, uid, socket.id));
   }
   let lastTyping = 0;
@@ -123,6 +131,9 @@ bus.on('notify', ({ userId, event, notification }) => {
 bus.on('chat', ({ userIds, event, payload }) => {
   for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
 });
+bus.on('gcall', ({ userIds, event, payload }) => {
+  for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
+});
 bus.on('call', ({ userIds, event, payload }) => {
   for (const id of userIds) io.to(`user:${id}`).emit(event, payload);
 });
@@ -141,6 +152,7 @@ const poolTimer = setInterval(() => {
   try {
     poolTick(db);
     callsTick(db);
+    groupCallsTick(db);
   } catch (e) {
     console.error('[pool] tick failed', e);
   }

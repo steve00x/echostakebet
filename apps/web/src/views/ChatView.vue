@@ -12,6 +12,7 @@ import UserBadges from '@/components/ui/UserBadges.vue';
 import { useBadges } from '@/stores/badges';
 import { presenceLabel, usePresenceOf } from '@/stores/presence';
 import { useCalls } from '@/stores/calls';
+import { useGroupCalls } from '@/stores/groupCalls';
 import ChatWallpaper from '@/components/chat/ChatWallpaper.vue';
 import { useChatPrefs } from '@/stores/chatPrefs';
 import { WALLPAPERS } from '@shared/wallpapers';
@@ -33,6 +34,8 @@ interface Conv {
   description: string | null; photoAt: number | null; settings: GroupSettings | null; pending: number;
   can: { editInfo: boolean; send: boolean; add: boolean; settings: boolean; approve: boolean };
   /** Calls from new accounts need the other person's OK first. */
+  /** A group call going on in this group right now. */
+  groupCall?: { id: number; joined: number; max: number } | null;
   callPermit?: { needed: boolean; state: 'none' | 'pending' | 'allowed' | 'declined'; declinedAt: number | null; incoming: boolean } | null;
   /** Private chats: the other person has read up to this message (null: read receipts off). */
   readUpTo?: number | null;
@@ -49,6 +52,7 @@ const chat = useChat();
 const id = computed(() => Number(route.params.id));
 const conv = ref<Conv | null>(null);
 const calls = useCalls();
+const groupCalls = useGroupCalls();
 const chatPrefs = useChatPrefs();
 void chatPrefs.load();
 const wallOpen = ref(false);
@@ -164,7 +168,7 @@ onMounted(() => {
       const stick = atBottom() || m.userId === auth.user?.id;
       msgs.value.push(m);
       typers.value.delete(m.userId);
-      if (m.event?.type === 'call_request' || m.event?.type === 'call_permit') void reloadConv();
+      if (m.event?.type === 'call_request' || m.event?.type === 'call_permit' || m.event?.type === 'group_call') void reloadConv();
       if (stick) await toBottom(true);
       void post(`/chat/${id.value}/read`).catch(() => undefined);
     },
@@ -717,9 +721,18 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <button v-if="conv.kind === 'dm' && conv.other && !conv.other.blocked && conv.other.onChat" class="icon" :aria-label="$t('Video call')" :title="$t('Video call')" @click="tryCall(true)">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5" /><path d="M16 10l6-3v10l-6-3" /></svg>
         </button>
+        <button v-if="conv.kind === 'group' && conv.can.send" class="icon" :aria-label="$t('Group call')" :title="$t('Group call')" @click="groupCalls.start(conv.id)"><AppIcon name="phone" :size="19" /></button>
         <button class="icon" :aria-label="$t('Chat info')" @click="infoOpen = true"><AppIcon name="info" :size="20" /></button>
       </template>
     </header>
+    <!-- A group call is going on: join it. -->
+    <div v-if="conv?.groupCall && groupCalls.call?.id !== conv.groupCall.id" class="gcbar">
+      <AppIcon name="phone" :size="16" />
+      <span>{{ $t('Group call going on') }} · {{ conv.groupCall.joined }}/{{ conv.groupCall.max }}</span>
+      <button type="button" class="btn btn-primary btn-sm" :disabled="conv.groupCall.joined >= conv.groupCall.max" @click="groupCalls.join(conv.groupCall.id)">
+        {{ conv.groupCall.joined >= conv.groupCall.max ? $t('Full') : $t('Join') }}
+      </button>
+    </div>
 
     <div v-if="error" class="card empty">{{ error }} <RouterLink to="/chat" class="btn btn-ghost btn-sm">{{ $t('Back to chats') }}</RouterLink></div>
     <template v-else>
@@ -1002,6 +1015,23 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 </template>
 
 <style scoped>
+.gcbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 2px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(57, 221, 160, 0.4);
+  background: var(--violet-soft);
+  color: var(--violet);
+  font-weight: 800;
+  font-size: 13px;
+}
+.gcbar span {
+  flex: 1;
+  color: var(--text);
+}
 .chat {
   display: flex;
   flex-direction: column;

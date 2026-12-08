@@ -15,7 +15,9 @@ export type ChatEvent =
   | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean }
   /** A new account asks to call; the answer. */
   | { type: 'call_request' }
-  | { type: 'call_permit'; allowed: boolean };
+  | { type: 'call_permit'; allowed: boolean }
+  /** A group call started / ended. */
+  | { type: 'group_call'; status: 'started' | 'ended'; seconds?: number; people?: number };
 
 export interface Reaction { emoji: string; users: number[] }
 export interface ChatMessage {
@@ -120,6 +122,11 @@ export function eventText(e: ChatEvent, actor: string | null, t: (s: string, v?:
     }
     case 'call_request': return t('{a} asked to call you', { a });
     case 'call_permit': return e.allowed ? t('{a} allowed calls', { a }) : t('{a} said not now to calls', { a });
+    case 'group_call': {
+      if (e.status === 'started') return `📞 ${t('{a} started a group call', { a })}`;
+      const s = e.seconds ?? 0;
+      return `📞 ${t('Group call')} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${e.people ? ` · ${t('{n} people', { n: e.people })}` : ''}`;
+    }
     case 'description': return t('{a} changed the group description', { a });
     case 'photo': return t('{a} changed the group photo', { a });
     case 'photo_removed': return t('{a} removed the group photo', { a });

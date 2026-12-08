@@ -7,10 +7,12 @@ import { useRoute, useRouter } from 'vue-router';
 import AppRail from './components/layout/AppRail.vue';
 import TopBar from './components/layout/TopBar.vue';
 import CallOverlay from './components/chat/CallOverlay.vue';
+import GroupCallOverlay from './components/chat/GroupCallOverlay.vue';
 import NotifyPrompt from './components/NotifyPrompt.vue';
 import AppDialog from './components/AppDialog.vue';
 import { askForNotifications, keepSubscribed } from './utils/pushSetup';
 import { useCalls } from './stores/calls';
+import { useGroupCalls } from './stores/groupCalls';
 import BottomNav from './components/layout/BottomNav.vue';
 import MenuSheet from './components/layout/MenuSheet.vue';
 import AppFooter from './components/layout/AppFooter.vue';
@@ -37,9 +39,11 @@ const route = useRoute();
 // nearly empty page behind the game (just the footer) for a moment.
 // Voice calls: start listening once logged in.
 const calls = useCalls();
+const groupCalls = useGroupCalls();
 watch(() => auth.loggedIn, (on) => {
   if (!on) return;
   calls.init();
+  groupCalls.init();
   void keepSubscribed(); // allowed before: make sure this phone still gets alerts
 }, { immediate: true });
 // Opening chat: offer to turn on alerts (once, then not for a week after "Not now").
@@ -169,6 +173,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
     <WalletSheet />
     <HelpChat v-if="!immersive" />
     <CallOverlay />
+    <GroupCallOverlay />
     <NotifyPrompt />
     <AppDialog />
     <ToastStack />

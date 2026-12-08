@@ -455,6 +455,27 @@ function migrate(db: DB): void {
   // One-time secret so "Decline" on the phone's call alert can end the call without opening the app.
   addColumn('chat_calls', 'push_token', 'TEXT');
   addColumn('users', 'chat_wallpaper', 'TEXT');
+  // Group voice calls (up to 4 people talking; each phone connects directly to the others).
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_group_calls (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),
+    started_by INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL CHECK (status IN ('active', 'ended')),
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_group_calls_conv ON chat_group_calls(conversation_id, status)');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_group_call_members (
+    call_id INTEGER NOT NULL REFERENCES chat_group_calls(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    state TEXT NOT NULL CHECK (state IN ('ringing', 'joined', 'left', 'declined', 'missed')),
+    rung_at INTEGER,
+    joined_at INTEGER,
+    left_at INTEGER,
+    seen_at INTEGER,
+    PRIMARY KEY (call_id, user_id)
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS chat_group_call_members_user ON chat_group_call_members(user_id, state)');
   // New accounts (under settings.callsMinAccountHours old) ask before they can call someone.
   db.exec(`CREATE TABLE IF NOT EXISTS chat_call_permits (
     conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id),

@@ -11,6 +11,7 @@ import { presenceFor } from '../services/presence.ts';
 import {
   deleteStatus, postStatus, reportStatus, replyToStatus, staffDismissStatusReport, staffRemoveStatus, staffStatusReports, statusFeed, statusImage, statusViewers, viewStatus,
 } from '../services/status.ts';
+import { currentGroupCall, joinGroupCall, leaveGroupCall, pingGroupCall, startGroupCall } from '../services/group-calls.ts';
 import { answerCall, answerCallPermission, markCallVideo, currentCall, declineFromAlert, endCall, reportCall, requestCallPermission, startCall } from '../services/calls.ts';
 import {
   acceptChatTerms, addMembers, setChatPrefs, setWallpaper, editMessage, reactToMessage, setChatPrivacy, staffCloseFlag, staffFlags, blockPlayer, chatStatus, conversation, createGroup, deleteMessage, findPlayers, joinByCode, leaveGroup,
@@ -97,6 +98,12 @@ export function chatRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/chat/:id/call-request/answer', limited(20), async (req) =>
     answerCallPermission(db, await me(req), parse(id, req.params).id, parse(z.object({ allow: z.boolean() }), req.body).allow));
   app.get('/calls/current', async (req) => currentCall(db, await me(req)));
+  // ---- Group voice calls (up to 4 people in a group chat) ----
+  app.post('/chat/:id/group-call', limited(10), async (req) => startGroupCall(db, await me(req), parse(id, req.params).id));
+  app.get('/gcalls/current', async (req) => currentGroupCall(db, await me(req)));
+  app.post('/gcalls/:id/join', limited(20), async (req) => joinGroupCall(db, await me(req), parse(id, req.params).id));
+  app.post('/gcalls/:id/leave', async (req) => leaveGroupCall(db, await me(req), parse(id, req.params).id));
+  app.post('/gcalls/:id/ping', async (req) => pingGroupCall(db, await me(req), parse(id, req.params).id));
   app.post('/calls/:id/answer', async (req) => answerCall(db, await me(req), parse(id, req.params).id));
   app.post('/calls/:id/video', async (req) => markCallVideo(db, await me(req), parse(id, req.params).id));
   app.post('/calls/:id/end', async (req) => ({ call: endCall(db, await me(req), parse(id, req.params).id) }));

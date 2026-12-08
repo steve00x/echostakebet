@@ -231,6 +231,13 @@ export function callPermit(db: DB, convId: number, me: number, otherId: number, 
   };
 }
 
+function groupCallNow(db: DB, convId: number) {
+  const g = one(db, "SELECT id FROM chat_group_calls WHERE conversation_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1", convId);
+  if (!g) return null;
+  const joined = Number(one(db, "SELECT COUNT(*) AS n FROM chat_group_call_members WHERE call_id = ? AND state = 'joined'", g.id)!.n);
+  return { id: g.id as number, joined, max: 4 };
+}
+
 function conversationDTO(db: DB, c: Row, me: number) {
   const last = one(db, 'SELECT m.id, m.body, m.user_id, m.created_at, m.deleted_at, m.event, u.username, md.kind AS media_kind FROM chat_messages m JOIN users u ON u.id = m.user_id LEFT JOIN chat_media md ON md.id = m.media_id WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1', c.id);
   const unread = Number(one(db, 'SELECT COUNT(*) AS n FROM chat_messages WHERE conversation_id = ? AND id > ? AND user_id != ? AND deleted_at IS NULL AND event IS NULL', c.id, c.last_read_id ?? 0, me)!.n);
@@ -254,6 +261,8 @@ function conversationDTO(db: DB, c: Row, me: number) {
     settings: c.kind === 'group' ? settingsOf(c) : null,
     can: c.kind === 'group' ? powers(c, c.role ?? null) : { editInfo: false, send: true, add: false, settings: false, approve: false },
     callPermit: c.kind === 'dm' && other ? callPermit(db, c.id as number, me, other.id as number) : null,
+    // A group call going on right now (the chat shows a Join bar).
+    groupCall: c.kind === 'group' ? groupCallNow(db, c.id as number) : null,
     pending: c.kind === 'group' && (c.role === 'owner' || c.role === 'admin')
       ? Number(one(db, 'SELECT COUNT(*) AS n FROM chat_join_requests WHERE conversation_id = ?', c.id)!.n)
       : 0,
@@ -590,7 +599,9 @@ export type ChatEvent =
   | { type: 'call'; status: 'ended' | 'missed' | 'declined'; seconds?: number; video?: boolean }
   /** A new account asks to call; the answer (allowed or not now). */
   | { type: 'call_request' }
-  | { type: 'call_permit'; allowed: boolean };
+  | { type: 'call_permit'; allowed: boolean }
+  /** A group voice call started, or ended (how long, how many people talked). */
+  | { type: 'group_call'; status: 'started' | 'ended'; seconds?: number; people?: number };
 
 /** The notice as text (the app shows the same wording, translated). */
 export function eventText(e: ChatEvent, actor: string | null): string {
@@ -613,6 +624,7 @@ export function eventText(e: ChatEvent, actor: string | null): string {
     }
     case 'call_request': return `${a} asked to call you`;
     case 'call_permit': return e.allowed ? `${a} allowed calls` : `${a} said not now to calls`;
+    case 'group_call': return e.status === 'started' ? `${a} started a group call` : `Group call · ${Math.floor((e.seconds ?? 0) / 60)}:${String((e.seconds ?? 0) % 60).padStart(2, '0')}`;
     case 'description': return `${a} changed the group description`;
     case 'photo': return `${a} changed the group photo`;
     case 'photo_removed': return `${a} removed the group photo`;

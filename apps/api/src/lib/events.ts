@@ -14,6 +14,8 @@ export interface BusEvents {
   chat: { userIds: number[]; event: 'chat:message' | 'chat:deleted' | 'chat:read' | 'chat:edited' | 'chat:reaction'; payload: unknown };
   /** Voice calls: ringing, answered, ended (to the players' private rooms). */
   call: { userIds: number[]; event: 'call:incoming' | 'call:answered' | 'call:ended'; payload: unknown };
+  /** Group calls: ringing, who's in it, ended. */
+  gcall: { userIds: number[]; event: 'gcall:incoming' | 'gcall:update' | 'gcall:ended'; payload: unknown };
   /** Pool matches: updates for the players' private rooms. */
   pool: { userIds: number[]; event: string; payload: unknown };
   notify: { userId: number; event: string | null; notification: { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; createdAt: number } };
