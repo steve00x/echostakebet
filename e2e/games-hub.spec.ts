@@ -27,7 +27,7 @@ test('games tab: lobby, switching games, crash stage with artwork and sound swit
   else await page.locator('nav.rail').getByRole('link', { name: 'Games' }).click();
   await expect(page).toHaveURL(/\/games$/, { timeout: 15_000 }); // first page load after server start can be slow
   await expect(page.getByRole('heading', { name: 'Ride the rocket' })).toBeVisible();
-  await expect(page.locator('.tile')).toHaveCount(6);
+  await expect(page.locator('.tile')).toHaveCount(8); // crash, virtuals, pool, ludo, dice, wheel, mines, jackpots
   await noHorizontalScroll(page);
   await shot(page, 'games-lobby', true);
 

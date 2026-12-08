@@ -204,6 +204,11 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
 .main {
   min-width: 0;
 }
+/* While a page slides in or out it is shifted sideways for a moment: don't let that
+   make the whole page scroll sideways on phones. */
+.main:has(.page-fwd-enter-active, .page-fwd-leave-active, .page-back-enter-active, .page-back-leave-active) {
+  overflow-x: clip;
+}
 .announce {
   max-width: 1312px;
   margin: 0 auto 8px;

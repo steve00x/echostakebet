@@ -149,6 +149,50 @@ function localComp(db: DB, compId: number) {
   if (!c || !isLocal(c)) throw notFound('League not found');
   return c;
 }
+// ---- league table starting point ----
+export interface TableBaseRow { team: string; won: number; drawn: number; lost: number; gf: number; ga: number }
+
+/**
+ * The real table as it stood on a date, typed in by an admin. EchoStake adds the results it
+ * records after that date. A real table always balances (every win is someone's loss, every
+ * goal scored is one conceded), so an unbalanced one is a typo and is refused.
+ */
+export function setTableBase(db: DB, adminId: number, compId: number, asOf: number, rows: TableBaseRow[], ip: string | null = null, now = Date.now()) {
+  const c = localComp(db, compId);
+  if (asOf > now) throw badRequest('TABLE_FUTURE', 'The table date cannot be in the future');
+  const seen = new Set<string>();
+  for (const r of rows) {
+    clubIn(c, r.team);
+    if (seen.has(r.team)) throw badRequest('TABLE_TWICE', `${r.team} is in the table twice`);
+    seen.add(r.team);
+  }
+  const sum = (k: keyof Omit<TableBaseRow, 'team'>) => rows.reduce((s, r) => s + r[k], 0);
+  if (sum('won') !== sum('lost')) throw badRequest('TABLE_UNBALANCED', `Wins (${sum('won')}) and losses (${sum('lost')}) should be equal across the table. Check for a typo.`);
+  if (sum('gf') !== sum('ga')) throw badRequest('TABLE_UNBALANCED', `Goals scored (${sum('gf')}) and conceded (${sum('ga')}) should be equal across the table. Check for a typo.`);
+  if (sum('drawn') % 2) throw badRequest('TABLE_UNBALANCED', `Draws add up to ${sum('drawn')}; every draw counts for two clubs, so it should be even. Check for a typo.`);
+  tx(db, () => {
+    run(db, 'DELETE FROM league_table_base WHERE competition_id = ?', compId);
+    for (const r of rows) run(db, 'INSERT INTO league_table_base (competition_id, team, won, drawn, lost, gf, ga) VALUES (?, ?, ?, ?, ?, ?, ?)', compId, r.team, r.won, r.drawn, r.lost, r.gf, r.ga);
+    run(
+      db,
+      'INSERT INTO league_table_base_meta (competition_id, as_of, set_by, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(competition_id) DO UPDATE SET as_of = excluded.as_of, set_by = excluded.set_by, set_at = excluded.set_at',
+      compId, asOf, adminId, now,
+    );
+  });
+  audit(db, adminId, 'league_table_set', { competitionId: compId, asOf, clubs: rows.length }, ip, now);
+  return { ok: true };
+}
+
+export function clearTableBase(db: DB, adminId: number, compId: number, ip: string | null = null, now = Date.now()) {
+  localComp(db, compId);
+  tx(db, () => {
+    run(db, 'DELETE FROM league_table_base WHERE competition_id = ?', compId);
+    run(db, 'DELETE FROM league_table_base_meta WHERE competition_id = ?', compId);
+  });
+  audit(db, adminId, 'league_table_cleared', { competitionId: compId }, ip, now);
+  return { ok: true };
+}
+
 function clubIn(c: Row, team: string) {
   if (!(JSON.parse(c.teams) as string[]).includes(team)) throw badRequest('UNKNOWN_TEAM', `${team} is not in ${c.name}`);
 }
@@ -312,10 +356,17 @@ export function localLeaguesOverview(db: DB, now = Date.now()) {
           WHERE m.competition_id = ? AND m.source = 'local' AND (m.status != 'finished' OR m.finished_at > ?) ORDER BY m.start_time`,
         c.id, now - 7 * 86_400_000,
       );
+      const meta = one(db, 'SELECT as_of FROM league_table_base_meta WHERE competition_id = ?', c.id);
       return {
         id: c.id as number,
         name: c.name as string,
         active: c.active !== 0,
+        tableBase: meta
+          ? {
+              asOf: meta.as_of as number,
+              rows: all(db, 'SELECT team, won, drawn, lost, gf, ga FROM league_table_base WHERE competition_id = ?', c.id) as unknown as TableBaseRow[],
+            }
+          : null,
         teams: (JSON.parse(c.teams) as string[]).map((t) => ({ name: t, rating: ratings.get(t) ?? DEFAULT_RATING })).sort((a, b) => b.rating - a.rating),
         drafts: all(db, 'SELECT id, home, away, match_date FROM local_fixtures WHERE competition_id = ? AND match_id IS NULL ORDER BY match_date, id', c.id)
           .map((f) => ({ id: f.id as number, home: f.home as string, away: f.away as string, date: f.match_date as string })),

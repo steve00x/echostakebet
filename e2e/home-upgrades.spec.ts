@@ -23,9 +23,9 @@ test('home: Paybill bar, shortcuts, games row, league chips and "+N more"', asyn
   await expect(qn.getByRole('link', { name: /Ludo/ })).toContainText('NEW');
 
   // 6. Games row with category tabs and counts.
-  await expect(page.getByRole('tab', { name: /Originals 4/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Originals 6/ })).toBeVisible();
   await page.getByRole('tab', { name: /Originals/ }).click();
-  await expect(page.locator('.hg .tile')).toHaveCount(4);
+  await expect(page.locator('.hg .tile')).toHaveCount(6);
 
   // 4. League chips filter the match list and change the heading.
   const chips = page.getByRole('group', { name: 'Leagues' }).getByRole('button');

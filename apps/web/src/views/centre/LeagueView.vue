@@ -15,7 +15,7 @@ import { useAsync } from '@/composables/useAsync';
 import { dateTime, percent } from '@/utils/format';
 
 interface LeagueData {
-  competition: { id: number; slug: string; name: string; category: string; sport: string; sportName: string; threeWay: boolean; real: boolean; recordedSince: number | null };
+  competition: { id: number; slug: string; name: string; category: string; sport: string; sportName: string; threeWay: boolean; real: boolean; recordedSince: number | null; tableAsOf?: number | null };
   table: StandingRow[];
   summary: { matches: number; avgGoals: number; homeWinPct: number; drawPct: number; awayWinPct: number; bttsPct: number; overPct: number; overLine: number | null };
   results: MatchDTO[];
@@ -55,7 +55,8 @@ const tabs = computed(() => [
       <section v-if="tab === 'table'" class="card rise">
         <p v-if="data.competition.real" class="note small">
           <AppIcon name="info" :size="14" />
-          Built from results recorded on EchoStake{{ data.competition.recordedSince ? ` since ${dateTime(data.competition.recordedSince)}` : '' }} — not the official league table.
+          <template v-if="data.competition.tableAsOf">The league table as it stood on {{ new Date(data.competition.tableAsOf).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' }) }}, plus the results confirmed on EchoStake since then.</template>
+          <template v-else>Built from results recorded on EchoStake{{ data.competition.recordedSince ? ` since ${dateTime(data.competition.recordedSince)}` : '' }} — not the official league table.</template>
         </p>
         <StandingsTable :rows="data.table" :three-way="data.competition.threeWay" />
         <p class="legend muted small"><span class="k top" /> Leader <span class="k rel" /> Bottom two · Points: {{ data.competition.threeWay ? 'win 3, draw 1' : 'win 2' }}</p>

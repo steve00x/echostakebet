@@ -159,4 +159,46 @@ describe('admin-run real leagues', () => {
     expect(Number(one(t.db, "SELECT COUNT(*) AS n FROM players p JOIN teams tm ON tm.id = p.team_id WHERE tm.name = 'Kariobangi Sharks'")!.n)).toBe(0);
     expect((await req(a1.token, 'GET', '/admin/local-leagues')).json().leagues[0].teams.find((x: { name: string }) => x.name === 'Kariobangi Sharks').rating).toBe(55);
   });
+
+  it('the league table starts from the real table on a date; only later results are added', async () => {
+    const { t, comp, a1, player, req } = await setup();
+    const now = Date.now();
+    const asOf = now - 2 * DAY;
+    const rows = [
+      { team: 'Gor Mahia', won: 5, drawn: 2, lost: 1, gf: 12, ga: 5 },
+      { team: 'AFC Leopards', won: 1, drawn: 2, lost: 5, gf: 5, ga: 12 },
+      { team: 'KCB', won: 2, drawn: 0, lost: 2, gf: 6, ga: 6 },
+    ];
+    // Typos are caught: every win is someone's loss, every goal scored is one conceded.
+    const typo = await req(a1.token, 'PUT', `/admin/local-leagues/${comp}/table`, { asOf, rows: [{ ...rows[0], won: 6 }, ...rows.slice(1)] });
+    expect(typo.statusCode).toBe(400);
+    expect(typo.json().error.message).toMatch(/Wins \(9\) and losses \(8\)/);
+    expect((await req(a1.token, 'PUT', `/admin/local-leagues/${comp}/table`, { asOf, rows: [...rows, { team: 'Arsenal', won: 0, drawn: 0, lost: 0, gf: 0, ga: 0 }] })).statusCode).toBe(400);
+    expect((await req(a1.token, 'PUT', `/admin/local-leagues/${comp}/table`, { asOf: now + DAY, rows })).statusCode).toBe(400);
+    expect((await req(player.token, 'PUT', `/admin/local-leagues/${comp}/table`, { asOf, rows })).statusCode).toBe(403);
+    expect((await req(a1.token, 'PUT', `/admin/local-leagues/${comp}/table`, { asOf, rows })).statusCode).toBe(200);
+    expect((await req(a1.token, 'GET', '/admin/local-leagues')).json().leagues[0].tableBase).toMatchObject({ asOf, rows: expect.arrayContaining([expect.objectContaining({ team: 'KCB', won: 2 })]) });
+
+    // One result from before the table's date (already counted in it) and one after.
+    const c = one(t.db, 'SELECT * FROM competitions WHERE id = ?', comp)!;
+    const finished = (home: string, away: string, hs: number, as: number, at: number) =>
+      run(t.db, "INSERT INTO matches (sport_id, competition_id, home, away, start_time, status, home_score, away_score, source, finished_at) VALUES (?, ?, ?, ?, ?, 'finished', ?, ?, 'local', ?)", c.sport_id, comp, home, away, at, hs, as, at + 2 * 3600_000);
+    finished('Gor Mahia', 'KCB', 3, 0, asOf - DAY);
+    finished('AFC Leopards', 'Gor Mahia', 2, 1, now - DAY);
+
+    const page = (await t.app.inject({ url: `/api/v1/competitions/${c.slug}` })).json();
+    expect(page.competition.tableAsOf).toBe(asOf);
+    const by = new Map(page.table.map((r: { team: string }) => [r.team, r]));
+    expect(by.get('Gor Mahia')).toMatchObject({ played: 9, won: 5, drawn: 2, lost: 2, gf: 13, ga: 7, pts: 17, pos: 1 });
+    expect(by.get('AFC Leopards')).toMatchObject({ played: 9, won: 2, drawn: 2, lost: 5, gf: 7, ga: 13, pts: 8 });
+    expect(by.get('KCB')).toMatchObject({ played: 4, won: 2, lost: 2, pts: 6 }); // the earlier 3-0 isn't counted twice
+    expect(by.get('Tusker')).toMatchObject({ played: 0, pts: 0 });
+
+    // Cleared: back to EchoStake's own results only.
+    expect((await req(a1.token, 'DELETE', `/admin/local-leagues/${comp}/table`)).statusCode).toBe(200);
+    const after = (await t.app.inject({ url: `/api/v1/competitions/${c.slug}` })).json();
+    expect(after.competition.tableAsOf).toBeNull();
+    expect(after.table.find((r: { team: string }) => r.team === 'Gor Mahia')).toMatchObject({ played: 2, won: 1, lost: 1 });
+    expect(all(t.db, "SELECT action FROM audit_log WHERE action LIKE 'league_table_%' ORDER BY id").map((r) => r.action)).toEqual(['league_table_set', 'league_table_cleared']);
+  });
 });

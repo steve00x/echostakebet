@@ -492,6 +492,24 @@ function migrate(db: DB): void {
     confirmed_by INTEGER,
     confirmed_at INTEGER
   )`);
+  // A league table as it officially stood on a date (typed in by an admin); results
+  // EchoStake records after that date are added on top.
+  db.exec(`CREATE TABLE IF NOT EXISTS league_table_base (
+    competition_id INTEGER NOT NULL REFERENCES competitions(id),
+    team TEXT NOT NULL,
+    won INTEGER NOT NULL,
+    drawn INTEGER NOT NULL,
+    lost INTEGER NOT NULL,
+    gf INTEGER NOT NULL,
+    ga INTEGER NOT NULL,
+    PRIMARY KEY (competition_id, team)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS league_table_base_meta (
+    competition_id INTEGER PRIMARY KEY REFERENCES competitions(id),
+    as_of INTEGER NOT NULL,
+    set_by INTEGER NOT NULL,
+    set_at INTEGER NOT NULL
+  )`);
   // Group voice calls (up to 8 people talking; each phone connects directly to the others).
   db.exec(`CREATE TABLE IF NOT EXISTS chat_group_calls (
     id INTEGER PRIMARY KEY,

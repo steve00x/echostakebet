@@ -26,10 +26,11 @@ async function signUp(page: Page, phone: string, password: string) {
   }
 }
 
-test('admin: Kenyan league fixture gets a kick-off time, players see it priced, then it is voided', async ({ page }) => {
+test('admin: Kenyan league fixture gets a kick-off time, players see it priced, is voided; the real table is typed in', async ({ page }) => {
   test.skip(isMobile(), 'Back-office flows are covered on desktop');
-  test.setTimeout(120_000);
-  await signUp(page, '0799000003', 'admin-password-1');
+  test.setTimeout(180_000);
+  // Its own admin: another test turns on two-step login for 0799000003.
+  await signUp(page, '0799000004', 'admin-password-1');
   await page.goto('/admin');
   await unlockAdmin(page);
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: 'Kenyan leagues' }).click();
@@ -81,4 +82,34 @@ test('admin: Kenyan league fixture gets a kick-off time, players see it priced, 
   await open.locator('.row', { hasText: `${home} v ${away}` }).first().getByRole('button', { name: 'Void (called off)' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
   await expect(page.getByText('Match voided, stakes refunded')).toBeVisible();
+
+  // The real league table typed in once; players see it on the league page.
+  await page.goto('/admin/local-leagues');
+  const tbl = page.locator('details.tbl');
+  await expect(tbl.getByRole('heading', { name: /League table/ })).toBeVisible();
+  const cell = (team: string, k: string) => tbl.getByLabel(`${team} ${k}`, { exact: true });
+  // A typo (wins and losses don't match) is refused.
+  await cell('Gor Mahia', 'won').fill('3');
+  await cell('Gor Mahia', 'gf').fill('5');
+  await cell('Gor Mahia', 'ga').fill('1');
+  await cell('Tusker', 'lost').fill('2');
+  await cell('Tusker', 'gf').fill('1');
+  await cell('Tusker', 'ga').fill('5');
+  await tbl.getByRole('button', { name: 'Save table' }).click();
+  await expect(page.getByText(/Wins \(3\) and losses \(2\) should be equal/)).toBeVisible();
+  // Fixed: Gor Mahia 3 wins, Tusker 2 losses and KCB 1 loss.
+  await cell('KCB', 'lost').fill('1');
+  await cell('Tusker', 'ga').fill('4');
+  await cell('KCB', 'ga').fill('1');
+  await tbl.getByRole('button', { name: 'Save table' }).click();
+  await expect(page.getByText('League table saved')).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/desktop-admin-kenyan-table.png', fullPage: true });
+
+  // Players: Gor Mahia top on 9 points, and the note says where the table comes from.
+  await page.goto('/centre/league/kenya-premier-league');
+  await expect(page.getByText(/The league table as it stood on/)).toBeVisible();
+  const first = page.locator('table tbody tr').first();
+  await expect(first).toContainText('Gor Mahia');
+  await expect(first).toContainText('9');
+  await page.screenshot({ path: 'e2e/screenshots/desktop-kenyan-table.png' });
 });

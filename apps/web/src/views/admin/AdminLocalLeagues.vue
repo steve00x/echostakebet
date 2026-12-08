@@ -22,7 +22,9 @@ interface League {
   teams: { name: string; rating: number }[];
   drafts: { id: number; home: string; away: string; date: string }[];
   matches: LMatch[];
+  tableBase: { asOf: number; rows: TableRow[] } | null;
 }
+interface TableRow { team: string; won: number; drawn: number; lost: number; gf: number; ga: number }
 interface Overview { solo: boolean; leagues: League[] }
 
 const ui = useUi();
@@ -107,6 +109,33 @@ function addFixture(l: League) {
     await post(`/admin/local-leagues/${l.id}/fixtures`, f);
     add[l.id] = { home: '', away: '', date: '' };
   }, 'Fixture added: set its kick-off time to open betting');
+}
+
+// ---- League table starting point: the real table on a date; later results are added to it ----
+type TableForm = { date: string; rows: TableRow[] };
+const tables = reactive<Record<number, TableForm>>({});
+const kenyaDay = (t: number) => new Date(t + 3 * 3600_000).toISOString().slice(0, 10);
+function tableOf(l: League): TableForm {
+  return (tables[l.id] ??= {
+    date: l.tableBase ? kenyaDay(l.tableBase.asOf) : kenyaDay(Date.now()),
+    rows: l.teams
+      .map((t) => l.tableBase?.rows.find((r) => r.team === t.name) ?? { team: t.name, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0 })
+      .map((r) => ({ ...r })),
+  });
+}
+const pts = (r: TableRow) => r.won * 3 + r.drawn;
+function saveTable(l: League) {
+  const f = tableOf(l);
+  if (!f.date) return ui.toast('Pick the date the table is from', 'error');
+  if (f.rows.some((r) => [r.won, r.drawn, r.lost, r.gf, r.ga].some((v) => !Number.isInteger(v) || v < 0))) return ui.toast('Use whole numbers, 0 or more', 'error');
+  // The end of that day in Kenya: results from that day are part of the typed table.
+  const asOf = Math.min(Date.parse(`${f.date}T23:59:59+03:00`), Date.now());
+  void act(`tbl${l.id}`, () => put(`/admin/local-leagues/${l.id}/table`, { asOf, rows: f.rows }), 'League table saved: results after that date are added to it');
+}
+async function clearTable(l: League) {
+  if (!(await askConfirm(`Remove the starting table for ${l.name}? The table will then count only results recorded on EchoStake.`))) return;
+  await act(`tbl${l.id}`, () => del(`/admin/local-leagues/${l.id}/table`), 'Starting table removed');
+  delete tables[l.id];
 }
 
 const sections = computed(() =>
@@ -218,6 +247,42 @@ const sections = computed(() =>
           <div class="what"><strong>{{ m.home }} <span class="num">{{ m.voided ? 'v' : `${m.score?.home}–${m.score?.away}` }}</span> {{ m.away }}</strong><span class="muted small">{{ dateTime(m.startTime) }}{{ m.voided ? ' · voided' : '' }}</span></div>
         </div>
       </section>
+
+      <!-- 7. League table starting point -->
+      <details class="card card-pad tbl" :open="!l.tableBase">
+        <summary>
+          <h3>League table <span class="pill" :class="{ warn: !l.tableBase }">{{ l.tableBase ? `from ${fmtDate(kenyaDay(l.tableBase.asOf))}` : 'not set' }}</span></h3>
+        </summary>
+        <p class="muted small">
+          Type in the real table once, as it stood on a date (from FKF, Sofascore or the news). Players see it on the league page, and every result you confirm
+          after that date is added to it. The table must add up: wins equal losses and goals scored equal goals conceded across all clubs.
+        </p>
+        <label class="tdate">
+          <span>Table as it stood at the end of</span>
+          <input v-model="tableOf(l).date" type="date" class="input" :max="kenyaDay(Date.now())" />
+        </label>
+        <div class="table-wrap">
+          <table class="table ttbl">
+            <thead>
+              <tr><th>Club</th><th title="Won">W</th><th title="Drawn">D</th><th title="Lost">L</th><th title="Goals for">GF</th><th title="Goals against">GA</th><th title="Played">P</th><th title="Points">Pts</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in tableOf(l).rows" :key="r.team">
+                <td class="club">{{ r.team }}</td>
+                <td v-for="k in (['won', 'drawn', 'lost', 'gf', 'ga'] as const)" :key="k">
+                  <input v-model.number="r[k]" type="number" min="0" max="999" class="input num cell" :aria-label="`${r.team} ${k}`" />
+                </td>
+                <td class="num muted">{{ r.won + r.drawn + r.lost }}</td>
+                <td class="num"><strong>{{ pts(r) }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="tacts">
+          <button class="btn btn-primary btn-sm" :disabled="busy === `tbl${l.id}`" @click="saveTable(l)">Save table</button>
+          <button v-if="l.tableBase" class="btn btn-ghost btn-sm" :disabled="busy === `tbl${l.id}`" @click="clearTable(l)">Remove</button>
+        </div>
+      </details>
     </template>
   </div>
 </template>
@@ -320,5 +385,41 @@ h3 {
 .rt .input {
   width: 64px;
   text-align: center;
+}
+.tbl summary {
+  cursor: pointer;
+  list-style: none;
+}
+.tbl summary h3 {
+  margin: 0;
+}
+.tdate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.tdate .input {
+  width: auto;
+}
+.ttbl th,
+.ttbl td {
+  text-align: center;
+  padding: 4px;
+}
+.ttbl .club {
+  text-align: left;
+  white-space: nowrap;
+}
+.ttbl .cell {
+  width: 54px;
+  padding: 6px 4px;
+  text-align: center;
+}
+.tacts {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
 }
 </style>

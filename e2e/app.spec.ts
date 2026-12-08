@@ -223,8 +223,8 @@ test('admin console: overview, users, matches', async ({ page }) => {
   await page.fill('#sm-why', 'Test refund');
   await page.fill('#sm-pw', 'admin-password-1');
   await page.fill('#sm-code', totpCode(totpSecret, stepAt(Date.now()) + 1));
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: /^Send KES 150/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
   await expect(page.getByText(/KES 150 is being sent to 0722000111/)).toBeVisible();
   await expect(page.locator('.sm tbody tr').first()).toContainText('Sent', { timeout: 15_000 });
   await shot(page, 'admin-send-mpesa');
@@ -349,11 +349,12 @@ test('theme toggle and mobile menu', async ({ page }) => {
   if (isMobile()) {
     await page.getByRole('button', { name: 'Open menu' }).click();
     await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
-    await page.getByRole('button', { name: 'Light theme' }).click();
+    await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.keyboard.press('Escape');
   } else {
-    await page.getByRole('button', { name: 'Switch to light theme' }).click();
+    // The rail button goes dark → light → auto.
+    await page.getByRole('button', { name: 'Theme: Dark. Tap to change.' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
   await page.reload();

@@ -50,6 +50,10 @@ export interface StandingRow {
   gf: number; ga: number; gd: number; pts: number; form: Result[];
 }
 
+/** When the typed-in starting table is from (admin-run leagues), or null. */
+export const tableBaseAsOf = (db: DB, competitionId: number) =>
+  (one(db, 'SELECT as_of FROM league_table_base_meta WHERE competition_id = ?', competitionId)?.as_of as number | undefined) ?? null;
+
 export function standings(db: DB, competitionId: number): StandingRow[] {
   const c = one(db, 'SELECT c.*, s.slug AS sport_slug FROM competitions c JOIN sports s ON s.id = c.sport_id WHERE c.id = ?', competitionId);
   if (!c) throw notFound('Competition not found');
@@ -65,7 +69,20 @@ export function standings(db: DB, competitionId: number): StandingRow[] {
     return r;
   };
   for (const t of JSON.parse(c.teams) as string[]) row(t);
-  const matches = all(db, `SELECT * FROM matches m WHERE m.competition_id = ? AND ${FINISHED} ORDER BY m.start_time DESC`, competitionId);
+  // Admin-run leagues can start from the real table on a date; only later results are added.
+  const base = tableBaseAsOf(db, competitionId);
+  if (base != null) {
+    for (const b of all(db, 'SELECT * FROM league_table_base WHERE competition_id = ?', competitionId)) {
+      const r = row(b.team as string);
+      r.won += Number(b.won);
+      r.drawn += Number(b.drawn);
+      r.lost += Number(b.lost);
+      r.played += Number(b.won) + Number(b.drawn) + Number(b.lost);
+      r.gf += Number(b.gf);
+      r.ga += Number(b.ga);
+    }
+  }
+  const matches = all(db, `SELECT * FROM matches m WHERE m.competition_id = ? AND ${FINISHED} AND m.start_time > ? ORDER BY m.start_time DESC`, competitionId, base ?? -1);
   for (const m of matches) {
     for (const [team, gf, ga] of [[m.home, m.home_score, m.away_score], [m.away, m.away_score, m.home_score]] as [string, number, number][]) {
       const r = row(team);
@@ -360,7 +377,8 @@ export function competitionCentre(db: DB, slug: string, now = Date.now()) {
       id: c.id, slug: c.slug, name: c.name, category: c.category, sport: c.sport_slug, sportName: c.sport_name, threeWay: threeWay(c.sport_slug),
       // Real leagues: the table is built from results EchoStake has recorded, not the official standings.
       real: !!c.external_key,
-      recordedSince: c.external_key ? ((one(db, `SELECT MIN(start_time) AS t FROM matches m WHERE m.competition_id = ? AND ${FINISHED}`, c.id)?.t as number | null) ?? null) : null,
+      tableAsOf: tableBaseAsOf(db, c.id),
+      recordedSince: c.external_key ?((one(db, `SELECT MIN(start_time) AS t FROM matches m WHERE m.competition_id = ? AND ${FINISHED}`, c.id)?.t as number | null) ?? null) : null,
     },
     table: standings(db, c.id),
     summary,

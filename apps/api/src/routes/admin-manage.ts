@@ -12,7 +12,7 @@ import { slugify } from '../lib/names.ts';
 import { audit, requireAdminUser } from '../services/users.ts';
 import { ensureTeam, clearWorldCaches } from '../services/world.ts';
 import { scheduleFixture } from '../services/engine.ts';
-import { addFixture, clearMatchOdds, clearResult, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
+import { addFixture, clearMatchOdds, clearResult, clearTableBase, setTableBase, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
 import { evBotStatus, setEvBotAutoRestart, startEvBot, stopEvBot } from '../services/evbot.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
@@ -205,6 +205,17 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     return setMatchOdds(db, adminId, parse(idParam, req.params).id, b, req.ip);
   });
   app.delete('/admin/local-leagues/matches/:id/odds', async (req) => clearMatchOdds(db, await admin(req), parse(idParam, req.params).id, req.ip));
+  app.put('/admin/local-leagues/:id/table', async (req) => {
+    const b = parse(
+      z.object({
+        asOf: z.number().int().positive(),
+        rows: z.array(z.object({ team: name, won: z.number().int().min(0).max(999), drawn: z.number().int().min(0).max(999), lost: z.number().int().min(0).max(999), gf: z.number().int().min(0).max(999), ga: z.number().int().min(0).max(999) })).min(2).max(40),
+      }),
+      req.body,
+    );
+    return setTableBase(db, await admin(req), parse(idParam, req.params).id, b.asOf, b.rows, req.ip);
+  });
+  app.delete('/admin/local-leagues/:id/table', async (req) => clearTableBase(db, await admin(req), parse(idParam, req.params).id, req.ip));
   app.delete('/admin/local-leagues/matches/:id/result', async (req) => clearResult(db, await admin(req), parse(idParam, req.params).id, req.ip));
 
   // ---- Fixtures ----

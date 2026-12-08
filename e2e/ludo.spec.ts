@@ -38,7 +38,7 @@ test('ludo: start a game against the computer, roll, move and resign', async ({ 
   for (let i = 0; i < 12; i++) {
     const movable = page.locator('.token.movable');
     await expect(roll.or(movable.first())).toBeVisible({ timeout: 20_000 });
-    if (await movable.count()) await movable.first().click();
+    if (await movable.count()) await movable.first().click({ force: true }); // it pulses, so it never "holds still"
     else if (await roll.isEnabled()) await roll.click();
     else await page.waitForTimeout(500); // the computer's turn is still being shown
     if (await page.getByText(/You won!|You lost/).count()) break;
@@ -46,9 +46,9 @@ test('ludo: start a game against the computer, roll, move and resign', async ({ 
   await shot(page, 'ludo-play');
 
   if (!(await page.getByText(/You won!|You lost/).count())) {
-    page.once('dialog', (d) => d.accept());
     await expect(page.getByRole('button', { name: 'Resign' })).toBeEnabled({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Resign' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
   }
   await expect(page.getByText(/You won!|You lost/)).toBeVisible({ timeout: 20_000 });
   await page.getByText('Check this game').click();
