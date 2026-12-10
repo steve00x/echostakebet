@@ -15,6 +15,7 @@ import { scheduleFixture } from '../services/engine.ts';
 import { addFixture, clearMatchOdds, clearResult, clearTableBase, setTableBase, enterResult, setMatchOdds, localLeaguesOverview, publishFixture, removeFixture, setRating } from '../services/local-leagues.ts';
 import { syncLeagues } from '../services/league-feed.ts';
 import { evBotStatus, setEvBotAutoRestart, startEvBot, stopEvBot } from '../services/evbot.ts';
+import { askJarvis, clearJarvis, jarvisThread } from '../services/evbot-jarvis.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
@@ -170,6 +171,18 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     setEvBotAutoRestart(db, b.on);
     audit(db, adminId, b.on ? 'ev_bot_auto_restart_on' : 'ev_bot_auto_restart_off', {}, req.ip);
     return evBotStatus(db);
+  });
+
+  // Jarvis in chat: each CEO / Director has a private thread with the bot (asks only; bets stay on the bot's dashboard)
+  app.get('/admin/ev-bot/jarvis', async (req) => jarvisThread(db, await admin(req)));
+  app.post('/admin/ev-bot/jarvis', async (req) => {
+    const adminId = await admin(req);
+    const b = parse(z.object({ body: z.string().max(2000) }), req.body);
+    return askJarvis(db, adminId, b.body);
+  });
+  app.delete('/admin/ev-bot/jarvis', async (req) => {
+    clearJarvis(db, await admin(req));
+    return { ok: true };
   });
 
   app.get('/admin/local-leagues', async (req) => {

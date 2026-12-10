@@ -844,6 +844,16 @@ function migrate(db: DB): void {
 
   // ---- Risk: big-bet alerts the traders have seen ----
   addColumn('bets', 'risk_seen_by', 'INTEGER');
+
+  // ---- Jarvis (the owner's EV bot) in chat: each admin's own thread with the bot ----
+  db.exec(`CREATE TABLE IF NOT EXISTS evbot_jarvis (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    from_me INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS evbot_jarvis_user ON evbot_jarvis(user_id, id)');
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>

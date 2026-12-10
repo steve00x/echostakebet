@@ -7,21 +7,24 @@ import { useRoute } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import ChatListView from './ChatListView.vue';
 import ChatView from './ChatView.vue';
+import JarvisChat from '@/components/chat/JarvisChat.vue';
 
 const route = useRoute();
 const id = computed(() => (route.params.id ? Number(route.params.id) : null));
+const jarvis = computed(() => route.name === 'chat-jarvis');
 // Until the player has a username and has accepted the notice, the list pane
 // shows those steps, full width.
 const ready = ref(false);
 </script>
 
 <template>
-  <div class="page cshell" :class="{ open: !!id, ready }">
+  <div class="page cshell" :class="{ open: !!id || jarvis, ready }">
     <div class="pane plist">
-      <ChatListView embedded :active-id="id" @ready="ready = $event" />
+      <ChatListView embedded :active-id="id" :jarvis-active="jarvis" @ready="ready = $event" />
     </div>
-    <div v-if="ready || id" class="pane proom">
-      <ChatView v-if="id" :key="id" embedded />
+    <div v-if="ready || id || jarvis" class="pane proom">
+      <JarvisChat v-if="jarvis" />
+      <ChatView v-else-if="id" :key="id" embedded />
       <div v-else class="pick">
         <AppIcon name="chat" :size="40" />
         <p>{{ $t('Choose a chat on the left, or start a new one.') }}</p>

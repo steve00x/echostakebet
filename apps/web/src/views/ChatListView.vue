@@ -30,7 +30,7 @@ interface Conv {
 /** A search result: `name` is the username, or a masked number for someone without one. */
 interface Found { id: number; username: string | null; name: string; avatar: string; onChat: boolean }
 
-const props = withDefaults(defineProps<{ embedded?: boolean; activeId?: number | null }>(), { embedded: false, activeId: null });
+const props = withDefaults(defineProps<{ embedded?: boolean; activeId?: number | null; jarvisActive?: boolean }>(), { embedded: false, activeId: null, jarvisActive: false });
 const emit = defineEmits<{ ready: [boolean] }>();
 const auth = useAuth();
 const ui = useUi();
@@ -43,6 +43,8 @@ const archivedCount = computed(() => (list.value ?? []).filter((c) => c.archived
 const shown = computed(() => (list.value ?? []).filter((c) => !!c.archived === showArchived.value));
 usePresenceOf(() => (list.value ?? []).map((c) => (c.kind === 'dm' && !c.other?.blocked ? c.other?.id : null)));
 const nameOpen = ref(false);
+// Jarvis, the owner's EV bot assistant: a private chat for the CEO and Directors only
+const hasJarvis = computed(() => !!auth.user?.permissions?.includes('ev-bot' as never));
 const busy = ref(false);
 
 async function load() {
@@ -260,6 +262,15 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
         <span>{{ $t('Show when I am online') }} <span class="muted">{{ $t('(only to people you chat or play with; turn it off and you will not see theirs either)') }}</span></span>
       </label>
       <StatusRow />
+      <div v-if="hasJarvis" class="card">
+        <RouterLink to="/chat/jarvis" class="row" :class="{ on: jarvisActive }" :aria-current="jarvisActive ? 'page' : undefined">
+          <span class="jarvis-av"><AppIcon name="sparkle" :size="24" /></span>
+          <span class="mid">
+            <span class="top"><strong>Jarvis</strong><span class="small muted when"><AppIcon name="lock" :size="13" /></span></span>
+            <span class="small prev muted">{{ $t('Your Basketball EV bot assistant - only you see this chat') }}</span>
+          </span>
+        </RouterLink>
+      </div>
       <div v-if="!list" class="card"><div v-for="i in 4" :key="i" class="skeleton" style="height: 60px; margin: 10px" /></div>
       <div v-else-if="!list.length" class="card">
         <EmptyState icon="chat" :title="$t('No chats yet')" :text="$t('Search for a player by username to start a chat, or create a group for your friends.')" />
@@ -435,6 +446,16 @@ const vipOf = (id: number | null | undefined) => !!badgeStore.of(id)?.vip;
 }
 .empty :deep(svg) {
   color: var(--faint);
+}
+.jarvis-av {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #1a1407;
+  background: linear-gradient(135deg, var(--gold, #d4af37), var(--primary, #10b981));
 }
 .row {
   display: flex;
