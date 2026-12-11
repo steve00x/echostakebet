@@ -18,6 +18,7 @@ import { statementCsv, statementData, statementPdf } from '../services/statement
 import { confirmC2B, validateC2B, type C2BPayload } from '../services/paybill.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
+import { AUTO_BET_PICKS, getAutoBet, setAutoBet, stopAutoBet } from '../services/autobet.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
 import { deletePhoto, getPhoto, savePhoto, setAvatar } from '../services/avatars.ts';
@@ -176,6 +177,32 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
     run(db, 'UPDATE users SET daily_deposit_limit = ? WHERE id = ?', body.dailyDepositLimit == null ? null : toCents(body.dailyDepositLimit), userId);
     audit(db, userId, 'deposit_limit_set', body, req.ip);
     return { user: profile(db, userId) };
+  });
+
+  // ---- Auto Bet: the player's own rule that places single bets for them, with hard limits ----
+  app.get('/me/auto-bet', async (req) => getAutoBet(db, await requireUser(req)));
+  app.put('/me/auto-bet', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const userId = await requireUser(req);
+    const rule = parse(z.object({
+      pick: z.enum(AUTO_BET_PICKS),
+      line: z.number().nullable().default(null),
+      sport: z.string().max(40).nullable().default(null),
+      competitions: z.array(z.string().max(80)).max(30).default([]),
+      minOdds: z.number(),
+      maxOdds: z.number(),
+      stakeKes: z.number().int(),
+      maxBetsPerDay: z.number().int(),
+      dailyLossLimitKes: z.number().int(),
+      minutesBefore: z.number().int(),
+    }), req.body);
+    const r = setAutoBet(db, userId, rule);
+    audit(db, userId, 'auto_bet_on', rule, req.ip);
+    return r;
+  });
+  app.delete('/me/auto-bet', async (req) => {
+    const userId = await requireUser(req);
+    audit(db, userId, 'auto_bet_off', {}, req.ip);
+    return stopAutoBet(db, userId, 'player');
   });
 
   app.post('/me/break', async (req) => {

@@ -17,6 +17,7 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
   { to: '/admin/users', label: 'Users', icon: 'user', need: 'players' },
   { to: '/admin/bets', label: 'Bets', icon: 'ticket', need: 'bets' },
   { to: '/admin/risk', label: 'Risk', icon: 'fire', need: 'risk' },
+  { to: '/admin/auto-bet', label: 'Auto Bet', icon: 'bolt', need: 'risk' },
   { to: '/admin/support', label: 'Support', icon: 'chat', need: 'support' },
   { to: '/admin/chat', label: 'Chat', icon: 'shield', need: 'chat' },
   { to: '/admin/catalog', label: 'Sports & leagues', icon: 'layers', need: 'trading' },

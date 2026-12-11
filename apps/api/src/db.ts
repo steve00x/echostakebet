@@ -854,6 +854,20 @@ function migrate(db: DB): void {
     created_at INTEGER NOT NULL
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS evbot_jarvis_user ON evbot_jarvis(user_id, id)');
+
+  // ---- Auto Bet: a player's own rule that places single bets for them (services/autobet.ts) ----
+  db.exec(`CREATE TABLE IF NOT EXISTS auto_bet_rules (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    rule TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    stopped_reason TEXT,
+    summary_day INTEGER
+  )`);
+  addColumn('bets', 'auto_bet', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE INDEX IF NOT EXISTS bets_auto ON bets(user_id, auto_bet, created_at)');
 }
 
 export const one = (db: DB, sql: string, ...p: Param[]): Row | undefined =>

@@ -82,6 +82,8 @@ export interface Bet {
   shareCode?: string | null;
   builder?: boolean;
   cashedOutPart?: number;
+  /** Placed by the player's Auto Bet rule. */
+  autoBet?: boolean;
 }
 
 export interface FreeBet {

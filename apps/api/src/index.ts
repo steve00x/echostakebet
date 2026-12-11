@@ -4,6 +4,7 @@ import { callsTick, relayTarget } from './services/calls.ts';
 import { groupCallsTick, groupRelayOk } from './services/group-calls.ts';
 import { ensureLocalLeagues, localLeaguesTick } from './services/local-leagues.ts';
 import { evBotTick } from './services/evbot.ts';
+import { autoBetTick } from './services/autobet.ts';
 import { leagueFeedTick } from './services/league-feed.ts';
 import { pruneStatuses } from './services/status.ts';
 import { pruneChatVideos } from './services/chat.ts';
@@ -159,6 +160,7 @@ const poolTimer = setInterval(() => {
     groupCallsTick(db);
     localLeaguesTick(db);
     evBotTick(db);
+    autoBetTick(db);
     leagueFeedTick(db);
   } catch (e) {
     console.error('[pool] tick failed', e);

@@ -79,7 +79,8 @@ onBeforeUnmount(() => clearInterval(timer));
           <div>
             <h1>{{ bet.kind === 'jackpot' ? bet.jackpot?.name : (bet.selections?.length ?? 0) > 1 ? $t('Multi bet') : $t('Single bet') }}</h1>
             <p class="muted small">#{{ bet.id }} · {{ dateTime(bet.createdAt) }}</p>
-            <div v-if="bet.freeBet || bet.builder || bet.cashedOutPart" class="tags">
+            <div v-if="bet.freeBet || bet.builder || bet.cashedOutPart || bet.autoBet" class="tags">
+              <span v-if="bet.autoBet" class="tag"><AppIcon name="bolt" :size="13" /> {{ $t('Auto Bet') }}</span>
               <span v-if="bet.freeBet" class="tag gold"><AppIcon name="gift" :size="13" /> {{ $t('Free bet') }}</span>
               <span v-if="bet.builder" class="tag"><AppIcon name="layers" :size="13" /> {{ $t('Bet builder') }}</span>
               <span v-if="bet.cashedOutPart" class="tag green">{{ $t('Partly cashed out {amount}', { amount: formatKES(bet.cashedOutPart) }) }}</span>

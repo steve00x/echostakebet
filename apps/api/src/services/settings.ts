@@ -125,6 +125,8 @@ export const settingsSchema = z.object({
   /** Text admins (not just the app) when something needs them: payments to assign, late payouts, low balance. */
   adminAlertsSms: z.boolean(),
   evBotAutoRestart: z.boolean(), // start the owner's Basketball EV bot again if it stops on its own
+  /** Players' Auto Bet (services/autobet.ts): off stops every player's rule at once. */
+  autoBetEnabled: z.boolean(),
   /** Warn admins when the business balance drops below this (KES, 0 = off). */
   lowFloatKes: z.number().int().min(0).max(10_000_000),
   /** Warn when the forwarder phone has sent nothing for this many hours during payout hours (0 = off). */
@@ -218,6 +220,7 @@ const defaults = (): PlatformSettings => ({
   lineDailyLimitKes: 0,
   adminAlertsSms: false,
   evBotAutoRestart: false,
+  autoBetEnabled: true,
   lowFloatKes: 2_000,
   forwarderQuietHours: 3,
   oddsCreditsAlert: 2_000,

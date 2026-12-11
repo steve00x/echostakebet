@@ -137,6 +137,7 @@ function betSummary(b: Row) {
     shareCode: (b.share_code ?? null) as string | null,
     builder: !!b.builder,
     cashedOutPart: b.cashed_out_part ?? 0,
+    autoBet: !!b.auto_bet,
   };
 }
 
