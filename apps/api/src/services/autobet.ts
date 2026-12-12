@@ -14,7 +14,7 @@ import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 export const AUTO_BET_LIMITS = {
   minStakeKes: 10,
   maxStakeKes: 500,
-  maxBetsPerDay: 10,
+  maxBetsPerDay: 50,
   maxDailyLossKes: 5000,
   days: 7, // it switches itself off after this; the player turns it on again
   minOdds: 1.1,

@@ -76,7 +76,7 @@ describe('Auto Bet', () => {
     const u = await registerUser(t);
     const put = (p: Record<string, unknown>) => t.app.inject({ method: 'PUT', url: '/api/v1/me/auto-bet', headers: auth(u.token), payload: rule(p) });
     expect((await put({ stakeKes: 501 })).json().error.code).toBe('AUTO_BET_STAKE');
-    expect((await put({ maxBetsPerDay: 11 })).json().error.code).toBe('AUTO_BET_COUNT');
+    expect((await put({ maxBetsPerDay: 51 })).json().error.code).toBe('AUTO_BET_COUNT');
     expect((await put({ pick: 'over', line: 2 })).json().error.code).toBe('AUTO_BET_LINE');
     expect((await put({ dailyLossLimitKes: 20 })).json().error.code).toBe('AUTO_BET_LOSS');
     expect((await put({ pick: 'over', line: 2.5 })).statusCode).toBe(200);
