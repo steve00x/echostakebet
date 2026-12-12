@@ -867,6 +867,10 @@ function migrate(db: DB): void {
     summary_day INTEGER
   )`);
   addColumn('bets', 'auto_bet', 'INTEGER NOT NULL DEFAULT 0');
+
+  // ---- Price check (services/pricecheck.ts): the sharp book's fair prices at the last odds fetch ----
+  addColumn('matches', 'sharp', 'TEXT');
+  addColumn('matches', 'priced_at', 'INTEGER');
   db.exec('CREATE INDEX IF NOT EXISTS bets_auto ON bets(user_id, auto_bet, created_at)');
 }
 

@@ -242,3 +242,29 @@ export function adminAutoBets(db: DB, now = Date.now()) {
     expiresAt: r.expires_at, stoppedReason: r.stopped_reason, today: todayStats(db, r.user_id as number, now),
   }));
 }
+
+/** Admin: how Auto Bet is doing for the house - last 7 and 30 days, and the rules players pick. */
+export function autoBetReport(db: DB, now = Date.now()) {
+  const period = (days: number) => {
+    const r = one(db, `SELECT COUNT(*) AS bets, COUNT(DISTINCT user_id) AS players, COALESCE(SUM(stake), 0) AS staked,
+        COALESCE(SUM(CASE WHEN status != 'open' THEN stake ELSE 0 END), 0) AS settled_stake,
+        COALESCE(SUM(CASE WHEN status != 'open' THEN payout ELSE 0 END), 0) AS paid,
+        COALESCE(SUM(CASE WHEN status = 'open' THEN stake ELSE 0 END), 0) AS open_stake,
+        SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) AS lost
+      FROM bets WHERE auto_bet = 1 AND created_at >= ?`, now - days * DAY)!;
+    const settled = Number(r.settled_stake), paid = Number(r.paid);
+    return {
+      days, bets: Number(r.bets), players: Number(r.players), staked: Number(r.staked), openStake: Number(r.open_stake),
+      won: Number(r.won ?? 0), lost: Number(r.lost ?? 0),
+      houseResult: settled - paid, // what EchoStake kept on settled auto bets (negative = players won)
+      margin: settled ? (settled - paid) / settled : null,
+    };
+  };
+  const picks: Record<string, number> = {};
+  for (const r of all(db, 'SELECT rule FROM auto_bet_rules WHERE active = 1 AND expires_at > ?', now)) {
+    const p = ruleOf(r).pick;
+    picks[p] = (picks[p] ?? 0) + 1;
+  }
+  const active = Object.values(picks).reduce((a, b) => a + b, 0);
+  return { week: period(7), month: period(30), active, picks: Object.entries(picks).sort((a, b) => b[1] - a[1]).map(([pick, n]) => ({ pick, n })) };
+}

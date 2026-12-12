@@ -143,6 +143,12 @@ describe('Auto Bet', () => {
     const list = await t.app.inject({ method: 'GET', url: '/api/v1/admin/risk/auto-bet', headers: auth(a.token) });
     expect(list.statusCode).toBe(200);
     expect(list.json()).toMatchObject({ enabled: true, players: [{ userId: u.userId, active: true }] });
+    expect(list.json().report).toMatchObject({ active: 1, picks: [{ pick: 'home', n: 1 }], week: { bets: 0, houseResult: 0, margin: null } });
+    // a settled auto bet the player lost: the house kept the stake
+    run(t.db, `INSERT INTO bets (user_id, kind, stake, excise, total_odds, potential_win, status, payout, idempotency_key, created_at, auto_bet)
+      VALUES (?, 'sports', 5000, 0, 2, 10000, 'lost', 0, 'auto-r1', ?, 1)`, u.userId, Date.now() - 3600_000);
+    const rep = (await t.app.inject({ method: 'GET', url: '/api/v1/admin/risk/auto-bet', headers: auth(a.token) })).json().report;
+    expect(rep.week).toMatchObject({ bets: 1, players: 1, staked: 5000, lost: 1, houseResult: 5000, margin: 1 });
     const one1 = await t.app.inject({ method: 'POST', url: `/api/v1/admin/risk/auto-bet/${u.userId}/off`, headers: auth(a.token) });
     expect(one1.json().players[0]).toMatchObject({ active: false, stoppedReason: 'admin' });
     const sw = await t.app.inject({ method: 'POST', url: '/api/v1/admin/risk/auto-bet/switch', headers: auth(a.token), payload: { enabled: false } });

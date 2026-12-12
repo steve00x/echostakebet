@@ -16,7 +16,8 @@ import { addFixture, clearMatchOdds, clearResult, clearTableBase, setTableBase, 
 import { syncLeagues } from '../services/league-feed.ts';
 import { evBotStatus, setEvBotAutoRestart, startEvBot, stopEvBot } from '../services/evbot.ts';
 import { askJarvis, clearJarvis, jarvisThread } from '../services/evbot-jarvis.ts';
-import { adminAutoBets, stopAutoBet } from '../services/autobet.ts';
+import { adminAutoBets, autoBetReport, stopAutoBet } from '../services/autobet.ts';
+import { priceCheck } from '../services/pricecheck.ts';
 import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
@@ -186,24 +187,30 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     return { ok: true };
   });
 
+  // ---- Price check (risk): EchoStake prices a bettor could beat - better than the sharp price, stale, or under 100% ----
+  app.get('/admin/risk/price-check', async (req) => {
+    await admin(req);
+    return priceCheck(db);
+  });
+
   // ---- Players' Auto Bet (risk): who has it on, switch one off, or all of it (the house switch) ----
   app.get('/admin/risk/auto-bet', async (req) => {
     await admin(req);
-    return { enabled: getSettings(db).autoBetEnabled, players: adminAutoBets(db) };
+    return { enabled: getSettings(db).autoBetEnabled, players: adminAutoBets(db), report: autoBetReport(db) };
   });
   app.post('/admin/risk/auto-bet/switch', async (req) => {
     const adminId = await admin(req);
     const { enabled } = parse(z.object({ enabled: z.boolean() }), req.body);
     updateSettings(db, { autoBetEnabled: enabled });
     audit(db, adminId, 'auto_bet_switch', { enabled }, req.ip);
-    return { enabled, players: adminAutoBets(db) };
+    return { enabled, players: adminAutoBets(db), report: autoBetReport(db) };
   });
   app.post('/admin/risk/auto-bet/:userId/off', async (req) => {
     const adminId = await admin(req);
     const { userId } = parse(z.object({ userId: z.coerce.number().int().positive() }), req.params);
     stopAutoBet(db, userId, 'admin');
     audit(db, adminId, 'auto_bet_off_by_admin', { userId }, req.ip);
-    return { enabled: getSettings(db).autoBetEnabled, players: adminAutoBets(db) };
+    return { enabled: getSettings(db).autoBetEnabled, players: adminAutoBets(db), report: autoBetReport(db) };
   });
 
   app.get('/admin/local-leagues', async (req) => {

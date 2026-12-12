@@ -82,6 +82,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'support', name: 'admin-support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'Admin · Support' } },
       { path: 'campaigns', name: 'admin-campaigns', component: () => import('./views/admin/AdminCampaigns.vue'), meta: { title: 'Admin · Campaigns' } },
       { path: 'risk', name: 'admin-risk', component: () => import('./views/admin/AdminRisk.vue'), meta: { title: 'Admin · Risk' } },
+      { path: 'price-check', name: 'admin-price-check', component: () => import('./views/admin/AdminPriceCheck.vue'), meta: { title: 'Admin · Price check' } },
       { path: 'auto-bet', name: 'admin-auto-bet', component: () => import('./views/admin/AdminAutoBet.vue'), meta: { title: 'Admin · Auto Bet' } },
       { path: 'team', name: 'admin-team', component: () => import('./views/admin/AdminTeam.vue'), meta: { title: 'Admin · Team' } },
       { path: 'chat', name: 'admin-chat', component: () => import('./views/admin/AdminChat.vue'), meta: { title: 'Admin · Chat' } },

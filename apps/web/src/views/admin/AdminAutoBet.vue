@@ -11,7 +11,10 @@ interface Player {
   userId: number; username: string | null; phone: string; rule: Rule; active: boolean; expiresAt: number; stoppedReason: string | null;
   today: { bets: number; openStake: number; net: number; atRisk: number };
 }
+interface Period { days: number; bets: number; players: number; staked: number; openStake: number; won: number; lost: number; houseResult: number; margin: number | null }
+interface Report { week: Period; month: Period; active: number; picks: { pick: string; n: number }[] }
 const ui = useUi();
+const report = ref<Report | null>(null);
 const enabled = ref(true);
 const players = ref<Player[]>([]);
 const busy = ref(false);
@@ -23,7 +26,8 @@ const PICK: Record<string, string> = {
 const REASON: Record<string, string> = { expired: '7 days up', balance: 'Low balance', break: 'On a break', account: 'Account inactive', admin: 'Switched off by admin', player: 'Player switched off' };
 const describe = (r: Rule) => `${PICK[r.pick] ?? r.pick}${r.line != null ? ` ${r.line}` : ''} · ${r.sport ?? 'every sport'}${r.competitions.length ? ` (${r.competitions.length} league${r.competitions.length > 1 ? 's' : ''})` : ''} · odds ${r.minOdds}–${r.maxOdds}`;
 
-const apply = (r: { enabled: boolean; players: Player[] }) => { enabled.value = r.enabled; players.value = r.players; };
+const apply = (r: { enabled: boolean; players: Player[]; report: Report }) => { enabled.value = r.enabled; players.value = r.players; report.value = r.report; };
+const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 1000) / 10}%`);
 async function load() {
   try {
     apply(await get('/admin/risk/auto-bet'));
@@ -59,6 +63,28 @@ onMounted(load);
       </button>
     </section>
     <div v-if="!enabled" class="alert alert-warn">Auto Bet is switched off for every player.</div>
+
+    <section v-if="report" class="card">
+      <h3 class="card-pad th">For the house <span class="muted small">{{ report.active }} rule{{ report.active === 1 ? '' : 's' }} on now<template v-if="report.picks.length"> · {{ report.picks.map((p) => `${PICK[p.pick] ?? p.pick} ${p.n}`).join(', ') }}</template></span></h3>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Period</th><th class="r">Players</th><th class="r">Bets</th><th class="r">Won / lost</th><th class="r">Staked</th><th class="r">Still open</th><th class="r">House result</th><th class="r">Margin</th></tr></thead>
+          <tbody>
+            <tr v-for="p in [report.week, report.month]" :key="p.days">
+              <td>Last {{ p.days }} days</td>
+              <td class="r num">{{ p.players }}</td>
+              <td class="r num">{{ p.bets }}</td>
+              <td class="r num">{{ p.won }} / {{ p.lost }}</td>
+              <td class="r num">{{ formatKES(p.staked) }}</td>
+              <td class="r num">{{ formatKES(p.openStake) }}</td>
+              <td class="r num" :class="p.houseResult >= 0 ? 'good' : 'bad'"><strong>{{ p.houseResult >= 0 ? '+' : '−' }}{{ formatKES(Math.abs(p.houseResult)) }}</strong></td>
+              <td class="r num">{{ pct(p.margin) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="card-pad muted small note">House result: stakes kept minus winnings paid on settled auto bets. Over many bets it should sit near the odds margin; a run of negative weeks means the rules players pick are finding soft prices - check the Price check page.</p>
+    </section>
 
     <section class="card">
       <div class="table-wrap">
@@ -111,5 +137,23 @@ h2 {
 }
 .empty {
   padding: 14px 16px;
+}
+.th {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 0;
+  padding-bottom: 6px;
+}
+.note {
+  margin: 0;
+  padding-top: 8px;
+}
+.good {
+  color: var(--success);
+}
+.bad {
+  color: var(--danger);
 }
 </style>

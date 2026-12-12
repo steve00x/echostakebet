@@ -14,6 +14,7 @@ import { getSettings } from './settings.ts';
 import { audit } from './users.ts';
 import { alertAdmins, type HealthItem } from './admin-alerts.ts';
 import type { MatchUpdate, OddsUpdate } from '../../../../packages/shared/types.ts';
+import { saveSharp, sharpOf } from './pricecheck.ts';
 
 export interface FeedLeague { key: string; sport: string; category: string; name: string; featured: boolean }
 
@@ -417,6 +418,7 @@ export function applyOddsEvents(db: DB, comp: Row, events: OddsApiOddsEvent[], n
       const m = one(db, 'SELECT status FROM matches WHERE id = ?', id)!;
       if (m.status === 'finished') continue;
       const c = consensus(ev, sport === 'soccer');
+      saveSharp(db, id, sharpOf(ev, sport === 'soccer'), now); // for the price check
       const live = m.status === 'live' || Date.parse(ev.commence_time) <= now;
       changes.push(...applyOdds(db, id, sport, c, s.oddsMargin, live && !s.feedInPlay, { leagueKey: comp.external_key ?? null, derivedMargin: s.oddsMargin + s.derivedExtraMargin }));
     }

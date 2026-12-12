@@ -6,7 +6,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c green,cyan \"npm run dev -w @echostake/api\" \"npm run dev -w @echostake/web\"",
+    "dev": "concurrently -k -n api,web,site -c green,cyan,magenta \"npm run dev -w @echostake/api\" \"npm run dev -w @echostake/web\" \"npm run site:watch -w @echostake/web\"",
     "build": "npm run build -w @echostake/web",
     "start": "npm run start -w @echostake/api",
     "seed": "npm run seed -w @echostake/api",
