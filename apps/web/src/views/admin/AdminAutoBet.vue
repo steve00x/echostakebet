@@ -12,7 +12,7 @@ interface Player {
   today: { bets: number; openStake: number; net: number; atRisk: number };
 }
 interface Period { days: number; bets: number; players: number; staked: number; openStake: number; won: number; lost: number; houseResult: number; margin: number | null }
-interface Report { week: Period; month: Period; active: number; picks: { pick: string; n: number }[] }
+interface Report { week: Period; month: Period; active: number; picks: { pick: string; n: number }[]; matchCapKes: number }
 const ui = useUi();
 const report = ref<Report | null>(null);
 const enabled = ref(true);
@@ -26,7 +26,10 @@ const PICK: Record<string, string> = {
 const REASON: Record<string, string> = { expired: '7 days up', balance: 'Low balance', break: 'On a break', account: 'Account inactive', admin: 'Switched off by admin', player: 'Player switched off' };
 const describe = (r: Rule) => `${PICK[r.pick] ?? r.pick}${r.line != null ? ` ${r.line}` : ''} · ${r.sport ?? 'every sport'}${r.competitions.length ? ` (${r.competitions.length} league${r.competitions.length > 1 ? 's' : ''})` : ''} · odds ${r.minOdds}–${r.maxOdds}`;
 
-const apply = (r: { enabled: boolean; players: Player[]; report: Report }) => { enabled.value = r.enabled; players.value = r.players; report.value = r.report; };
+const capKes = ref(0);
+const apply = (r: { enabled: boolean; players: Player[]; report: Report }) => {
+  enabled.value = r.enabled; players.value = r.players; report.value = r.report; capKes.value = r.report.matchCapKes;
+};
 const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 1000) / 10}%`);
 async function load() {
   try {
@@ -47,6 +50,7 @@ async function act(path: string, body: unknown = {}) {
 }
 const switchAll = () => act('/admin/risk/auto-bet/switch', { enabled: !enabled.value });
 const offFor = (p: Player) => act(`/admin/risk/auto-bet/${p.userId}/off`);
+const saveCap = () => act('/admin/risk/auto-bet/cap', { capKes: Math.max(0, Math.round(Number(capKes.value) || 0)) });
 onMounted(load);
 </script>
 
@@ -56,13 +60,25 @@ onMounted(load);
     <section class="card card-pad head">
       <div>
         <h2><AppIcon name="bolt" :size="18" /> Players' Auto Bet</h2>
-        <p class="muted small">Players' own rules placing single bets for them: fixed stake, at most 10 a day, a daily loss limit, off after 7 days. Switching it off stops every rule at once and players can't turn it on.</p>
+        <p class="muted small">Players' own rules placing single bets for them: fixed stake, a daily bet count, a daily loss limit, off after 7 days. Switching it off stops every rule at once and players can't turn it on.</p>
       </div>
       <button class="btn btn-sm" :class="enabled ? 'btn-danger' : 'btn-primary'" :disabled="busy" :aria-busy="busy" @click="switchAll">
         {{ enabled ? 'Switch off for everyone' : 'Switch on' }}
       </button>
     </section>
     <div v-if="!enabled" class="alert alert-warn">Auto Bet is switched off for every player.</div>
+
+    <form v-if="report" class="card card-pad cap" @submit.prevent="saveCap">
+      <div>
+        <label for="ab-cap"><strong>Most Auto Bet money on one match</strong></label>
+        <p class="muted small">All players' auto bets on one match together. When a match reaches it, rules skip that match. 0 = no cap. Now: {{ report.matchCapKes ? `KES ${report.matchCapKes.toLocaleString()}` : 'no cap' }}.</p>
+      </div>
+      <div class="cap-in">
+        <span class="muted small">KES</span>
+        <input id="ab-cap" v-model.number="capKes" class="input" type="number" min="0" step="100" />
+        <button class="btn btn-primary btn-sm" :disabled="busy || capKes === report.matchCapKes" :aria-busy="busy">Save</button>
+      </div>
+    </form>
 
     <section v-if="report" class="card">
       <h3 class="card-pad th">For the house <span class="muted small">{{ report.active }} rule{{ report.active === 1 ? '' : 's' }} on now<template v-if="report.picks.length"> · {{ report.picks.map((p) => `${PICK[p.pick] ?? p.pick} ${p.n}`).join(', ') }}</template></span></h3>
@@ -113,6 +129,24 @@ onMounted(load);
 </template>
 
 <style scoped>
+.cap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cap p {
+  margin: 4px 0 0;
+}
+.cap-in {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cap-in .input {
+  width: 120px;
+}
 .ab {
   display: flex;
   flex-direction: column;

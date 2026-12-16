@@ -85,6 +85,18 @@ export function todayStats(db: DB, userId: number, now = Date.now()) {
   return { bets: rows.length, openStake: open, net, atRisk: Math.max(0, -net) + open };
 }
 
+/** A player's Auto Bet results (cents): all time and the last 7 days. */
+export function autoBetResults(db: DB, userId: number, now = Date.now()) {
+  const period = (since: number) => {
+    const r = one(db, `SELECT COUNT(*) AS bets, SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS won,
+        SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) AS lost, SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open,
+        COALESCE(SUM(stake), 0) AS staked, COALESCE(SUM(CASE WHEN status != 'open' THEN payout - stake ELSE 0 END), 0) AS net
+      FROM bets WHERE user_id = ? AND auto_bet = 1 AND created_at >= ?`, userId, since)!;
+    return { bets: Number(r.bets), won: Number(r.won ?? 0), lost: Number(r.lost ?? 0), open: Number(r.open ?? 0), staked: Number(r.staked), net: Number(r.net) };
+  };
+  return { all: period(0), week: period(now - 7 * DAY) };
+}
+
 export function getAutoBet(db: DB, userId: number, now = Date.now()) {
   const row = one(db, 'SELECT * FROM auto_bet_rules WHERE user_id = ?', userId);
   const recent = all(db, `SELECT b.id, b.stake, b.total_odds, b.status, b.payout, b.created_at, m.home, m.away, o.label, mk.name AS market
@@ -101,6 +113,9 @@ export function getAutoBet(db: DB, userId: number, now = Date.now()) {
     stoppedReason: (row?.stopped_reason as string | null | undefined) ?? null,
     houseEnabled: getSettings(db).autoBetEnabled,
     today: todayStats(db, userId, now),
+    results: autoBetResults(db, userId, now),
+    // "keep it on for 7 more days": while it runs, or after it switched itself off at the end of its 7 days
+    renewable: !!row && ((!!row.active && (row.expires_at as number) > now) || row.stopped_reason === 'expired'),
     recent,
     limits: AUTO_BET_LIMITS,
   };
@@ -120,9 +135,53 @@ export function setAutoBet(db: DB, userId: number, input: AutoBetRule, now = Dat
   const expires = now + AUTO_BET_LIMITS.days * DAY;
   run(db, `INSERT INTO auto_bet_rules (user_id, rule, active, created_at, updated_at, expires_at, stopped_reason)
     VALUES (?, ?, 1, ?, ?, ?, NULL)
-    ON CONFLICT(user_id) DO UPDATE SET rule = excluded.rule, active = 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at, stopped_reason = NULL`,
+    ON CONFLICT(user_id) DO UPDATE SET rule = excluded.rule, active = 1, updated_at = excluded.updated_at, expires_at = excluded.expires_at, stopped_reason = NULL, renew_reminded = NULL`,
   userId, JSON.stringify(rule), now, now, expires);
   return getAutoBet(db, userId, now);
+}
+
+/** Keep the same rule on for 7 more days from now (it's running, or it switched itself off after its 7 days). */
+export function renewAutoBet(db: DB, userId: number, now = Date.now()) {
+  const row = one(db, 'SELECT * FROM auto_bet_rules WHERE user_id = ?', userId);
+  const running = !!row?.active && (row.expires_at as number) > now;
+  if (!row || !(running || row.stopped_reason === 'expired')) throw badRequest('AUTO_BET_RENEW', 'Set up your rule and turn Auto Bet on again');
+  return setAutoBet(db, userId, ruleOf(row), now);
+}
+
+/**
+ * What a rule would bet in the next 24 hours at today's prices: each match it picks (in kick-off order) and
+ * which ones the daily count allows. Prices can change before it bets; nothing is placed.
+ */
+export function previewAutoBet(db: DB, input: AutoBetRule, now = Date.now()) {
+  const rule = validateRule(input);
+  const where = ["m.status = 'upcoming'", 'm.start_time > ?', 'm.start_time <= ?'];
+  const params: (string | number)[] = [now + 60_000, now + DAY];
+  if (rule.sport) { where.push('s.slug = ?'); params.push(rule.sport); }
+  if (rule.competitions.length) { where.push(`c.slug IN (${placeholders(rule.competitions.length)})`); params.push(...rule.competitions); }
+  const rows = all(db, `SELECT m.id, m.home, m.away, m.start_time, c.name AS competition FROM matches m JOIN sports s ON s.id = m.sport_id
+    JOIN competitions c ON c.id = m.competition_id WHERE ${where.join(' AND ')} ORDER BY m.start_time LIMIT 300`, ...params);
+  const picks = [];
+  for (const m of rows) {
+    const o = pickOutcome(db, m.id as number, rule);
+    if (!o || o.status !== 'active' || (o.odds as number) < rule.minOdds || (o.odds as number) > rule.maxOdds) continue;
+    picks.push({ matchId: m.id, match: `${m.home} vs ${m.away}`, competition: m.competition, startTime: m.start_time,
+      betAt: Math.max(now, (m.start_time as number) - rule.minutesBefore * 60_000), selection: `${o.market_name}: ${o.label}`, odds: o.odds });
+  }
+  // the daily count, Kenya days: which of these it would actually bet
+  const perDay = new Map<number, number>();
+  const list = picks.map((p) => {
+    const day = eatDayStart(p.betAt as number);
+    const n = (perDay.get(day) ?? 0) + 1;
+    perDay.set(day, n);
+    return { ...p, withinDailyCount: n <= rule.maxBetsPerDay };
+  });
+  return { stakeKes: rule.stakeKes, total: list.length, wouldBet: list.filter((p) => p.withinDailyCount).length, matches: list.slice(0, 40) };
+}
+
+/** Auto Bet money already on a match (open auto bets, all players). */
+export function autoStakeOnMatch(db: DB, matchId: number) {
+  return Number(one(db, `SELECT COALESCE(SUM(b.stake), 0) AS n FROM bets b JOIN bet_selections s ON s.bet_id = b.id
+    WHERE b.auto_bet = 1 AND b.status = 'open' AND s.match_id = ?`, matchId)!.n);
 }
 
 export function stopAutoBet(db: DB, userId: number, reason: string, now = Date.now()) {
@@ -132,7 +191,7 @@ export function stopAutoBet(db: DB, userId: number, reason: string, now = Date.n
 
 /** The outcome a rule picks on one match, or null. Main lines only (the OU / TOTAL market with that line). */
 export function pickOutcome(db: DB, matchId: number, rule: AutoBetRule): Row | null {
-  const outs = all(db, `SELECT o.id, o.code, o.odds, o.status, mk.code AS market, mk.line FROM outcomes o JOIN markets mk ON mk.id = o.market_id
+  const outs = all(db, `SELECT o.id, o.code, o.odds, o.status, o.label, mk.code AS market, mk.name AS market_name, mk.line FROM outcomes o JOIN markets mk ON mk.id = o.market_id
     WHERE o.match_id = ? AND mk.code IN ('1X2', 'WIN', 'DC', 'OU', 'TOTAL')`, matchId);
   const find = (markets: string[], code: string) => outs.find((o) => markets.includes(o.market as string) && o.code === code) ?? null;
   switch (rule.pick) {
@@ -165,6 +224,7 @@ function runRule(db: DB, row: Row, now: number): number {
   if (!user || user.suspended_at) { stopAutoBet(db, userId, 'account', now); return 0; }
   if (user.excluded_until && user.excluded_until > now) { stopAutoBet(db, userId, 'break', now); return 0; }
   const rule = ruleOf(row);
+  const capCents = toCents(getSettings(db).autoBetMatchCapKes);
   const t = todayStats(db, userId, now);
   const stake = toCents(rule.stakeKes);
   let left = rule.maxBetsPerDay - t.bets;
@@ -183,6 +243,8 @@ function runRule(db: DB, row: Row, now: number): number {
     if (left <= 0 || atRisk + stake > toCents(rule.dailyLossLimitKes)) break;
     const o = pickOutcome(db, m.id as number, rule);
     if (!o || o.status !== 'active' || (o.odds as number) < rule.minOdds || (o.odds as number) > rule.maxOdds) continue;
+    // the house cap: Auto Bet money on one match, all players together
+    if (capCents > 0 && autoStakeOnMatch(db, m.id as number) + stake > capCents) continue;
     if (balance(db, userId) < stake) {
       stopAutoBet(db, userId, 'balance', now);
       say(db, userId, 'Auto Bet paused', `Your balance is below the KES ${rule.stakeKes} stake, so Auto Bet has stopped. Deposit and turn it on again if you wish.`, now);
@@ -193,6 +255,8 @@ function runRule(db: DB, row: Row, now: number): number {
       if (r.duplicate) continue;
       run(db, 'UPDATE bets SET auto_bet = 1 WHERE id = ?', r.bet.id);
       placed++; left--; atRisk += stake;
+      notify(db, userId, { kind: 'bet', title: 'Auto Bet placed', body: `${m.home} vs ${m.away} - ${o.market_name}: ${o.label} @ ${(o.odds as number).toFixed(2)}, ${formatKES(stake)}`,
+        link: `/mybets/${r.bet.id}`, event: 'auto_bet' }, now);
     } catch (e) {
       // the house paused betting, the selection closed, an exposure limit: skip this match, the rule carries on
       const code = (e as { code?: string }).code;
@@ -220,12 +284,23 @@ function morningSummaries(db: DB, now: number) {
   }
 }
 
+/** A day before a rule switches itself off: one "keep it on?" message per expiry. */
+function renewReminders(db: DB, now: number) {
+  const rows = all(db, `SELECT user_id, expires_at FROM auto_bet_rules WHERE active = 1 AND expires_at > ? AND expires_at <= ?
+    AND (renew_reminded IS NULL OR renew_reminded != expires_at)`, now, now + DAY);
+  for (const r of rows) {
+    run(db, 'UPDATE auto_bet_rules SET renew_reminded = ? WHERE user_id = ?', r.expires_at, r.user_id);
+    say(db, r.user_id as number, 'Auto Bet ends tomorrow', `Your Auto Bet switches itself off in under a day. Tap to keep the same rule on for ${AUTO_BET_LIMITS.days} more days, or let it stop.`, now);
+  }
+}
+
 let lastRun = 0;
 /** Called every second with the other ticks; does its work once a minute. */
 export function autoBetTick(db: DB, now = Date.now(), force = false) {
   if (!force && now - lastRun < 60_000) return 0;
   lastRun = now;
   morningSummaries(db, now);
+  renewReminders(db, now);
   if (!getSettings(db).autoBetEnabled || !getSettings(db).bettingEnabled) return 0;
   let n = 0;
   for (const row of all(db, 'SELECT * FROM auto_bet_rules WHERE active = 1')) {
@@ -266,5 +341,6 @@ export function autoBetReport(db: DB, now = Date.now()) {
     picks[p] = (picks[p] ?? 0) + 1;
   }
   const active = Object.values(picks).reduce((a, b) => a + b, 0);
-  return { week: period(7), month: period(30), active, picks: Object.entries(picks).sort((a, b) => b[1] - a[1]).map(([pick, n]) => ({ pick, n })) };
+  return { week: period(7), month: period(30), active, picks: Object.entries(picks).sort((a, b) => b[1] - a[1]).map(([pick, n]) => ({ pick, n })),
+    matchCapKes: getSettings(db).autoBetMatchCapKes };
 }

@@ -127,6 +127,8 @@ export const settingsSchema = z.object({
   evBotAutoRestart: z.boolean(), // start the owner's Basketball EV bot again if it stops on its own
   /** Players' Auto Bet (services/autobet.ts): off stops every player's rule at once. */
   autoBetEnabled: z.boolean(),
+  /** Auto Bet money allowed on one match, all players together (KES, 0 = no cap): many rules backing the same pick add up. */
+  autoBetMatchCapKes: z.number().int().min(0).max(10_000_000),
   /** Warn admins when the business balance drops below this (KES, 0 = off). */
   lowFloatKes: z.number().int().min(0).max(10_000_000),
   /** Warn when the forwarder phone has sent nothing for this many hours during payout hours (0 = off). */
@@ -221,6 +223,7 @@ const defaults = (): PlatformSettings => ({
   adminAlertsSms: false,
   evBotAutoRestart: false,
   autoBetEnabled: true,
+  autoBetMatchCapKes: 20_000,
   lowFloatKes: 2_000,
   forwarderQuietHours: 3,
   oddsCreditsAlert: 2_000,

@@ -205,6 +205,13 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
     audit(db, adminId, 'auto_bet_switch', { enabled }, req.ip);
     return { enabled, players: adminAutoBets(db), report: autoBetReport(db) };
   });
+  app.post('/admin/risk/auto-bet/cap', async (req) => {
+    const adminId = await admin(req);
+    const { capKes } = parse(z.object({ capKes: z.number().int().min(0).max(10_000_000) }), req.body);
+    updateSettings(db, { autoBetMatchCapKes: capKes });
+    audit(db, adminId, 'auto_bet_match_cap', { capKes }, req.ip);
+    return { enabled: getSettings(db).autoBetEnabled, players: adminAutoBets(db), report: autoBetReport(db) };
+  });
   app.post('/admin/risk/auto-bet/:userId/off', async (req) => {
     const adminId = await admin(req);
     const { userId } = parse(z.object({ userId: z.coerce.number().int().positive() }), req.params);

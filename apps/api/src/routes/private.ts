@@ -18,7 +18,7 @@ import { statementCsv, statementData, statementPdf } from '../services/statement
 import { confirmC2B, validateC2B, type C2BPayload } from '../services/paybill.ts';
 import { getPrefs, pushDeviceCount, setPrefs, subscribe, unsubscribe, vapidKeys } from '../services/push.ts';
 import { placeJackpotBet } from '../services/jackpots.ts';
-import { AUTO_BET_PICKS, getAutoBet, setAutoBet, stopAutoBet } from '../services/autobet.ts';
+import { AUTO_BET_PICKS, getAutoBet, previewAutoBet, renewAutoBet, setAutoBet, stopAutoBet } from '../services/autobet.ts';
 import { balance, transactions } from '../services/wallet.ts';
 import { audit, getActiveUser, profile } from '../services/users.ts';
 import { deletePhoto, getPhoto, savePhoto, setAvatar } from '../services/avatars.ts';
@@ -180,21 +180,33 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
   });
 
   // ---- Auto Bet: the player's own rule that places single bets for them, with hard limits ----
+  const autoBetRule = z.object({
+    pick: z.enum(AUTO_BET_PICKS),
+    line: z.number().nullable().default(null),
+    sport: z.string().max(40).nullable().default(null),
+    competitions: z.array(z.string().max(80)).max(30).default([]),
+    minOdds: z.number(),
+    maxOdds: z.number(),
+    stakeKes: z.number().int(),
+    maxBetsPerDay: z.number().int(),
+    dailyLossLimitKes: z.number().int(),
+    minutesBefore: z.number().int(),
+  });
   app.get('/me/auto-bet', async (req) => getAutoBet(db, await requireUser(req)));
+  // what a rule would bet in the next 24 hours (nothing is placed)
+  app.post('/me/auto-bet/preview', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    await requireUser(req);
+    return previewAutoBet(db, parse(autoBetRule, req.body));
+  });
+  app.post('/me/auto-bet/renew', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const userId = await requireUser(req);
+    const r = renewAutoBet(db, userId);
+    audit(db, userId, 'auto_bet_renewed', {}, req.ip);
+    return r;
+  });
   app.put('/me/auto-bet', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
     const userId = await requireUser(req);
-    const rule = parse(z.object({
-      pick: z.enum(AUTO_BET_PICKS),
-      line: z.number().nullable().default(null),
-      sport: z.string().max(40).nullable().default(null),
-      competitions: z.array(z.string().max(80)).max(30).default([]),
-      minOdds: z.number(),
-      maxOdds: z.number(),
-      stakeKes: z.number().int(),
-      maxBetsPerDay: z.number().int(),
-      dailyLossLimitKes: z.number().int(),
-      minutesBefore: z.number().int(),
-    }), req.body);
+    const rule = parse(autoBetRule, req.body);
     const r = setAutoBet(db, userId, rule);
     audit(db, userId, 'auto_bet_on', rule, req.ip);
     return r;

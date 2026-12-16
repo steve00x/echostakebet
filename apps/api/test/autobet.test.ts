@@ -176,3 +176,88 @@ describe('Auto Bet leagues', () => {
     expect(bad.json().error.code).toBe('AUTO_BET_LEAGUES');
   });
 });
+
+describe('Auto Bet upgrade', () => {
+  it('preview: lists what the rule would bet in the next day, marks those past the daily count, places nothing', async () => {
+    const t = await makeApp();
+    const u = await registerUser(t);
+    fund(t.db, u.userId, 1000);
+    const ids = arrange(t.db, 4);
+    const r = await t.app.inject({ method: 'POST', url: '/api/v1/me/auto-bet/preview', headers: auth(u.token), payload: rule({ maxBetsPerDay: 2 }) });
+    expect(r.statusCode).toBe(200);
+    const p = r.json();
+    expect(p).toMatchObject({ stakeKes: 50, total: 4, wouldBet: 2 });
+    expect(p.matches.every((m: { matchId: number; odds: number }) => ids.includes(m.matchId) && m.odds === 1.8)).toBe(true);
+    expect(p.matches.filter((m: { withinDailyCount: boolean }) => m.withinDailyCount)).toHaveLength(2);
+    expect(one(t.db, 'SELECT COUNT(*) AS n FROM bets WHERE user_id = ?', u.userId)!.n).toBe(0);
+    const none = await t.app.inject({ method: 'POST', url: '/api/v1/me/auto-bet/preview', headers: auth(u.token), payload: rule({ minOdds: 2 }) });
+    expect(none.json()).toMatchObject({ total: 0, wouldBet: 0 });
+  });
+
+  it('a message for each bet placed, and the rule\'s results (all time and this week)', async () => {
+    const t = await makeApp();
+    const u = await registerUser(t);
+    fund(t.db, u.userId, 1000);
+    arrange(t.db, 2);
+    await t.app.inject({ method: 'PUT', url: '/api/v1/me/auto-bet', headers: auth(u.token), payload: rule() });
+    expect(autoBetTick(t.db, Date.now(), true)).toBe(2);
+    const msgs = all(t.db, "SELECT body, link FROM notifications WHERE user_id = ? AND title = 'Auto Bet placed'", u.userId);
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0]!.link).toMatch(/^\/mybets\/\d+$/);
+    expect(msgs[0]!.body).toMatch(/@ 1\.80, KES 50/);
+    // one won (pays 90), one still open
+    const [b] = all(t.db, 'SELECT id FROM bets WHERE user_id = ? ORDER BY id LIMIT 1', u.userId);
+    run(t.db, "UPDATE bets SET status = 'won', payout = 9000 WHERE id = ?", b!.id);
+    const mine = (await t.app.inject({ method: 'GET', url: '/api/v1/me/auto-bet', headers: auth(u.token) })).json();
+    expect(mine.results.all).toEqual({ bets: 2, won: 1, lost: 0, open: 1, staked: 10_000, net: 4000 });
+    expect(mine.results.week).toEqual(mine.results.all);
+  });
+
+  it('a reminder the day before it ends (once); keep it on for 7 more days; no renew after the player turned it off', async () => {
+    const t = await makeApp();
+    const u = await registerUser(t);
+    fund(t.db, u.userId, 1000);
+    await t.app.inject({ method: 'PUT', url: '/api/v1/me/auto-bet', headers: auth(u.token), payload: rule() });
+    const ends = Date.now() + 12 * 3600_000;
+    run(t.db, 'UPDATE auto_bet_rules SET expires_at = ? WHERE user_id = ?', ends, u.userId);
+    autoBetTick(t.db, Date.now(), true);
+    autoBetTick(t.db, Date.now() + 60_000, true);
+    expect(all(t.db, "SELECT id FROM notifications WHERE user_id = ? AND title = 'Auto Bet ends tomorrow'", u.userId)).toHaveLength(1);
+
+    const re = await t.app.inject({ method: 'POST', url: '/api/v1/me/auto-bet/renew', headers: auth(u.token) });
+    expect(re.statusCode).toBe(200);
+    expect(re.json()).toMatchObject({ active: true, renewable: true, rule: { stakeKes: 50 } });
+    expect(re.json().expiresAt).toBeGreaterThan(Date.now() + 6 * 86_400_000);
+
+    // after it switched itself off at the end: can still renew
+    run(t.db, 'UPDATE auto_bet_rules SET expires_at = ? WHERE user_id = ?', Date.now() - 1, u.userId);
+    autoBetTick(t.db, Date.now(), true);
+    expect((await t.app.inject({ method: 'POST', url: '/api/v1/me/auto-bet/renew', headers: auth(u.token) })).json().active).toBe(true);
+
+    await t.app.inject({ method: 'DELETE', url: '/api/v1/me/auto-bet', headers: auth(u.token) });
+    const no = await t.app.inject({ method: 'POST', url: '/api/v1/me/auto-bet/renew', headers: auth(u.token) });
+    expect(no.json().error.code).toBe('AUTO_BET_RENEW');
+  });
+
+  it('house cap: Auto Bet money on one match, all players together; admin sets it', async () => {
+    const t = await makeApp();
+    const a = await registerUser(t, '0722000111');
+    run(t.db, "UPDATE users SET role = 'admin', admin_role = 'trader' WHERE id = ?", a.userId);
+    const cap = await t.app.inject({ method: 'POST', url: '/api/v1/admin/risk/auto-bet/cap', headers: auth(a.token), payload: { capKes: 100 } });
+    expect(cap.statusCode).toBe(200);
+    expect(cap.json().report.matchCapKes).toBe(100);
+    arrange(t.db, 1);
+    const players = [];
+    for (const phone of ['0722000201', '0722000202', '0722000203']) {
+      const p = await registerUser(t, phone);
+      fund(t.db, p.userId, 1000);
+      await t.app.inject({ method: 'PUT', url: '/api/v1/me/auto-bet', headers: auth(p.token), payload: rule() });
+      players.push(p);
+    }
+    expect(autoBetTick(t.db, Date.now(), true)).toBe(2); // 2 x KES 50 = the KES 100 cap; the third is skipped
+    await t.app.inject({ method: 'POST', url: '/api/v1/admin/risk/auto-bet/cap', headers: auth(a.token), payload: { capKes: 0 } });
+    expect(autoBetTick(t.db, Date.now(), true)).toBe(1); // 0 = no cap
+    const plain = await t.app.inject({ method: 'POST', url: '/api/v1/admin/risk/auto-bet/cap', headers: auth(players[0]!.token), payload: { capKes: 5 } });
+    expect(plain.statusCode).toBe(403);
+  });
+});

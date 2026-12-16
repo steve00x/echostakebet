@@ -867,6 +867,7 @@ function migrate(db: DB): void {
     summary_day INTEGER
   )`);
   addColumn('bets', 'auto_bet', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('auto_bet_rules', 'renew_reminded', 'INTEGER'); // the expiry a "renew?" reminder was sent for
 
   // ---- Price check (services/pricecheck.ts): the sharp book's fair prices at the last odds fetch ----
   addColumn('matches', 'sharp', 'TEXT');
