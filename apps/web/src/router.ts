@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { useAuth } from './stores/auth';
+import { useUi } from './stores/ui';
+import { isSportsbookPath, SPORTSBOOK_OFF_HOME } from './utils/sportsbook';
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: 'Sports, live & jackpots' } },
@@ -104,6 +106,7 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuth();
+  const ui = useUi();
   if (!auth.ready) {
     // First load: fetch the page's code while the session is being restored,
     // instead of one after the other.
@@ -118,6 +121,10 @@ router.beforeEach(async (to) => {
   // Pages only some admin roles may open (the EV bot: CEO and Directors).
   if (to.meta.need && !auth.user?.permissions?.includes(to.meta.need as never)) return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
   if (to.meta.guest && auth.loggedIn) return { path: (to.query.redirect as string) || '/' };
+  // Sportsbook switched off by an admin: its pages, and the betting home page, go elsewhere.
+  if (to.matched.some((r) => r.meta.layout === 'admin')) return;
+  await ui.whenConfig();
+  if (!ui.sportsbook && (to.path === '/' || isSportsbookPath(to.path))) return { path: SPORTSBOOK_OFF_HOME, replace: true };
 });
 
 router.afterEach((to) => {

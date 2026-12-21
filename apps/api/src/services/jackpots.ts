@@ -1,6 +1,6 @@
 import { all, one, placeholders, run, tx, type DB, type Row } from '../db.ts';
-import { badRequest, conflict, notFound } from '../lib/errors.ts';
-import { getSettings } from './settings.ts';
+import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
+import { getSettings, SPORTSBOOK_OFF } from './settings.ts';
 import { notify } from './notifications.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
@@ -106,6 +106,7 @@ export function placeJackpotBet(
   assertNotExcluded(user, now);
   const existing = one(db, 'SELECT id FROM bets WHERE user_id = ? AND idempotency_key = ?', userId, idempotencyKey);
   if (existing) return existing.id;
+  if (!getSettings(db).sportsbookEnabled) throw forbidden(SPORTSBOOK_OFF.code, SPORTSBOOK_OFF.message);
 
   const j = one(db, 'SELECT * FROM jackpots WHERE id = ?', jackpotId);
   if (!j) throw notFound('Jackpot not found');

@@ -8,6 +8,7 @@ import { useAuth } from '@/stores/auth';
 import { useUi } from '@/stores/ui';
 import { useChat } from '@/stores/chat';
 import { t } from '@/i18n';
+import { isSportsbookPath } from '@/utils/sportsbook';
 
 const auth = useAuth();
 const ui = useUi();
@@ -17,7 +18,7 @@ const route = useRoute();
 const themeName = computed(() => (ui.themePref === 'auto' ? t('Auto') : ui.themePref === 'light' ? t('Light') : t('Dark')));
 const liveCount = computed(() => ui.sports.reduce((n, s) => n + s.liveCount, 0));
 
-const items = [
+const allItems = [
   { to: '/', label: 'Home', icon: 'home', match: (p: string) => p === '/' },
   { to: '/sports', label: 'Sports', icon: 'soccer', match: (p: string) => p.startsWith('/sports') || p.startsWith('/s/') || p.startsWith('/m/') },
   { to: '/live', label: 'Live', icon: 'live', match: (p: string) => p.startsWith('/live') },
@@ -29,6 +30,8 @@ const items = [
   { to: '/chat', label: 'Chat', icon: 'chat', match: (p: string) => p.startsWith('/chat') },
   { to: '/vip', label: 'VIP', icon: 'star', match: (p: string) => p.startsWith('/vip') },
 ];
+// Sportsbook links only while an admin has the sportsbook on.
+const items = computed(() => allItems.filter((i) => ui.sportsbook || !isSportsbookPath(i.to)));
 </script>
 
 <template>

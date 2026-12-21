@@ -29,9 +29,9 @@ const pwa = usePwaInstall();
       <nav class="cols" :aria-label="$t('Footer')">
         <div>
           <strong>{{ $t('Bet') }}</strong>
-          <RouterLink to="/sports">{{ $t('Sports') }}</RouterLink>
-          <RouterLink to="/live">{{ $t('Live') }}</RouterLink>
-          <RouterLink to="/jackpots">{{ $t('Jackpot') }}</RouterLink>
+          <RouterLink v-if="ui.sportsbook" to="/sports">{{ $t('Sports') }}</RouterLink>
+          <RouterLink v-if="ui.sportsbook" to="/live">{{ $t('Live') }}</RouterLink>
+          <RouterLink v-if="ui.sportsbook" to="/jackpots">{{ $t('Jackpot') }}</RouterLink>
           <RouterLink to="/centre">{{ $t('Scores & stats') }}</RouterLink>
         </div>
         <div>
@@ -39,7 +39,7 @@ const pwa = usePwaInstall();
           <RouterLink to="/help">{{ $t('Help & FAQ') }}</RouterLink>
           <RouterLink to="/legal/rules">{{ $t('Betting rules') }}</RouterLink>
           <RouterLink to="/legal/responsible-gaming">{{ $t('Responsible gaming') }}</RouterLink>
-          <RouterLink to="/promotions">{{ $t('Promotions') }}</RouterLink>
+          <RouterLink v-if="ui.sportsbook" to="/promotions">{{ $t('Promotions') }}</RouterLink>
         </div>
         <div>
           <strong>{{ $t('Legal') }}</strong>

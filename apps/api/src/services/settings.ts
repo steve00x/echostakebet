@@ -6,6 +6,9 @@ import { config } from '../config.ts';
 import { MAX_PAYOUT_CENTS, MAX_STAKE_KES, MIN_STAKE_KES } from '../../../../packages/shared/money.ts';
 
 export const settingsSchema = z.object({
+  /** Master switch for the whole sportsbook (sports bets, jackpots, virtuals, Auto Bet, offers). Off: the
+   *  site runs without its betting part. Bets already placed still settle and can still be cashed out. */
+  sportsbookEnabled: z.boolean(),
   bettingEnabled: z.boolean(),
   crashEnabled: z.boolean(),
   registrationsEnabled: z.boolean(),
@@ -154,6 +157,7 @@ export const settingsSchema = z.object({
 export type PlatformSettings = z.infer<typeof settingsSchema>;
 
 const defaults = (): PlatformSettings => ({
+  sportsbookEnabled: false,
   bettingEnabled: true,
   crashEnabled: true,
   registrationsEnabled: true,
@@ -265,3 +269,6 @@ export function updateSettings(db: DB, patch: Partial<PlatformSettings>): Platfo
 
 export const taxOf = (s: PlatformSettings) => ({ excise: s.exciseRate, wht: s.whtRate });
 export const maxPayoutCents = (s: PlatformSettings) => s.maxPayoutKes * 100;
+
+/** Error thrown by every sportsbook action while the admin has the sportsbook switched off. */
+export const SPORTSBOOK_OFF = { code: 'SPORTSBOOK_OFF', message: 'Sports betting is not available on this site.' } as const;

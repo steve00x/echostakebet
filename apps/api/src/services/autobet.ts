@@ -301,7 +301,8 @@ export function autoBetTick(db: DB, now = Date.now(), force = false) {
   lastRun = now;
   morningSummaries(db, now);
   renewReminders(db, now);
-  if (!getSettings(db).autoBetEnabled || !getSettings(db).bettingEnabled) return 0;
+  const st = getSettings(db);
+  if (!st.sportsbookEnabled || !st.autoBetEnabled || !st.bettingEnabled) return 0;
   let n = 0;
   for (const row of all(db, 'SELECT * FROM auto_bet_rules WHERE active = 1')) {
     try { n += runRule(db, row, now); } catch (e) { console.error('[auto-bet] rule failed', row.user_id, e); }

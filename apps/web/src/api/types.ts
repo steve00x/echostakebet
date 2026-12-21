@@ -157,7 +157,7 @@ export interface PublicConfig {
     daraja?: boolean;
     sendTo?: { type: 'phone' | 'till' | 'paybill'; number: string; name: string | null } | null };
   crash: { minStakeKes: number; maxStakeKes: number; minAuto: number; maxAuto: number };
-  features: { betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean; virtuals?: boolean; casino?: boolean; admin2fa?: boolean };
+  features: { sportsbook?: boolean; betting: boolean; crash: boolean; registrations: boolean; builder?: boolean; partialCashout?: boolean; virtuals?: boolean; casino?: boolean; admin2fa?: boolean };
   bonuses?: {
     welcome: { enabled: boolean; pct: number; maxKes: number; minDepositKes: number };
     firstBetRefund: { enabled: boolean; maxKes: number };

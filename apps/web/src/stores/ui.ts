@@ -17,7 +17,7 @@ const DEFAULT_CONFIG: PublicConfig = {
   stake: { min: 10, max: 100_000, maxSelections: 30, maxPayout: 100_000_000 },
   payments: { depositMinKes: 10, depositMaxKes: 250_000, withdrawMinKes: 50, withdrawMaxKes: 150_000, simulated: true },
   crash: { minStakeKes: 10, maxStakeKes: 20_000, minAuto: 1.01, maxAuto: 1000 },
-  features: { betting: true, crash: true, registrations: true },
+  features: { sportsbook: false, betting: true, crash: true, registrations: true },
   announcement: null,
   testMode: { payments: true, sms: true },
   brand: { company: '', licence: '', supportPhone: '', supportEmail: '', whatsapp: '', address: '' },
@@ -71,13 +71,21 @@ export const useUi = defineStore('ui', () => {
     toasts.value = toasts.value.filter((t) => t.id !== id);
   }
 
+  let configLoad: Promise<void> | null = null;
   async function loadConfig() {
-    try {
-      config.value = await get<PublicConfig>('/config');
-    } catch {
-      /* keep defaults */
-    }
+    configLoad = (async () => {
+      try {
+        config.value = await get<PublicConfig>('/config');
+      } catch {
+        /* keep defaults */
+      }
+    })();
+    return configLoad;
   }
+  /** Waits for the first /config (the router needs it to know whether the sportsbook is on). */
+  const whenConfig = () => configLoad ?? loadConfig();
+  /** The betting part of the site, switched by an admin. */
+  const sportsbook = computed(() => config.value.features.sportsbook === true);
 
   async function loadSports() {
     try {
@@ -93,5 +101,5 @@ export const useUi = defineStore('ui', () => {
   const realData = computed(() => config.value.dataSource === 'oddsapi');
   const brand = computed(() => config.value.brand ?? DEFAULT_CONFIG.brand!);
 
-  return { theme, themePref, walletOpen, setTheme, toasts, menuOpen, slipOpen, chatOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, loadSports };
+  return { theme, themePref, walletOpen, setTheme, toasts, menuOpen, slipOpen, chatOpen, config, sports, testPayments, realData, brand, applyTheme, toggleTheme, toast, dismiss, loadConfig, whenConfig, sportsbook, loadSports };
 });
