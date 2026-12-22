@@ -7,7 +7,7 @@ import { useAsync } from '@/composables/useAsync';
 import { useUi } from '@/stores/ui';
 
 interface Settings {
-  sportsbookEnabled: boolean; bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean; internationalSignups: boolean;
+  sportsbookEnabled: boolean; botEnabled: boolean; bettingEnabled: boolean; crashEnabled: boolean; registrationsEnabled: boolean; internationalSignups: boolean;
   minStakeKes: number; maxStakeKes: number; maxPayoutKes: number; exciseRate: number; whtRate: number;
   announcement: string; announcementLevel: 'info' | 'warning';
   oddsMargin: number; derivedExtraMargin: number; feedDailyBudget: number; feedInPlay: boolean;
@@ -54,6 +54,7 @@ const invalid = computed(() => (form.minStakeKes ?? 0) > (form.maxStakeKes ?? 0)
 
 const TOGGLES = [
   { key: 'sportsbookEnabled', label: 'Sportsbook (the betting part)', hint: 'Off: sports betting, jackpots, virtuals, Auto Bet and offers are hidden and refused. Bets already placed still settle. Games, chat, scores and the bot keep working.' },
+  { key: 'botEnabled', label: 'Bet Bot', hint: "Users' own multi-bookmaker bot (dashboard, Telegram and their agent). Off: scans and new bets are refused." },
   { key: 'bettingEnabled', label: 'Sports betting', hint: 'Turn off to pause all new bets (cash outs and settlement continue).' },
   { key: 'crashEnabled', label: 'Crash game', hint: 'Turn off to stop new crash bets.' },
   { key: 'virtualsEnabled', label: 'Virtual football', hint: 'Turn off to stop new virtual bets (rounds already bet on still settle).' },

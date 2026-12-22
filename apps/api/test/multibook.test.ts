@@ -53,10 +53,10 @@ describe('strategies', () => {
   it('value compares against Pinnacle, with bet365 as a fallback or a second opinion', () => {
     const cfg = { references: ['pinnacle', 'bet365'], referenceMode: 'fallback' as const, minEvPct: 3, fallbackExtraEvPct: 2, maxEvPct: 25, applyTax: false };
     const books = ['betika', 'sportpesa', 'pinnacle', 'bet365'];
-    const picks = value(fixtures, cfg, books);
+    const picks = value(fixtures, cfg, books, tax);
     expect(picks.map((p) => [p.bookId, p.outcome, p.evPct, p.references])).toEqual([['betika', 'yes', 10, ['pinnacle']], ['sportpesa', 'no', 7.5, ['pinnacle']]]);
     // Consensus: bet365 must agree too (its fair "yes" is lower, so the EV is the smaller of the two).
-    const both = value(fixtures, { ...cfg, referenceMode: 'consensus' }, books);
+    const both = value(fixtures, { ...cfg, referenceMode: 'consensus' }, books, tax);
     expect(both.find((p) => p.outcome === 'yes')!.references).toEqual(['pinnacle', 'bet365']);
     expect(effectiveOdds(2, tax)).toBeCloseTo(1.8);
   });

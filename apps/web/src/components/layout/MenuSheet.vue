@@ -32,6 +32,7 @@ async function installApp() {
 }
 
 const allProducts = [
+  { to: '/bot', label: 'Bet Bot', icon: 'bolt' },
   { to: '/live', label: 'Live', icon: 'live' },
   { to: '/centre', label: 'Scores', icon: 'scoreboard' },
   { to: '/centre/stats', label: 'Stats', icon: 'chart' },
@@ -45,7 +46,7 @@ const allProducts = [
   { to: '/results', label: 'Results', icon: 'list' },
   { to: '/help', label: 'Help', icon: 'help' },
 ];
-const products = computed(() => allProducts.filter((p) => ui.sportsbook || !isSportsbookPath(p.to)));
+const products = computed(() => allProducts.filter((p) => (ui.sportsbook || !isSportsbookPath(p.to)) && (p.to !== '/bot' || ui.config.features.bot !== false)));
 </script>
 
 <template>

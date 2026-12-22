@@ -22,6 +22,7 @@ const allItems = [
   { to: '/', label: 'Home', icon: 'home', match: (p: string) => p === '/' },
   { to: '/sports', label: 'Sports', icon: 'soccer', match: (p: string) => p.startsWith('/sports') || p.startsWith('/s/') || p.startsWith('/m/') },
   { to: '/live', label: 'Live', icon: 'live', match: (p: string) => p.startsWith('/live') },
+  { to: '/bot', label: 'Bet Bot', icon: 'bolt', match: (p: string) => p.startsWith('/bot') },
   { to: '/centre', label: 'Centre', icon: 'scoreboard', match: (p: string) => p.startsWith('/centre') },
   { to: '/jackpots', label: 'Jackpot', icon: 'trophy', match: (p: string) => p.startsWith('/jackpots') },
   // One Games entry covers Crash, virtual football and the casino games.
@@ -31,7 +32,7 @@ const allItems = [
   { to: '/vip', label: 'VIP', icon: 'star', match: (p: string) => p.startsWith('/vip') },
 ];
 // Sportsbook links only while an admin has the sportsbook on.
-const items = computed(() => allItems.filter((i) => ui.sportsbook || !isSportsbookPath(i.to)));
+const items = computed(() => allItems.filter((i) => (ui.sportsbook || !isSportsbookPath(i.to)) && (i.to !== '/bot' || ui.config.features.bot !== false)));
 </script>
 
 <template>

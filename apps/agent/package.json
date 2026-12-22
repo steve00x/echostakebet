@@ -1,0 +1,13 @@
+{
+  "name": "@echostake/agent",
+  "private": true,
+  "type": "module",
+  "description": "Bet Bot agent: runs on a user's own computer, reads odds and places their approved bets in their own browser.",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/agent.ts",
+    "login": "node --env-file-if-exists=.env src/agent.ts login"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.65.1"
+  }
+}

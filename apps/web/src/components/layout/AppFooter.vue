@@ -18,7 +18,7 @@ const pwa = usePwaInstall();
       <div class="about">
         <BrandLogo :size="30" />
         <p class="muted small">
-          {{ $t('Sports betting with live odds, jackpots and instant M-Pesa deposits and withdrawals.') }}
+          {{ ui.sportsbook ? $t('Sports betting with live odds, jackpots and instant M-Pesa deposits and withdrawals.') : $t('Live scores, stats, games, chat and Bet Bot: your own bot across Kenyan bookmakers.') }}
         </p>
         <p v-if="ui.brand.supportPhone || ui.brand.supportEmail" class="contact small">
           <a v-if="ui.brand.supportPhone" :href="`tel:${ui.brand.supportPhone.replace(/\s/g, '')}`"><AppIcon name="phone" :size="14" /> {{ ui.brand.supportPhone }}</a>
@@ -28,16 +28,17 @@ const pwa = usePwaInstall();
       </div>
       <nav class="cols" :aria-label="$t('Footer')">
         <div>
-          <strong>{{ $t('Bet') }}</strong>
+          <strong>{{ ui.sportsbook ? $t('Bet') : $t('Explore') }}</strong>
           <RouterLink v-if="ui.sportsbook" to="/sports">{{ $t('Sports') }}</RouterLink>
           <RouterLink v-if="ui.sportsbook" to="/live">{{ $t('Live') }}</RouterLink>
           <RouterLink v-if="ui.sportsbook" to="/jackpots">{{ $t('Jackpot') }}</RouterLink>
           <RouterLink to="/centre">{{ $t('Scores & stats') }}</RouterLink>
+          <RouterLink v-if="ui.config.features.bot !== false" to="/bot">{{ $t('Bet Bot') }}</RouterLink>
         </div>
         <div>
           <strong>{{ $t('Help') }}</strong>
           <RouterLink to="/help">{{ $t('Help & FAQ') }}</RouterLink>
-          <RouterLink to="/legal/rules">{{ $t('Betting rules') }}</RouterLink>
+          <RouterLink v-if="ui.sportsbook" to="/legal/rules">{{ $t('Betting rules') }}</RouterLink>
           <RouterLink to="/legal/responsible-gaming">{{ $t('Responsible gaming') }}</RouterLink>
           <RouterLink v-if="ui.sportsbook" to="/promotions">{{ $t('Promotions') }}</RouterLink>
         </div>

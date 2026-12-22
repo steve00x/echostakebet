@@ -19,6 +19,14 @@ Production-style single server:
 npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 ```
 
+## Bet Bot (multi-bookmaker bot) and the sportsbook switch
+
+EchoStake also runs **Bet Bot**: each user's own bot across Kenyan bookmakers. Users pick their
+bookmakers, scan with value, arb or banker strategies (Pinnacle and bet365 as read-only references), and
+approve batches. Bets are placed by the user's own agent on their own computer and accounts. It's
+controlled from the website and Telegram. The sportsbook itself has a master switch in Admin → Settings,
+and is **off on a new site**. See [docs/bet-bot.md](docs/bet-bot.md).
+
 ## Brand
 
 - **Concept**: *resonance*: ripples, pulses and echoes. Live states use an expanding ripple instead of a blinking dot.

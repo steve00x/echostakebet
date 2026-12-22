@@ -18,6 +18,7 @@ import { useUi } from '@/stores/ui';
 import { useFavorites } from '@/stores/favorites';
 import { useNotifications } from '@/stores/notifications';
 import { compactKES, dateTime, dayLabel, formatKES, odds, percent } from '@/utils/format';
+import { isSportsbookPath } from '@/utils/sportsbook';
 
 const auth = useAuth();
 const ui = useUi();
@@ -50,7 +51,8 @@ const hasActivity = computed(() => (stats.value?.daily ?? []).some((d) => d.stak
 const onBreak = computed(() => !!auth.user?.excludedUntil && auth.user.excludedUntil > Date.now());
 const statusLabel = (s: string) => ({ open: 'Open', won: 'Won', lost: 'Lost', void: 'Void', cashed_out: 'Cashed out' })[s] ?? s;
 
-const links = [
+const allLinks = [
+  { to: '/bot', label: 'Bet Bot', icon: 'bolt', sub: 'Your bookmakers & bot' },
   { to: '/mybets', label: 'My bets', icon: 'list', sub: 'Open & settled' },
   { to: '/account/bonuses', label: 'Bonuses', icon: 'gift', sub: 'Free bets & offers' },
   { to: '/account/referrals', label: 'Refer a friend', icon: 'users', sub: 'Earn free bets' },
@@ -61,6 +63,7 @@ const links = [
   { to: '/account/support', label: 'Support', icon: 'chat', sub: 'Write to our team' },
   { to: '/account/security', label: 'Security', icon: 'lock', sub: 'Password & account' },
 ];
+const links = computed(() => allLinks.filter((l) => (ui.sportsbook || !isSportsbookPath(l.to)) && (l.to !== '/bot' || ui.config.features.bot !== false)));
 
 async function logout() {
   await auth.logout();
