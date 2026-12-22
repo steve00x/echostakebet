@@ -6,7 +6,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { all, one, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
-import { getSettings, maxPayoutCents, taxOf } from './settings.ts';
+import { getSettings, maxPayoutCents, SPORTSBOOK_OFF, taxOf } from './settings.ts';
 import { balance, post } from './wallet.ts';
 import { assertNotExcluded, getActiveUser } from './users.ts';
 import { notify } from './notifications.ts';
@@ -266,6 +266,7 @@ export class VirtualLeague {
     const user = getActiveUser(this.db, userId);
     assertNotExcluded(user, now);
     const s = getSettings(this.db);
+    if (!s.sportsbookEnabled) throw forbidden(SPORTSBOOK_OFF.code, SPORTSBOOK_OFF.message);
     if (!s.virtualsEnabled) throw forbidden('VIRTUALS_PAUSED', 'Virtual football is temporarily unavailable');
     const existing = one(this.db, 'SELECT id FROM virtual_bets WHERE user_id = ? AND idempotency_key = ?', userId, input.idempotencyKey);
     if (existing) return this.betDTO(existing.id);

@@ -1,0 +1,7 @@
+[Unit]
+Description=Copy EchoStake database backups to a second place (rclone)
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/echostake/offsite.env
+ExecStart=/usr/bin/rclone copy /var/lib/echostake/backups ${OFFSITE_REMOTE} --config /etc/echostake/rclone.conf --max-age 48h

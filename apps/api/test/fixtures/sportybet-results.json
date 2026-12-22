@@ -1,0 +1,215 @@
+{
+ "bizCode": 10000,
+ "message": "0#0",
+ "data": {
+  "totalNum": 8,
+  "tournaments": [
+   {
+    "id": "sample",
+    "name": "sample",
+    "events": [
+     {
+      "eventId": "sr:match:74057042",
+      "estimateStartTime": 1797771600000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Leopards SC",
+      "awayTeamName": "Mathare United FC",
+      "setScore": "1:0",
+      "gameScore": [
+       "1:0",
+       "0:0"
+      ],
+      "regularTimeScore": [
+       "1:0"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Premier League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:74057050",
+      "estimateStartTime": 1797768000000,
+      "status": 3,
+      "matchStatus": "Ended",
+      "homeTeamName": "Mombasa United FC",
+      "awayTeamName": "Posta Rangers FC",
+      "setScore": "0:0",
+      "gameScore": [
+       "0:0",
+       "0:0"
+      ],
+      "regularTimeScore": [
+       "0:0"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Premier League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:74057034",
+      "estimateStartTime": 1797764400000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Kakamega Homeboyz",
+      "awayTeamName": "Nairobi United FC",
+      "setScore": "0:1",
+      "gameScore": [
+       "0:1",
+       "0:0"
+      ],
+      "regularTimeScore": [
+       "0:1"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Premier League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:111111114795428",
+      "estimateStartTime": 1797771600000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "FC Talanta",
+      "awayTeamName": "BB FC",
+      "setScore": "1:2",
+      "gameScore": [
+       "0:1",
+       "1:1"
+      ],
+      "regularTimeScore": [
+       "0:1"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Super League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:111111114795424",
+      "estimateStartTime": 1797768000000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Gucha Stars FC",
+      "awayTeamName": "Luanda Villa",
+      "setScore": "1:1",
+      "gameScore": null,
+      "regularTimeScore": null,
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Super League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:111111114795425",
+      "estimateStartTime": 1797768000000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Kariobangi Sharks",
+      "awayTeamName": "Nairobi City Stars FC",
+      "setScore": "2:0",
+      "gameScore": [
+       "0:0",
+       "2:0"
+      ],
+      "regularTimeScore": [
+       "0:0"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "Kenya",
+        "tournament": {
+         "name": "Super League"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:76735580",
+      "estimateStartTime": 1797774300000,
+      "status": 4,
+      "matchStatus": "AP",
+      "homeTeamName": "Lyon",
+      "awayTeamName": "Nancy-Lorraine",
+      "setScore": "6:3",
+      "gameScore": [
+       "2:1",
+       "0:1",
+       "4:1"
+      ],
+      "regularTimeScore": [
+       "2:1",
+       "0:1"
+      ],
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "France",
+        "tournament": {
+         "name": "Coupe de France"
+        }
+       }
+      }
+     },
+     {
+      "eventId": "sr:match:76735570",
+      "estimateStartTime": 1797796800000,
+      "status": 5,
+      "matchStatus": "Cancelled",
+      "homeTeamName": "US Reipertswille",
+      "awayTeamName": "Lens",
+      "setScore": null,
+      "gameScore": null,
+      "regularTimeScore": null,
+      "sport": {
+       "id": "sr:sport:1",
+       "name": "Football",
+       "category": {
+        "name": "France",
+        "tournament": {
+         "name": "Coupe de France"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

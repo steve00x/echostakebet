@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { useAuth } from './stores/auth';
+import { useUi } from './stores/ui';
+import { isSportsbookPath, SPORTSBOOK_OFF_HOME } from './utils/sportsbook';
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: () => import('./views/HomeView.vue'), meta: { title: 'Sports, live & jackpots' } },
@@ -78,6 +80,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'local-leagues', name: 'admin-local-leagues', component: () => import('./views/admin/AdminLocalLeagues.vue'), meta: { title: 'Admin · Kenyan leagues' } },
       { path: 'feed', name: 'admin-feed', component: () => import('./views/admin/AdminFeed.vue'), meta: { title: 'Admin · Data feed' } },
       { path: 'notifications', name: 'admin-notifications', component: () => import('./views/admin/AdminNotifications.vue'), meta: { title: 'Admin · Notifications' } },
+      { path: 'bet-bot', name: 'admin-bet-bot', component: () => import('./views/admin/AdminBetBot.vue'), meta: { title: 'Bet Bot bookmakers' } },
       { path: 'settings', name: 'admin-settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'Admin · Settings' } },
       { path: 'support', name: 'admin-support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'Admin · Support' } },
       { path: 'campaigns', name: 'admin-campaigns', component: () => import('./views/admin/AdminCampaigns.vue'), meta: { title: 'Admin · Campaigns' } },
@@ -91,6 +94,7 @@ const routes: RouteRecordRaw[] = [
     ],
   },
 
+  { path: '/bot', name: 'bot', component: () => import('./views/bot/BotView.vue'), meta: { title: 'Bet Bot', auth: true } },
   { path: '/help', name: 'help', component: () => import('./views/HelpView.vue'), meta: { title: 'Help & FAQ' } },
   { path: '/legal/:page?', name: 'legal', component: () => import('./views/LegalView.vue'), meta: { title: 'Legal' } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./views/NotFoundView.vue'), meta: { title: 'Not found' } },
@@ -104,6 +108,7 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuth();
+  const ui = useUi();
   if (!auth.ready) {
     // First load: fetch the page's code while the session is being restored,
     // instead of one after the other.
@@ -118,6 +123,10 @@ router.beforeEach(async (to) => {
   // Pages only some admin roles may open (the EV bot: CEO and Directors).
   if (to.meta.need && !auth.user?.permissions?.includes(to.meta.need as never)) return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') } };
   if (to.meta.guest && auth.loggedIn) return { path: (to.query.redirect as string) || '/' };
+  // Sportsbook switched off by an admin: its pages, and the betting home page, go elsewhere.
+  if (to.matched.some((r) => r.meta.layout === 'admin')) return;
+  await ui.whenConfig();
+  if (!ui.sportsbook && (to.path === '/' || isSportsbookPath(to.path))) return { path: SPORTSBOOK_OFF_HOME, replace: true };
 });
 
 router.afterEach((to) => {

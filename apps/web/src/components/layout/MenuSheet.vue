@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isSportsbookPath } from '@/utils/sportsbook';
+import { computed } from 'vue';
 import LangSwitch from './LangSwitch.vue';
 import { usePwaInstall } from '@/composables/usePwaInstall';
 import { useRouter } from 'vue-router';
@@ -29,7 +31,8 @@ async function installApp() {
   if (await pwa.install()) ui.toast('EchoStake was added to your home screen', 'success');
 }
 
-const products = [
+const allProducts = [
+  { to: '/bot', label: 'Bet Bot', icon: 'bolt' },
   { to: '/live', label: 'Live', icon: 'live' },
   { to: '/centre', label: 'Scores', icon: 'scoreboard' },
   { to: '/centre/stats', label: 'Stats', icon: 'chart' },
@@ -43,6 +46,7 @@ const products = [
   { to: '/results', label: 'Results', icon: 'list' },
   { to: '/help', label: 'Help', icon: 'help' },
 ];
+const products = computed(() => allProducts.filter((p) => (ui.sportsbook || !isSportsbookPath(p.to)) && (p.to !== '/bot' || ui.config.features.bot !== false)));
 </script>
 
 <template>

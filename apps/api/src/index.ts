@@ -16,7 +16,7 @@ import { poolTick } from './services/pool.ts';
 import { buildApp } from './app.ts';
 import { bus } from './lib/events.ts';
 import { smsFromConfig } from './lib/sms.ts';
-import { DarajaMpesa, handleB2CResult, reconcilePending, SimulatedMpesa, type PaymentProvider } from './services/payments.ts';
+import { DarajaMpesa, darajaOn, handleB2CResult, reconcilePending, SimulatedMpesa, type PaymentProvider } from './services/payments.ts';
 import { getSettings } from './services/settings.ts';
 import { checkStuckWithdrawals, requestBalance } from './services/mpesa-checks.ts';
 import { CrashGame } from './services/crash.ts';
@@ -24,6 +24,11 @@ import { VirtualLeague } from './services/virtuals.ts';
 import { backupIfDue } from './services/backup.ts';
 import { awardTournamentIfDue } from './services/tournament.ts';
 import { ensurePaybillRegistered } from './services/paybill.ts';
+import { startTelegram } from './services/multibook/telegram.ts';
+import { autoSurebetPass, botEnv } from './services/multibook/service.ts';
+import { relearnDue } from './services/multibook/learn.ts';
+import { settlePass } from './services/multibook/settle.ts';
+import { liveFeedFor } from './services/multibook/livefeed.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
@@ -200,12 +205,42 @@ const payTournament = () => {
 };
 // Ask Safaricom about stuck withdrawals every 5 minutes, and for the business balance every 6 hours.
 const checkStuck = () => checkStuckWithdrawals(db, payments).then((n) => n && console.log(`[mpesa] asked Safaricom about ${n} stuck withdrawal(s)`)).catch((e) => console.error('[mpesa] status check failed', e));
-const checkBalance = () => (getSettings(db).darajaEnabled ? requestBalance(db, payments, null) : Promise.resolve()).catch((e) => console.error('[mpesa] balance check failed:', e instanceof Error ? e.message : e));
+const checkBalance = () => (darajaOn(db) ? requestBalance(db, payments, null) : Promise.resolve()).catch((e) => console.error('[mpesa] balance check failed:', e instanceof Error ? e.message : e));
 const backupTimers = [setTimeout(runBackup, 60_000), setInterval(runBackup, 3600_000), setTimeout(payTournament, 30_000), setInterval(payTournament, 60_000)];
 if (payments.transactionStatus) backupTimers.push(setTimeout(checkStuck, 90_000), setInterval(checkStuck, 5 * 60_000));
 if (payments.accountBalance) backupTimers.push(setTimeout(checkBalance, 120_000), setInterval(checkBalance, 6 * 3600_000));
 
+// Bet Bot over Telegram (optional: TELEGRAM_BOT_TOKEN). Each user links their own chat from the website.
+const botTelegram = startTelegram(db, botEnv(), config.publicBaseUrl || `http://localhost:${config.port}`);
+if (botTelegram) console.log('[bot] Telegram bot started');
+// Bet Bot live odds feed (every bookmaker OddsPapi and the admin JSON feeds carry) and surebet auto-bet.
+const botCfg = botEnv();
+// Bet Bot bets settled from final scores every 10 minutes (only spends Odds API credits while bets wait).
+const settleCfg = { theOddsApiKey: botCfg.feed.theOddsApi.apiKey, sports: botCfg.feed.theOddsApi.sports, creditsPerDay: Number(process.env.BOT_SETTLE_CREDITS_PER_DAY ?? 40), sportybet: process.env.BOT_SETTLE_SPORTYBET !== 'false' };
+let settling = false;
+const settleBets = async () => {
+  if (settling) return;
+  settling = true;
+  try { await settlePass(db, settleCfg); } catch (e) { console.error('[bot] settling failed', e); } finally { settling = false; }
+};
+backupTimers.push(setInterval(() => void settleBets(), 10 * 60e3));
+setTimeout(() => void settleBets(), 60e3);
+// Learning from the backtest: refreshed once a day for users who turned it on.
+const relearn = () => { try { const n = relearnDue(db); if (n) console.log(`[bot] relearned stake advice for ${n} user(s)`); } catch (e) { console.error('[bot] relearn failed', e); } };
+backupTimers.push(setInterval(relearn, 3 * 3600e3));
+setTimeout(relearn, 5 * 60e3);
+const liveFeed = botCfg.feed.enabled ? liveFeedFor(db, botCfg.feed) : null;
+if (liveFeed) {
+  liveFeed.start();
+  const providers = [botCfg.feed.apiKey && 'OddsPapi', botCfg.feed.theOddsApi.apiKey && 'The Odds API'].filter(Boolean).join(' + ');
+  console.log(`[bot] live odds feed started (${providers || 'JSON feeds only: no ODDSPAPI_API_KEY or THE_ODDS_API_KEY'})`);
+  const autoBet = () => { try { autoSurebetPass(db, botCfg, liveFeed); } catch (e) { console.error('[bot] auto-bet pass failed', e); } };
+  backupTimers.push(setInterval(autoBet, 2000));
+}
+
 const shutdown = async () => {
+  botTelegram?.stop();
+  liveFeed?.stop();
   backupTimers.forEach((t) => clearTimeout(t));
   if (reconcileTimer) clearInterval(reconcileTimer);
   feed?.stop();
@@ -218,4 +253,6 @@ const shutdown = async () => {
   process.exit(0);
 };
 process.on('SIGINT', shutdown);
+// systemd and other service managers stop programs with SIGTERM.
+process.on('SIGTERM', shutdown);
 process.on('SIGTERM', shutdown);

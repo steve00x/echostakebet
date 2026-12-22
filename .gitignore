@@ -7,3 +7,12 @@ data/
 test-results/
 playwright-report/
 e2e/screenshots/
+
+# Bet Bot agent: browser profiles (logged-in sessions), its .env, and your own site files
+apps/agent/profiles/
+apps/agent/.env
+apps/agent/sites/*.json
+!apps/agent/sites/example.json
+apps/agent/mock-odds.json
+apps/agent/reader-samples/
+apps/agent/platform-samples/

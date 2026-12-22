@@ -1,0 +1,13 @@
+{
+  "url": "TODO https://...",
+  "loggedIn": "TODO",
+  "search": "TODO",
+  "searchResult": "TODO",
+  "outcome": "TODO e.g. [data-market='{market}'][data-line='{line}'] [data-outcome='{outcome}']",
+  "price": "TODO",
+  "stakeInput": "TODO",
+  "placeButton": "TODO",
+  "confirmation": "TODO",
+  "reference": "TODO",
+  "balance": "TODO: selector of the balance shown when logged in (optional)"
+}

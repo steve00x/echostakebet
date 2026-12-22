@@ -20,6 +20,7 @@ const NHL = FEED_LEAGUES.find((l) => l.key === 'icehockey_nhl')!;
 function world() {
   const db = openDb(':memory:');
   seed(db, Date.now(), Math.random, 'oddsapi');
+  updateSettings(db, { sportsbookEnabled: true });
   const comps = ensureFeedCompetitions(db, [EPL, NHL]);
   return { db, epl: comps.get(EPL.key)!, nhl: comps.get(NHL.key)! };
 }

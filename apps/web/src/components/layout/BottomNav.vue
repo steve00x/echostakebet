@@ -16,8 +16,10 @@ const on = (prefix: string) => (prefix === '/' ? route.path === '/' : route.path
 <template>
   <nav class="bottom" :aria-label="$t('Primary')">
     <RouterLink to="/" class="item" :class="{ on: on('/') }"><AppIcon name="home" /><span>{{ $t('Home') }}</span></RouterLink>
-    <RouterLink to="/sports" class="item" :class="{ on: on('/sports') || on('/s/') }"><AppIcon name="soccer" /><span>{{ $t('Sports') }}</span></RouterLink>
-    <div class="fab-slot">
+    <RouterLink v-if="ui.sportsbook" to="/sports" class="item" :class="{ on: on('/sports') || on('/s/') }"><AppIcon name="soccer" /><span>{{ $t('Sports') }}</span></RouterLink>
+    <RouterLink v-else to="/centre" class="item" :class="{ on: on('/centre') }"><AppIcon name="scoreboard" /><span>{{ $t('Centre') }}</span></RouterLink>
+    <RouterLink v-if="!ui.sportsbook && ui.config.features.bot !== false" to="/bot" class="item" :class="{ on: on('/bot') }"><AppIcon name="bolt" /><span>{{ $t('Bot') }}</span></RouterLink>
+    <div v-if="ui.sportsbook" class="fab-slot">
       <button class="fab" data-slip-target :class="{ has: slip.count }" :aria-label="$t('Open betslip')" @click="ui.slipOpen = true">
         <AppIcon name="ticket" :size="24" />
         <span v-if="slip.count" :key="slip.count" class="count num">{{ slip.count }}</span>

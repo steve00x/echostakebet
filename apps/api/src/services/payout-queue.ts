@@ -15,7 +15,7 @@ import { audit } from './users.ts';
 import { bus } from '../lib/events.ts';
 import { alertAdmins, checkFloatAlert } from './admin-alerts.ts';
 import { getSettings } from './settings.ts';
-import { notifyWithdrawalPaid, resolveStuckWithdrawal } from './payments.ts';
+import { darajaOn, notifyWithdrawalPaid, resolveStuckWithdrawal } from './payments.ts';
 import { notify } from './notifications.ts';
 import { formatKES } from '../../../../packages/shared/money.ts';
 import { localPhone, maskPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
@@ -261,7 +261,7 @@ export function myWithdrawals(db: DB, userId: number, now = Date.now()) {
         canCancel: stage !== 'failed' && stage !== 'sent' && s.withdrawCancelEnabled && (p.manual_state === 'queued' || (p.review_status === 'held' && !p.first_approved_by)),
       };
     }),
-    hours: s.darajaEnabled ? null : { start: s.payoutHoursStart, end: s.payoutHoursEnd },
+    hours: darajaOn(db) ? null : { start: s.payoutHoursStart, end: s.payoutHoursEnd },
   };
 }
 
@@ -274,7 +274,7 @@ export function myPendingWithdrawals(db: DB, userId: number) {
       step: (p.manual_state === 'sending' ? 'sending' : p.review_status === 'held' ? 'checking' : 'queued') as 'checking' | 'queued' | 'sending',
       canCancel: s.withdrawCancelEnabled && (p.manual_state === 'queued' || (p.review_status === 'held' && !p.first_approved_by)),
     })),
-    hours: s.darajaEnabled ? null : { start: s.payoutHoursStart, end: s.payoutHoursEnd },
+    hours: darajaOn(db) ? null : { start: s.payoutHoursStart, end: s.payoutHoursEnd },
   };
 }
 

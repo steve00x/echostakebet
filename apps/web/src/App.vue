@@ -76,7 +76,7 @@ const BETTING_PAGES = new Set(['home', 'sports', 'sport', 'competition', 'match'
 const slip = useBetslip();
 // Game screens (pool match / practice) use the whole screen: no banners, bottom menu or chat bubble.
 const immersive = computed(() => route.meta.immersive === true);
-const showSlip = computed(() => !isAdmin.value && !immersive.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
+const showSlip = computed(() => ui.sportsbook && !isAdmin.value && !immersive.value && route.name !== 'betslip' && (BETTING_PAGES.has(String(route.name)) || slip.count > 0));
 const announcementHidden = ref(false);
 const regionHidden = ref(sessionStorage.getItem('es.region') === '1');
 function hideRegion() {
@@ -143,10 +143,10 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
         <RegionNotice compact />
         <button :aria-label="$t('Dismiss')" @click="hideRegion"><AppIcon name="close" :size="14" /></button>
       </div>
-      <div v-if="!ui.config.features.betting && !isAdmin" class="announce warning" role="status">
+      <div v-if="ui.sportsbook && !ui.config.features.betting && !isAdmin" class="announce warning" role="status">
         <AppIcon name="lock" :size="16" /><span>Betting is temporarily paused. Scores and statistics remain available.</span>
       </div>
-      <div class="layout" :class="{ wide: !showSlip, 'has-bar': !isAdmin && !immersive && slip.count > 0, immersive }">
+      <div class="layout" :class="{ wide: !showSlip, 'has-bar': ui.sportsbook && !isAdmin && !immersive && slip.count > 0, immersive }">
         <main id="main" class="main">
           <div v-if="!pageReady" class="page-wait" role="status" :aria-label="$t('Loading')">
             <span class="pw-bar" /><span class="pw-bar short" /><span class="pw-card" /><span class="pw-card" />
@@ -164,7 +164,7 @@ onBeforeUnmount(() => timers.forEach(clearInterval));
       </div>
     </div>
 
-    <SlipBar v-if="!isAdmin && !immersive && route.name !== 'betslip'" />
+    <SlipBar v-if="ui.sportsbook && !isAdmin && !immersive && route.name !== 'betslip'" />
     <BottomNav v-if="!isAdmin && !immersive" />
     <BottomSheet v-model:open="ui.slipOpen" title="Betslip">
       <BetslipPanel embedded @placed="ui.slipOpen = false" />

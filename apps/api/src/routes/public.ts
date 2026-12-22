@@ -8,7 +8,7 @@ import { getMatch, listMatches, searchEntities, searchMatches, sportsTree } from
 import { jackpotOverview } from '../services/jackpots.ts';
 import { getShare } from '../services/bets.ts';
 import { MAX_SELECTIONS } from '../../../../packages/shared/money.ts';
-import { LIMITS } from '../services/payments.ts';
+import { darajaOn, LIMITS, simulatorLocked } from '../services/payments.ts';
 import { getSettings, maxPayoutCents, taxOf } from '../services/settings.ts';
 import {
   compareTeams, competitionCentre, dayFixtures, leaders, listTeams, matchCentre, playerProfile, teamProfile,
@@ -37,13 +37,14 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       payments: {
         ...LIMITS, simulated: ctx.payments.simulated,
         // With Daraja off there's no STK prompt and no Daraja Paybill: players send money to our number instead.
-        daraja: s.darajaEnabled,
-        paybill: s.darajaEnabled ? config.daraja.c2bShortcode || null : null,
+        daraja: darajaOn(db),
+        paybill: darajaOn(db) ? config.daraja.c2bShortcode || null : null,
+        simulatorLocked: simulatorLocked(),
         sendTo: s.smsDepositsEnabled && s.manualPayNumber.trim() ? { type: s.manualPayType, number: s.manualPayNumber, name: s.manualPayName || null } : null,
       },
       crash: CRASH_LIMITS,
       features: {
-        betting: s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
+        sportsbook: s.sportsbookEnabled, bot: s.botEnabled, betting: s.sportsbookEnabled && s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
         builder: s.builderEnabled, partialCashout: s.partialCashoutEnabled,
         virtuals: s.virtualsEnabled, casino: s.casinoEnabled, ludo: s.ludoEnabled, admin2fa: config.admin2faRequired,
       },
@@ -56,7 +57,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       },
       dataSource: ctx.feed ? 'oddsapi' : 'simulated',
       // Honest labelling: the UI notes when payments or SMS are simulated.
-      testMode: { payments: ctx.payments.simulated, sms: !ctx.sms.live },
+      testMode: { payments: ctx.payments.simulated && !simulatorLocked(), sms: !ctx.sms.live },
       brand: config.brand,
       announcement: s.announcement ? { text: s.announcement, level: s.announcementLevel } : null,
     };

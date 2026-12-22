@@ -166,7 +166,13 @@ const dayStart = (now: number) => {
 };
 
 /** Daraja can be switched off in Settings: then nothing is sent to Safaricom. */
-export const darajaOn = (db: DB) => getSettings(db).darajaEnabled;
+/**
+ * On a live server (NODE_ENV=production) the simulator never makes money: with MPESA_MODE=simulated, Daraja
+ * counts as off, so players send money to the business number (credited from the M-PESA SMS) and
+ * withdrawals are sent by hand. ALLOW_SIMULATED_PAYMENTS=true keeps the simulator for a demo server.
+ */
+export const simulatorLocked = () => config.isProd && config.mpesaMode === 'simulated' && !config.allowSimulatedPayments;
+export const darajaOn = (db: DB) => getSettings(db).darajaEnabled && !simulatorLocked();
 export function assertDarajaOn(db: DB, what = 'M-Pesa prompts') {
   if (!darajaOn(db)) throw conflict('DARAJA_OFF', `${what} are switched off right now.`);
 }

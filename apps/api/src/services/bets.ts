@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { all, one, placeholders, run, tx, type DB, type Row } from '../db.ts';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { grade } from '../lib/model.ts';
-import { getSettings, maxPayoutCents, taxOf } from './settings.ts';
+import { getSettings, maxPayoutCents, SPORTSBOOK_OFF, taxOf } from './settings.ts';
 import { awardFreeBet, freeBetPayout, onBetLost, usableFreeBet } from './bonuses.ts';
 import { priceBuilder } from './builder.ts';
 import { notify } from './notifications.ts';
@@ -41,6 +41,7 @@ export function placeBet(db: DB, userId: number, input: PlaceBetInput, now = Dat
   if (existing) return { bet: getBet(db, userId, existing.id, now), duplicate: true };
 
   const settings = getSettings(db);
+  if (!settings.sportsbookEnabled) throw forbidden(SPORTSBOOK_OFF.code, SPORTSBOOK_OFF.message);
   if (!settings.bettingEnabled) throw forbidden('BETTING_PAUSED', 'Betting is temporarily paused. Please try again shortly.');
   if (!input.selections.length) throw badRequest('NO_SELECTIONS', 'Add at least one selection');
   if (input.selections.length > MAX_SELECTIONS) throw badRequest('TOO_MANY_SELECTIONS', `Maximum ${MAX_SELECTIONS} selections`);

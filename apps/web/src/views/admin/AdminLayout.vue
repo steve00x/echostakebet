@@ -31,6 +31,7 @@ const all: { to: string; label: string; icon: string; need: Permission; exact?: 
   { to: '/admin/notifications', label: 'Notifications', icon: 'megaphone', need: 'marketing' },
   { to: '/admin/campaigns', label: 'Campaigns', icon: 'gift', need: 'marketing' },
   { to: '/admin/team', label: 'Team', icon: 'users', need: 'team' },
+  { to: '/admin/bet-bot', label: 'Bet Bot bookmakers', icon: 'bolt', need: 'settings' },
   { to: '/admin/settings', label: 'Settings', icon: 'settings', need: 'settings' },
   { to: '/admin/backups', label: 'Backups', icon: 'database', need: 'settings' },
   { to: '/admin/audit', label: 'Audit log', icon: 'shield', need: 'audit' },

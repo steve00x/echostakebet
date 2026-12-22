@@ -1,0 +1,12 @@
+{
+  "loggedIn": "TODO: shown only when logged in, on every site of this platform",
+  "search": "TODO",
+  "searchResult": "TODO",
+  "outcome": "TODO e.g. [data-market='{market}'][data-line='{line}'] [data-outcome='{outcome}']",
+  "price": "TODO",
+  "stakeInput": "TODO",
+  "placeButton": "TODO",
+  "confirmation": "TODO",
+  "reference": "TODO",
+  "balance": "TODO (optional)"
+}

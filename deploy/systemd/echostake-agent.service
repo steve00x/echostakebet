@@ -1,0 +1,35 @@
+[Unit]
+Description=EchoStake odds readers (public Kenyan bookmaker odds for Bet Bot)
+After=echostake.service
+Wants=echostake.service
+
+[Service]
+User=echostake
+Group=echostake
+WorkingDirectory=__APP_DIR__/apps/agent
+ExecStart=/usr/bin/node --env-file=.env src/agent.ts
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/echostake
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+PrivateDevices=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

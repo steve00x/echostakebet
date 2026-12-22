@@ -31,7 +31,8 @@ export async function makeApp() {
   // Withdrawal review checks are tested on their own; everywhere else new test
   // accounts withdraw straight away.
   // New test accounts behave like established ones; the new-account limits have their own tests.
-  updateSettings(db, { withdrawReviewNewAccountHours: 0, withdrawReviewPlaythrough: false, withdrawReviewSharedIp: 0, chatNewAccountMinutes: 0 });
+  // The sportsbook is off by default on a new site; most tests exercise it, so switch it on here.
+  updateSettings(db, { sportsbookEnabled: true, withdrawReviewNewAccountHours: 0, withdrawReviewPlaythrough: false, withdrawReviewSharedIp: 0, chatNewAccountMinutes: 0 });
   const virtuals = new VirtualLeague(db);
   const app = await buildApp({ db, sms, payments, crash, virtuals }, { rateLimit: false });
   return { app, db, sent, payments, crash, virtuals };
@@ -65,4 +66,9 @@ export function firstActiveOutcome(db: DB, marketCode = '1X2', excludeMatches: n
 
 export function finishMatch(db: DB, matchId: number, home: number, away: number) {
   run(db, "UPDATE matches SET status = 'finished', home_score = ?, away_score = ?, finished_at = ? WHERE id = ?", home, away, Date.now(), matchId);
+}
+
+/** Bet Bot tokens for a test user (real bets cost tokens). */
+export function giveBotTokens(db: DB, userId: number, n = 10_000) {
+  db.prepare('INSERT INTO mb_tokens (user_id, balance, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance').run(userId, n, Date.now());
 }
