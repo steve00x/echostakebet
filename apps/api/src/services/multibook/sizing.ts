@@ -12,7 +12,7 @@
 //    and surebet legs are scaled down together, so every result still returns the same; bets at the same
 //    bookmaker add up;
 //  - whole shillings, and nothing under the minimum stake.
-import type { BetOrder, Pick, StrategyResult } from './strategy.ts';
+import { viaFields, type BetOrder, type Pick, type StrategyResult } from './strategy.ts';
 import type { BotSettings, UserBook } from './service.ts';
 import { BALANCE_FRESH_MS } from './money.ts';
 import { adviceFor, type LearnProfile } from './learn.ts';
@@ -55,8 +55,7 @@ export function sizeScan(result: StrategyResult, s: BotSettings, books: UserBook
   if (result.mode === 'arb') {
     const bets = result.arbs.flatMap((a) => a.legs.map((l) => ({ pickId: `${a.arbId}:${l.outcome}`, groupId: a.arbId, bookId: l.bookId,
       stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a),
-      // A leg priced from an equivalent market is bet on that market (where the price really is).
-      ...(l.via ? { marketKey: l.via.marketKey, marketType: l.via.marketType, line: l.via.line, outcome: l.via.outcome } : {}),
+      ...viaFields(l.via),
       why: [l.via ? `surebet split of ${kes(a.totalStakeKes)}; bet as ${l.via.marketType.toUpperCase()} ${l.via.outcome}` : `surebet split of ${kes(a.totalStakeKes)}`] })));
     return { bets, skipped, bankroll, method: 'surebet' };
   }
@@ -88,7 +87,8 @@ export function sizeScan(result: StrategyResult, s: BotSettings, books: UserBook
     }
     stake = Math.floor(stake);
     if (stake < st.minStakeKes) { skipped.push({ match, pick: p.outcome, bookId: p.bookId, why: `stake ${kes(stake)} is under your minimum of ${kes(st.minStakeKes)}` }); continue; }
-    bets.push({ pickId: p.pickId, groupId: p.pickId, bookId: p.bookId, stakeKes: stake, minOdds: p.odds, outcome: p.outcome, odds: p.odds, ...common(p), why });
+    if (p.via) why.push(`bet as ${p.via.marketType.toUpperCase()} ${p.via.outcome}: the same bet at a better price`);
+    bets.push({ pickId: p.pickId, groupId: p.pickId, bookId: p.bookId, stakeKes: stake, minOdds: p.odds, outcome: p.outcome, odds: p.odds, ...common(p), ...viaFields(p.via), why });
   }
   return { bets, skipped, bankroll, method: st.method };
 }

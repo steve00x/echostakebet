@@ -19,6 +19,10 @@ export interface Pick {
   marketKey: string; marketType: string; period: string; line: number; outcome: string;
   bookId: string; odds: number; impliedProb: number;
   booksAgreeing?: number; evPct?: number; fairOdds?: number; references?: string[];
+  /** Bet on this equivalent market instead (e.g. double chance 1X for handicap +0.5 home). */
+  via?: Via;
+  /** Asian handicap: why this line, in plain words. */
+  note?: string;
 }
 export interface Arb {
   arbId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport?: string;
@@ -171,6 +175,9 @@ export interface BetOrder {
   sport?: string;
 }
 
+/** A bet priced from an equivalent market is placed on that market, where the price really is. */
+export const viaFields = (v?: Via) => (v ? { marketKey: v.marketKey, marketType: v.marketType, line: v.line, outcome: v.outcome } : {});
+
 /** Turns a scan result into bets. Arb legs share a groupId so they are never split. */
 export function toBets(result: StrategyResult, stakeFor: (bookId: string) => number): BetOrder[] {
   const common = (x: Pick | Arb) => ({ home: x.home, away: x.away, league: x.league, startTime: x.startTime,
@@ -179,10 +186,10 @@ export function toBets(result: StrategyResult, stakeFor: (bookId: string) => num
     // A leg priced from an equivalent market is bet on that market (where the price really is).
     return result.arbs.flatMap((a) => a.legs.map((l) => ({ pickId: `${a.arbId}:${l.outcome}`, groupId: a.arbId, bookId: l.bookId,
       stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a),
-      ...(l.via ? { marketKey: l.via.marketKey, marketType: l.via.marketType, line: l.via.line, outcome: l.via.outcome } : {}) })));
+      ...viaFields(l.via) })));
   }
   return result.picks.map((p) => ({ pickId: p.pickId, groupId: p.pickId, bookId: p.bookId, stakeKes: stakeFor(p.bookId),
-    minOdds: p.odds, outcome: p.outcome, odds: p.odds, ...common(p) }));
+    minOdds: p.odds, outcome: p.outcome, odds: p.odds, ...common(p), ...viaFields(p.via) }));
 }
 
 /** Takes at most `max` bets without splitting a group (arb legs). */

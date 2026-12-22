@@ -72,7 +72,8 @@ export const botSettingsSchema = z.object({
     value: z.object({ references: z.array(z.string().max(30)).min(1).max(3), referenceMode: z.enum(['primary', 'consensus', 'fallback']),
       minEvPct: pct, fallbackExtraEvPct: pct, maxEvPct: pct, applyTax: z.boolean() }),
     asian: z.object({ references: z.array(z.string().max(30)).min(1).max(3), minEvPct: pct, maxEvPct: pct, modelExtraEvPct: pct,
-      tolerancePct: z.number().min(0.5).max(10), maxLine: z.number().min(0.5).max(5), totals: z.boolean(), applyTax: z.boolean() }),
+      tolerancePct: z.number().min(0.5).max(10), maxLine: z.number().min(0.5).max(5), totals: z.boolean(), applyTax: z.boolean(),
+      lines: z.enum(['all', 'protection']), heavyFavouriteOdds: z.number().min(1.05).max(2) }),
   }),
   surebets: z.object({
     minEdgePct: z.number().min(0).max(50), maxEdgePct: z.number().min(0.1).max(100),

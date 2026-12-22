@@ -131,6 +131,11 @@ export function sportybetToCanonical(events: SpEvent[], sport: 'football' | 'bas
       } else if (m.id === '11') {
         const h = oc.find((o) => /^home/i.test(o.desc ?? '')); const a = oc.find((o) => /^away/i.test(o.desc ?? ''));
         if (h && a) markets.push({ type: 'dnb', outcomes: [{ key: '1', odds: h.price, active: h.on }, { key: '2', odds: a.price, active: a.on }] });
+      } else if (m.id === '10') {
+        // Double chance: Sportradar's outcomes 9 (1X), 10 (12) and 11 (X2). A label that says otherwise drops it.
+        const want: [string, string, RegExp][] = [['9', '1x', /^(1x|1\/x|home or draw|home\/draw)$/i], ['10', '12', /^(12|1\/2|home or away|home\/away)$/i], ['11', 'x2', /^(x2|x\/2|draw or away|draw\/away)$/i]];
+        const got = want.map(([id, key, re]) => { const x = by(id); return x && (!x.desc || re.test(x.desc.trim())) ? { key, odds: x.price, active: x.on } : null; });
+        if (got.every(Boolean)) markets.push({ type: 'dc', outcomes: got as { key: string; odds: number; active: boolean }[] });
       }
     }
     if (!markets.length) continue;
@@ -191,7 +196,7 @@ function sportybetTennis(events: SpEvent[]): CanonicalFixture[] {
 }
 
 const SPORTY_LIST: Record<string, { id: number; markets: string }> = {
-  football: { id: 1, markets: '1%2C18%2C29%2C11%2C16' }, basketball: { id: 2, markets: '1%2C18%2C219%2C223%2C225' },
+  football: { id: 1, markets: '1%2C18%2C29%2C11%2C16%2C10' }, basketball: { id: 2, markets: '1%2C18%2C219%2C223%2C225' },
   tennis: { id: 5, markets: '186%2C187%2C188%2C189' },
 };
 const sportybetAt = (cc: string, label: string, verified: boolean, sport: 'football' | 'basketball' | 'tennis' = 'football') => jsonReader({
@@ -242,6 +247,10 @@ export function namedMarket(name: string, picks: Pick[], line?: number, sport: '
   if (/draw no bet|^dnb/.test(n) && !/half/.test(n)) {
     const h = k(/^(1|home)$/); const a = k(/^(2|away)$/);
     return h && a ? [{ type: 'dnb', outcomes: [{ key: '1', odds: h.odds }, { key: '2', odds: a.odds }] }] : [];
+  }
+  if (/double chance|^dc$/.test(n) && !/half|and|&|\+/.test(n)) {
+    const a = k(/^(1x|1\/x|1 or x|home or draw|home\/draw)$/); const b = k(/^(12|1\/2|1 or 2|home or away|home\/away)$/); const c = k(/^(x2|x\/2|x or 2|draw or away|draw\/away)$/);
+    return a && b && c ? [{ type: 'dc', outcomes: [{ key: '1x', odds: a.odds }, { key: '12', odds: b.odds }, { key: 'x2', odds: c.odds }] }] : [];
   }
   if (/over ?\/ ?under|^total|total goals/.test(n) && !/half|team|corner|card|asian/.test(n)) {
     // Selections like "over 2.5" / "under 2.5", or "over"/"under" with the market's line.

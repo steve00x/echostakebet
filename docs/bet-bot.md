@@ -478,6 +478,33 @@ Football, full time (`services/multibook/asian.ts`).
    - Kelly stakes use the chance of winning when the stake isn't returned, which is the right figure for
      bets that can push.
 
+**Protection lines** (`lines: 'protection'`): only lines that insure against a draw or a narrow result.
+
+| Line (the backed team's) | What it does | When |
+|---|---|---|
+| 0 | draw no bet: stake back on a draw | evenly matched, or a favourite that isn't heavy |
+| +0.25 | half-win on a draw | either side |
+| +0.5 | double chance: wins on a win or a draw | the underdog |
+| −1 | stake back on a 1-goal win, pays on 2+ | a favourite priced `heavyFavouriteOdds` (1.35) or shorter at the reference |
+
+The bot compares each line with the same bet in other markets and takes the higher price: draw no bet for
+AH 0, double chance (1X / X2) for +0.5, the 1X2 win for −0.5. The bet is placed on the market the price came
+from, with "bet as Double chance: Arsenal or draw" in its reasons.
+
+**Bet Bot → Asian lines** (`GET /bot/asian/lines`, free, like predictions). For each upcoming football match
+with a model, both teams get every line from −1 to +0.5 that a bookmaker prices. Each line shows:
+- the best price at the user's bookmakers, and which market it comes from;
+- its fair price and edge;
+- what a stake returns if the team wins by 2+, wins by 1, draws, loses by 1, or loses by 2+.
+
+The line that suits the match is suggested by the rules above, taking the one with the best edge. When even
+that line has no edge, the page says so ("wait or skip").
+
+Double chance is read from SportyBet (market 10: outcomes 9 = 1X, 10 = 12, 11 = X2). If an outcome's label
+doesn't match, the market is dropped. It is also read by name ("Double chance") for sites read that way, and
+graded in settling. Because SportyBet was rate-limiting this server, the double chance numbers were not yet
+checked against its live list.
+
 **Equivalent markets in surebets** (the Surebets tab and the `arb` mode), football full time:
 
 | This bet | Is the same as |
@@ -485,6 +512,8 @@ Football, full time (`services/multibook/asian.ts`).
 | 1X2 home win | handicap −0.5 home |
 | 1X2 away win | handicap +0.5 away (the `ah|fulltime|0.5` market) |
 | draw no bet | handicap 0 |
+| double chance 1X | handicap +0.5 home |
+| double chance X2 | handicap +0.5 away (the `ah|fulltime|-0.5` market) |
 
 So a home win at one bookmaker pairs with "Chelsea +0.5" (draw or away) at another. Each leg keeps its
 real market (`via`): the agent bets the 1X2 leg on the 1X2 market, and the journal settles it there. A

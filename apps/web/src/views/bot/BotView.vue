@@ -28,7 +28,7 @@ interface Settings {
     banker: { minImpliedProb: number; minOdds: number; maxOdds: number };
     arb: { minEdgePct: number; totalStakeKes: number; applyTax: boolean };
     value: { referenceMode: 'primary' | 'consensus' | 'fallback'; minEvPct: number; fallbackExtraEvPct: number; applyTax: boolean };
-    asian: { minEvPct: number; modelExtraEvPct: number; tolerancePct: number; maxLine: number; totals: boolean; applyTax: boolean };
+    asian: { minEvPct: number; modelExtraEvPct: number; tolerancePct: number; maxLine: number; totals: boolean; applyTax: boolean; lines: 'all' | 'protection'; heavyFavouriteOdds: number };
   };
   surebets: {
     minEdgePct: number; maxEdgePct: number; scope: 'all' | 'mine'; maxLegAgeS: number; totalStakeKes: number; countTax: boolean; marketTypes: string[];
@@ -54,7 +54,7 @@ interface BotData {
   tokens: Tokens;
 }
 interface Tokens { enabled: boolean; balance: number; perBet: number; packs: { kes: number; tokens: number }[]; history: { delta: number; kind: string; note: string; at: number }[] }
-interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; sport?: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[] }
+interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; sport?: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[]; via?: Via; note?: string }
 interface Arb { arbId: string; home: string; away: string; startTime: string; sport?: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number; via?: Via }[] }
 interface ScanResult { scanId: number; mode: Mode; fixtures: number; result: { mode: Mode; picks?: Pick[]; arbs?: Arb[] }; used: Record<string, string>; errors: string[] }
 interface Batch {
@@ -73,6 +73,7 @@ const TABS = [
   { id: 'batches', label: 'Batches', icon: 'history' },
   { id: 'money', label: 'Money', icon: 'wallet' },
   { id: 'predict', label: 'Predictions', icon: 'sparkle' },
+  { id: 'lines', label: 'Asian lines', icon: 'shield' },
   { id: 'backtest', label: 'Backtest', icon: 'chart' },
   { id: 'tokens', label: 'Tokens', icon: 'coin' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -320,6 +321,26 @@ async function loadPredictions() {
 }
 const shownPreds = computed(() => (preds.value?.predictions ?? []).filter((p) => !predValueOnly.value || p.markets.some((m) => m.value.length)));
 
+// ---- Asian lines: every protection line of a match, what it pays per result, and the line that suits it ----
+interface LineRow { line: number; note: string; best: { bookId: string; odds: number; via?: Via } | null; fairOdds: number | null; evPct: number | null; fromModel: boolean; pays: number[] | null }
+interface MatchLines {
+  key: string; league: string; home: string; away: string; startTime: string; chances: number[]; winOdds: { home: number; away: number };
+  shape: 'heavy' | 'even' | 'clear'; sides: { side: 'home' | 'away'; team: string; favourite: boolean; lines: LineRow[]; suggested: number | null; why: string }[];
+}
+const lines = ref<{ matches: MatchLines[]; heavyFavouriteOdds: number; books: string[] } | null>(null);
+const linesValueOnly = ref(false);
+async function loadLines() {
+  try { lines.value = await get('/bot/asian/lines'); } catch (e) { ui.toast(msg(e), 'error'); }
+}
+const SHAPE_NAMES: Record<string, string> = { heavy: 'Heavy favourite', even: 'Evenly matched', clear: 'Clear favourite' };
+const AH_RESULTS = ['Win by 2+', 'Win by 1', 'Draw', 'Lose by 1', 'Lose by 2+'];
+const signed = (l: number) => (l > 0 ? `+${l}` : l === 0 ? '0' : `${l}`);
+const minAsianEv = computed(() => data.value?.settings.strategies.asian.minEvPct ?? 3);
+const isValue = (r: LineRow) => r.evPct !== null && r.evPct >= minAsianEv.value + (r.fromModel ? data.value?.settings.strategies.asian.modelExtraEvPct ?? 2 : 0);
+const shownLines = computed(() => (lines.value?.matches ?? []).filter((m) => !linesValueOnly.value || m.sides.some((s) => s.lines.some(isValue))));
+/** "returns 1.95" / "stake back" / "half back" / "loses", for one stake. */
+const payText = (x: number) => (x === 0 ? t('loses') : x === 1 ? t('stake back') : x === 0.5 ? t('half back') : `×${x.toFixed(2)}`);
+
 // ---- tokens: real bets cost tokens, bought in packs from the wallet ----
 const buying = ref<number | null>(null);
 const tokens = computed(() => data.value?.tokens ?? null);
@@ -342,7 +363,7 @@ const items = computed(() => (last.value ? (last.value.result.arbs ?? last.value
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const bookName = (id: string) => data.value?.books.find((b) => b.id === id)?.name ?? id;
 // Basketball: 'fulltime' markets include overtime, 'regular' ones (1X2, plain totals) don't.
-const MARKET_SHORT: Record<string, string> = { '1x2': '1X2', totals: 'Over/under', ah: 'Handicap', btts: 'Both teams to score', dnb: 'Draw no bet', ml: 'Winner (with overtime)' };
+const MARKET_SHORT: Record<string, string> = { '1x2': '1X2', totals: 'Over/under', ah: 'Handicap', btts: 'Both teams to score', dnb: 'Draw no bet', ml: 'Winner (with overtime)', dc: 'Double chance' };
 // Tennis: handicaps and totals are in games, and the winner has no overtime.
 const TENNIS_SHORT: Record<string, string> = { ml: 'Winner', ah: 'Game handicap', sh: 'Set handicap', totals: 'Total games' };
 const market = (x: { marketType: string; line: number; period?: string; sport?: string }) =>
@@ -351,7 +372,7 @@ const market = (x: { marketType: string; line: number; period?: string; sport?: 
 const SPORT_ICONS: Record<string, string> = { basketball: '🏀 ', tennis: '🎾 ' };
 /** A surebet leg bet on an equivalent market: e.g. "bet as 1X2: Arsenal". */
 const viaName = (x: { home: string; away: string }, v: Via) =>
-  t('bet as {m}: {o}', { m: t(MARKET_SHORT[v.marketType] ?? v.marketType.toUpperCase()), o: ({ '1': x.home, '2': x.away } as Record<string, string>)[v.outcome] ?? v.outcome });
+  t('bet as {m}: {o}', { m: t(MARKET_SHORT[v.marketType] ?? v.marketType.toUpperCase()), o: ({ '1': x.home, '2': x.away, '1x': t('{t} or draw', { t: x.home }), x2: t('draw or {t}', { t: x.away }), '12': t('either team') } as Record<string, string>)[v.outcome] ?? v.outcome });
 const sportIcon = (x: { home: string; sport?: string }) => SPORT_ICONS[x.sport ?? ''] ?? '';
 const SPORT_NAMES: Record<string, string> = { football: 'Football', basketball: 'Basketball', tennis: 'Tennis' };
 
@@ -380,6 +401,7 @@ function loadTab(v: string) {
   if (v === 'backtest') void loadBacktest();
   if (v === 'money') void loadMoney();
   if (v === 'predict') void loadPredictions();
+  if (v === 'lines') void loadLines();
   if (v === 'surebets') void loadSure();
 }
 watch(tab, loadTab);
@@ -472,7 +494,7 @@ const outcomeName = (x: Surebet, o: string) => ({ '1': x.home, x: t('Draw'), '2'
 const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3, whtPct: 20, excisePct: 0,
   bankerProb: 75, bankerMin: 1.15, bankerMax: 1.33, arbEdge: 1, arbStake: 1000, arbTax: true,
   refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true,
-  ahMinEv: 3, ahModelExtra: 2, ahTolerance: 2, ahMaxLine: 2.5, ahTotals: true, ahTax: true,
+  ahMinEv: 3, ahModelExtra: 2, ahTolerance: 2, ahMaxLine: 2.5, ahTotals: true, ahTax: true, ahLines: 'all' as 'all' | 'protection', ahHeavy: 1.35,
   keepAlive: true, keepEvery: 10, loginAlert: true,
   stMethod: 'fixed' as Staking['method'], stFraction: 25, stBankroll: 0, stMaxPct: 5, stMin: 10, stFit: true, sports: ['football', 'basketball'] as string[] });
 watch(data, (d) => {
@@ -484,7 +506,7 @@ watch(data, (d) => {
     arbEdge: s.strategies.arb.minEdgePct, arbStake: s.strategies.arb.totalStakeKes, arbTax: s.strategies.arb.applyTax,
     refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax,
     ahMinEv: s.strategies.asian.minEvPct, ahModelExtra: s.strategies.asian.modelExtraEvPct, ahTolerance: s.strategies.asian.tolerancePct, ahMaxLine: s.strategies.asian.maxLine,
-    ahTotals: s.strategies.asian.totals, ahTax: s.strategies.asian.applyTax,
+    ahTotals: s.strategies.asian.totals, ahTax: s.strategies.asian.applyTax, ahLines: s.strategies.asian.lines, ahHeavy: s.strategies.asian.heavyFavouriteOdds,
     keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert,
     stMethod: s.staking.method, stFraction: Math.round(s.staking.kellyFraction * 100), stBankroll: s.staking.bankrollKes, stMaxPct: s.staking.maxStakePct, stMin: s.staking.minStakeKes, stFit: s.staking.fitBalances, sports: [...s.filters.sports] });
 });
@@ -506,7 +528,7 @@ async function saveForm() {
       banker: { minImpliedProb: form.bankerProb / 100, minOdds: form.bankerMin, maxOdds: form.bankerMax },
       arb: { minEdgePct: form.arbEdge, totalStakeKes: form.arbStake, applyTax: form.arbTax },
       value: { referenceMode: form.refMode, minEvPct: form.minEv, fallbackExtraEvPct: form.fallbackExtra, applyTax: form.valueTax },
-      asian: { minEvPct: form.ahMinEv, modelExtraEvPct: form.ahModelExtra, tolerancePct: form.ahTolerance, maxLine: form.ahMaxLine, totals: form.ahTotals, applyTax: form.ahTax },
+      asian: { minEvPct: form.ahMinEv, modelExtraEvPct: form.ahModelExtra, tolerancePct: form.ahTolerance, maxLine: form.ahMaxLine, totals: form.ahTotals, applyTax: form.ahTax, lines: form.ahLines, heavyFavouriteOdds: form.ahHeavy },
     },
     session: { keepAlive: form.keepAlive, everyMinutes: form.keepEvery, alert: form.loginAlert },
     staking: { method: form.stMethod, kellyFraction: form.stFraction / 100, bankrollKes: form.stBankroll || 0, maxStakePct: form.stMaxPct, minStakeKes: form.stMin, fitBalances: form.stFit },
@@ -784,7 +806,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <tbody v-else>
                   <tr v-for="p in (last.result.picks ?? []).slice(0, 50)" :key="p.pickId">
                     <td>{{ sportIcon(p) }}{{ p.home }} v {{ p.away }}<div class="muted small">{{ when(p.startTime) }}</div></td>
-                    <td>{{ market(p) }} · {{ p.outcome }}</td>
+                    <td>{{ market(p) }} · {{ p.outcome }}<div v-if="p.note || p.via" class="muted small">{{ p.note ? $t(p.note) : '' }}{{ p.note && p.via ? ' · ' : '' }}{{ p.via ? viaName(p, p.via) : '' }}</div></td>
                     <td>{{ bookName(p.bookId) }}</td>
                     <td class="r num">{{ p.odds }}<div v-if="p.fairOdds" class="muted small">{{ $t('fair') }} {{ p.fairOdds }}</div></td>
                     <td class="r num">{{ p.evPct !== undefined ? `${p.evPct}%` : `${Math.round(p.impliedProb * 100)}%` }}</td>
@@ -913,6 +935,35 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <span v-if="x.best" class="small">{{ bookName(x.best.book) }} {{ x.best.odds.toFixed(2) }}<template v-if="x.evPct !== null"> · <span :class="x.evPct > 0 ? 'pos' : 'neg'">{{ x.evPct > 0 ? '+' : '' }}{{ x.evPct.toFixed(1) }}%</span></template></span>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-else-if="tab === 'lines'" class="preds">
+        <p class="muted small">{{ $t('Asian handicap lines insure against a draw or a narrow result. 0 is draw no bet (stake back on a draw); +0.25 half-wins on a draw; +0.5 is double chance; −1 refunds a 1-goal win, for favourites too short to back to win. Fair prices come from Pinnacle\'s odds through a goal model; the bot takes draw no bet, double chance or 1X2 prices where they pay more than the handicap.') }}</p>
+        <label class="check"><input v-model="linesValueOnly" type="checkbox" /> {{ $t('Only matches with value at my bookmakers') }}</label>
+        <template v-if="!lines"><SkeletonBlock :height="120" /></template>
+        <p v-else-if="!shownLines.length" class="muted">{{ $t('No upcoming football matches with Pinnacle 1X2 and goal-line prices right now.') }}</p>
+        <div v-for="m in shownLines" :key="m.key" class="card card-pad pred">
+          <div class="pred-head"><b>{{ m.home }} v {{ m.away }}</b><span class="muted small">{{ m.league }} · {{ when(m.startTime) }} · {{ $t(SHAPE_NAMES[m.shape]!) }} ({{ m.winOdds.home.toFixed(2) }} / {{ m.winOdds.away.toFixed(2) }})</span></div>
+          <div class="muted small">{{ $t('Chances for {t}', { t: m.home }) }}: <template v-for="(c, i) in m.chances" :key="i">{{ $t(AH_RESULTS[i]!) }} {{ Math.round(c * 100) }}%{{ i < 4 ? ' · ' : '' }}</template></div>
+          <div v-for="sd in m.sides" :key="sd.side" class="ah-side">
+            <div class="small"><b>{{ sd.team }}</b>{{ sd.favourite ? ` · ${$t('favourite')}` : '' }} — <span class="muted">{{ $t(sd.why) }}</span>
+              <template v-if="sd.suggested !== null"> · {{ $t('suggested') }} <b>{{ signed(sd.suggested) }}</b>
+                <span v-if="!sd.lines.some((r) => r.line === sd.suggested && isValue(r))" class="muted"> ({{ $t('no edge at these prices: wait or skip') }})</span></template></div>
+            <div class="table-wrap"><table class="table small">
+              <thead><tr><th>{{ $t('Line') }}</th><th>{{ $t('Best price') }}</th><th class="r">{{ $t('Fair') }}</th><th class="r">EV</th>
+                <th v-for="r in AH_RESULTS" :key="r" class="r">{{ $t(r) }}</th></tr></thead>
+              <tbody>
+                <tr v-for="r in sd.lines.filter((x) => x.best)" :key="r.line" :class="{ sug: r.line === sd.suggested, val: isValue(r) }">
+                  <td><b>{{ signed(r.line) }}</b><div class="muted">{{ $t(r.note) }}</div></td>
+                  <td><template v-if="r.best">{{ r.best.odds.toFixed(2) }} · {{ bookName(r.best.bookId) }}<div v-if="r.best.via" class="muted">{{ viaName(m, r.best.via) }}</div></template><span v-else class="muted">—</span></td>
+                  <td class="r num">{{ r.fairOdds?.toFixed(2) ?? '—' }}<div v-if="r.fairOdds && r.fromModel" class="muted">{{ $t('model') }}</div></td>
+                  <td class="r num"><span v-if="r.evPct !== null" :class="r.evPct > 0 ? 'pos' : 'neg'">{{ r.evPct > 0 ? '+' : '' }}{{ r.evPct.toFixed(1) }}%</span><span v-else class="muted">—</span></td>
+                  <td v-for="(x, i) in (r.pays ?? [null, null, null, null, null])" :key="i" class="r num">{{ x === null ? '—' : payText(x) }}</td>
+                </tr>
+              </tbody>
+            </table></div>
           </div>
         </div>
       </section>
@@ -1114,6 +1165,12 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
           </div>
           <h2>{{ $t('Asian handicap') }}</h2>
           <div class="grid">
+            <label>{{ $t('Lines') }}
+              <select v-model="form.ahLines" class="input">
+                <option value="all">{{ $t('Every line') }}</option>
+                <option value="protection">{{ $t('Protection only: 0, +0.25, +0.5, and −1 for heavy favourites') }}</option>
+              </select></label>
+            <label>{{ $t('Heavy favourite: win price at or under') }}<input v-model.number="form.ahHeavy" class="input" type="number" min="1.05" max="2" step="0.05" /></label>
             <label>{{ $t('Minimum EV %') }}<input v-model.number="form.ahMinEv" class="input" type="number" min="0" max="50" step="0.5" /></label>
             <label>{{ $t('Extra EV % for lines Pinnacle doesn\'t price') }}<input v-model.number="form.ahModelExtra" class="input" type="number" min="0" max="50" step="0.5" /></label>
             <label>{{ $t('Skip a match if the model misses Pinnacle\'s lines by more than (%)') }}<input v-model.number="form.ahTolerance" class="input" type="number" min="0.5" max="10" step="0.5" /></label>
@@ -1180,6 +1237,12 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
 .jctl .num { width: 110px; }
 .jf { width: auto; padding: 4px 8px; }
 .bt, .preds { display: grid; gap: 12px; }
+.preds > * { min-width: 0; }
+.ah-side { margin-top: 10px; min-width: 0; }
+.ah-side .table-wrap { overflow-x: auto; }
+.ah-side td .muted { font-size: 12px; }
+.ah-side tr.sug td { background: color-mix(in srgb, var(--gold, #d4a017) 12%, transparent); }
+.ah-side tr.val td:first-child b { color: var(--success); }
 .bt-form { display: grid; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }

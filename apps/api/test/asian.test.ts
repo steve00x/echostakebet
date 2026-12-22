@@ -5,7 +5,7 @@ import { Agent } from '../../agent/src/agent.ts';
 import { mockAdapter } from '../../agent/src/adapters/mock.ts';
 import { all } from '../src/db.ts';
 import {
-  asianValue, DEFAULT_ASIAN, fairOddsOf, fitGoalModel, handicapCoefs, modelFor, modelGap, totalCoefs, withEquivalents,
+  asianLines, asianValue, DEFAULT_ASIAN, fairOddsOf, fitGoalModel, handicapCoefs, modelFor, modelGap, totalCoefs, withEquivalents,
 } from '../src/services/multibook/asian.ts';
 import { fromCanonical, mergeFixtures, type CanonicalFixture } from '../src/services/multibook/normalize.ts';
 import { arb, toBets } from '../src/services/multibook/strategy.ts';
@@ -190,5 +190,96 @@ describe('equivalent markets in surebets', () => {
     expect((await api('GET', '/bot')).json().settings.strategies.asian).toMatchObject({ references: ['pinnacle', 'bet365'], minEvPct: 3, modelExtraEvPct: 2, maxLine: 2.5 });
     expect((await api('PUT', '/bot/settings', { mode: 'asian', strategies: { asian: { minEvPct: 4, totals: false } } })).json().settings).toMatchObject({ mode: 'asian', strategies: { asian: { minEvPct: 4, totals: false } } });
     expect((await api('PUT', '/bot/settings', { strategies: { asian: { references: ['betika'] } } })).statusCode).toBe(400);
+  });
+});
+
+describe('protection lines', () => {
+  // Pinnacle: a heavy home favourite (1.30 to win), goal line 2.5 at evens-ish.
+  const pinHeavy = () => [x12(1.3, 5.6, 10.5), two('totals', 2.5, ['over', 1.75], ['under', 2.15])];
+  const pinEven = () => [x12(2.6, 3.2, 2.8), two('totals', 2.5, ['over', 2.05], ['under', 1.82])];
+  const model = (m: CanonicalFixture['markets']) => modelFor(fromCanonical([fixture(m)], 'pinnacle', 'p')[0]!, 'pinnacle')!;
+  const fairAt = (mm: ReturnType<typeof model>, line: number, side: 'home' | 'away') => fairOddsOf(handicapCoefs(mm, line, side));
+  const cfg = { ...DEFAULT_ASIAN, references: ['pinnacle'], applyTax: false, lines: 'protection' as const };
+
+  it('reads double chance and grades it', async () => {
+    const { sportybetToCanonical, namedMarket } = await import('../src/services/multibook/readers.ts');
+    const { grade } = await import('../src/services/multibook/settle.ts');
+    const ev = (outs: [string, string][]) => [{ eventId: 'sr:match:1', estimateStartTime: Date.now() + 3600e3, homeTeamName: 'A', awayTeamName: 'B',
+      markets: [{ id: '10', specifier: null, outcomes: outs.map(([id, desc], i) => ({ id, desc, odds: String(1.2 + i / 10), isActive: 1 })) }] }];
+    expect(sportybetToCanonical(ev([['9', 'Home or Draw'], ['10', 'Home or Away'], ['11', 'Draw or Away']]) as never)[0]!.markets)
+      .toEqual([{ type: 'dc', outcomes: [{ key: '1x', odds: 1.2, active: true }, { key: '12', odds: 1.3, active: true }, { key: 'x2', odds: 1.4, active: true }] }]);
+    expect(sportybetToCanonical(ev([['9', '1X'], ['10', '12'], ['11', 'X2']]) as never)[0]!.markets[0]!.type).toBe('dc');
+    // Labels that don't match the numbers: dropped rather than guessed.
+    expect(sportybetToCanonical(ev([['9', 'Draw or Away'], ['10', 'Home or Away'], ['11', 'Home or Draw']]) as never)).toEqual([]);
+    expect(namedMarket('Double Chance', [{ key: '1X', odds: 1.3 }, { key: '12', odds: 1.25 }, { key: 'X2', odds: 1.9 }])).toEqual([
+      { type: 'dc', outcomes: [{ key: '1x', odds: 1.3 }, { key: '12', odds: 1.25 }, { key: 'x2', odds: 1.9 }] }]);
+    expect(grade('dc|fulltime|0', '1x', 1, 1)).toBe('won');
+    expect(grade('dc|fulltime|0', 'x2', 2, 1)).toBe('lost');
+    expect(grade('dc|fulltime|0', '12', 0, 0)).toBe('lost');
+  });
+
+  it('keeps only 0, +0.25, +0.5, and −1 for a heavy favourite, and takes double chance when it pays more', () => {
+    const mm = model(pinHeavy());
+    const up = (l: number, s: 'home' | 'away') => Math.round(fairAt(mm, l, s) * 1.15 * 100) / 100;
+    const fixtures = mergeFixtures([
+      fromCanonical([fixture(pinHeavy())], 'pinnacle', 'p'),
+      fromCanonical([fixture([
+        two('ah', -1, ['home', up(-1, 'home')], ['away', 1.2]), // heavy favourite −1: kept
+        two('ah', -1.5, ['home', up(-1.5, 'home')], ['away', 1.2]), // not a protection line
+        // The home line −0.25: the favourite's −0.25 isn't kept, the other side (away +0.25) is.
+        two('ah', -0.25, ['home', up(-0.25, 'home')], ['away', up(-0.25, 'away')]),
+        // Away +0.5 is double chance X2: Betika's handicap price is lower than its double chance.
+        two('ah', -0.5, ['home', 1.2], ['away', Math.round(fairAt(mm, -0.5, 'away') * 1.05 * 100) / 100]),
+        { type: 'dc', outcomes: [{ key: '1x', odds: 1.01 }, { key: '12', odds: 1.1 }, { key: 'x2', odds: up(-0.5, 'away') }] },
+      ])], 'betika', 'b'),
+    ]);
+    const picks = asianValue(fixtures, cfg, ['betika', 'pinnacle'], NO_TAX);
+    expect(picks.map((p) => `${p.marketKey} ${p.outcome}`).sort()).toEqual(['ah|fulltime|-0.25 away', 'ah|fulltime|-0.5 away', 'ah|fulltime|-1 home']);
+    const dc = picks.find((p) => p.marketKey === 'ah|fulltime|-0.5')!;
+    expect(dc).toMatchObject({ odds: up(-0.5, 'away'), via: { marketKey: 'dc|fulltime|0', marketType: 'dc', outcome: 'x2' }, note: 'double chance: wins on a win or a draw' });
+    expect(picks.find((p) => p.line === -1)!.note).toBe('wins if they win by 2+; stake back on a 1-goal win');
+    // The bet goes on the double chance market.
+    expect(toBets({ mode: 'asian', picks: [dc] }, () => 50)[0]).toMatchObject({ marketKey: 'dc|fulltime|0', marketType: 'dc', outcome: 'x2', line: 0 });
+    // With every line, −1.5 and the favourite's −0.25 come back too.
+    expect(asianValue(fixtures, { ...cfg, lines: 'all' }, ['betika', 'pinnacle'], NO_TAX).length).toBe(5);
+  });
+
+  it('shows every line\'s pay-out per result and suggests the line that suits the match', () => {
+    const fixtures = mergeFixtures([
+      fromCanonical([fixture(pinHeavy())], 'pinnacle', 'p'),
+      fromCanonical([fixture([x12(1.33, 5, 9), two('ah', -1, ['home', 1.95], ['away', 1.85]), { type: 'dnb', outcomes: [{ key: '1', odds: 1.07 }, { key: '2', odds: 7 }] },
+        two('ah', -0.25, ['home', 1.02], ['away', 4.6])])], 'betika', 'b'),
+    ]);
+    const [m] = asianLines(fixtures, cfg, ['betika', 'pinnacle'], NO_TAX);
+    expect(m).toMatchObject({ shape: 'heavy', winOdds: { home: 1.3, away: 10.5 } });
+    expect(m!.chances.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 2);
+    const home = m!.sides.find((s) => s.side === 'home')!;
+    const row = (l: number, side = home) => side.lines.find((x) => x.line === l)!;
+    expect(home).toMatchObject({ favourite: true, suggested: -1 });
+    // −1 at 1.95: 2+ goals pays, a 1-goal win refunds, anything else loses.
+    expect(row(-1)).toMatchObject({ best: { bookId: 'betika', odds: 1.95 }, pays: [1.95, 1, 0, 0, 0] });
+    // −0.5 is the 1X2 win price, and 0 is Betika's draw no bet.
+    expect(row(-0.5).best).toMatchObject({ odds: 1.33, via: { marketType: '1x2', outcome: '1' } });
+    expect(row(0)).toMatchObject({ best: { odds: 1.07, via: { marketType: 'dnb' } }, pays: [1.07, 1.07, 1, 0, 0] });
+    const away = m!.sides.find((s) => s.side === 'away')!;
+    // Away +0.25 at 4.60: a draw is a half-win.
+    expect(row(0.25, away)).toMatchObject({ best: { odds: 4.6 }, pays: [4.6, 4.6, 2.8, 0, 0] });
+    expect(row(-0.75, away).pays).toBeNull();
+    expect(away.why).toMatch(/double chance/);
+    expect(row(-1).evPct).toBeCloseTo((((1 - handicapCoefs(model(pinHeavy()), -1, 'home').B) / fairAt(model(pinHeavy()), -1, 'home')) * 1.95 + handicapCoefs(model(pinHeavy()), -1, 'home').B - 1) * 100, 1);
+    // An even match: draw no bet for the side with the better edge.
+    const [e] = asianLines(mergeFixtures([fromCanonical([fixture(pinEven())], 'pinnacle', 'p'),
+      fromCanonical([fixture([{ type: 'dnb', outcomes: [{ key: '1', odds: 2.0 }, { key: '2', odds: 1.75 }] }])], 'betika', 'b')]), cfg, ['betika', 'pinnacle'], NO_TAX);
+    expect(e!.shape).toBe('even');
+    expect(e!.sides.find((s) => s.side === 'home')!.suggested).toBe(0);
+  });
+
+  it('serves the lines and takes the new settings', async () => {
+    const t = await makeApp();
+    const u = await registerUser(t, '0788200003');
+    const api = (method: string, url: string, payload?: unknown) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${u.token}` }, payload: payload as object });
+    expect((await api('GET', '/bot/asian/lines')).json()).toMatchObject({ matches: [], heavyFavouriteOdds: 1.35 });
+    expect((await api('PUT', '/bot/settings', { strategies: { asian: { lines: 'protection', heavyFavouriteOdds: 1.3 } } })).json().settings.strategies.asian).toMatchObject({ lines: 'protection', heavyFavouriteOdds: 1.3 });
+    expect((await api('PUT', '/bot/settings', { strategies: { asian: { lines: 'some' } } })).statusCode).toBe(400);
   });
 });

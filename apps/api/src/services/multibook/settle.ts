@@ -67,6 +67,8 @@ export function grade(marketKey: string, outcome: string, h: number, a: number):
     case 'ah':
       // The line is the home side's handicap.
       return o === 'home' || o === '1' ? lineResult((l) => d + l, line) : o === 'away' || o === '2' ? lineResult((l) => -(d + l), line) : null;
+    case 'dc':
+      return o === '1x' ? wl(d >= 0) : o === 'x2' ? wl(d <= 0) : o === '12' ? wl(d !== 0) : null;
     case 'btts': case 'bothteamsscore':
       return o === 'yes' ? wl(h > 0 && a > 0) : o === 'no' ? wl(!(h > 0 && a > 0)) : null;
     default:
