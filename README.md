@@ -19,6 +19,9 @@ Production-style single server:
 npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 ```
 
+**Your own server (24/7, HTTPS, backups, one-command updates):** see [deploy/README.md](deploy/README.md).
+One script sets up a fresh Ubuntu 24.04 server: `sudo bash deploy/setup.sh your-domain.co.ke`.
+
 ## Bet Bot (multi-bookmaker bot) and the sportsbook switch
 
 EchoStake also runs **Bet Bot**: each user's own bot across Kenyan bookmakers. Users pick their

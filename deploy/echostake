@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Day-to-day server commands. Installed as /usr/local/bin/echostake by setup.sh.
+#   echostake status    is everything running? last backup, disk, memory
+#   echostake update    get the latest code, rebuild, restart (backs up the database first)
+#   echostake logs      the site's recent log (add -f to follow)
+#   echostake agent-logs  the odds readers' recent log
+#   echostake restart   restart the site (after changing apps/api/.env)
+#   echostake backup    back up the database now
+#   echostake restore <backup file>   put a backup back (the current database is kept aside first)
+#   echostake make-admin <phone>      make a registered, verified number an admin (CEO)
+#   echostake readers   turn on the odds readers (asks for the agent token without showing it)
+set -euo pipefail
+DATA_DIR=/var/lib/echostake
+APP_DIR="$(systemctl show -p WorkingDirectory --value echostake.service 2>/dev/null | sed 's#/apps/api$##')"
+[[ -n "$APP_DIR" && -d "$APP_DIR" ]] || { echo "echostake.service isn't installed: run deploy/setup.sh first." >&2; exit 1; }
+need_root() { [[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo echostake $1" >&2; exit 1; }; }
+health() { curl -fsS -m 5 http://127.0.0.1:4000/api/v1/health >/dev/null 2>&1; }
+# Up to a minute for the site to answer, then 10 seconds more to be sure it stays up.
+wait_health() { for _ in $(seq 1 30); do health && break; sleep 2; done; health || return 1; sleep 10; health; }
+as_app() { sudo -u echostake -H bash -c "cd '$APP_DIR' && $1"; }
+
+backup_now() {
+  local f; f="$DATA_DIR/backups/manual-$(date +%Y%m%d-%H%M%S).db"
+  sudo -u echostake sqlite3 "$DATA_DIR/echostake.db" ".backup '$f'"
+  echo "Database backed up to $f"
+  # Keep the 10 newest manual backups (the site keeps its own daily ones).
+  find "$DATA_DIR/backups" -maxdepth 1 -name 'manual-*.db' -printf '%T@ %p\n' | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r rm -f
+}
+
+case "${1:-status}" in
+  status)
+    for s in echostake echostake-agent caddy echostake-offsite.timer; do
+      printf '%-24s %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"
+    done
+    if health; then echo "Site answers:            yes"; else echo "Site answers:            NO (see: echostake logs)"; fi
+    last=$(ls -t "$DATA_DIR"/backups/*.db* 2>/dev/null | head -1 || true)
+    if [[ -n "$last" ]]; then echo "Last backup:             $(date -r "$last" '+%Y-%m-%d %H:%M') $(basename "$last")"
+    else echo "Last backup:             none yet"; fi
+    echo "Database size:           $(du -h "$DATA_DIR/echostake.db" 2>/dev/null | cut -f1)"
+    echo "Disk free:               $(df -h --output=avail "$DATA_DIR" | tail -1 | tr -d ' ')"
+    echo "Memory free:             $(free -h | awk '/^Mem/ {print $7}')"
+    echo "Code version:            $(git -C "$APP_DIR" log -1 --format='%h %cd %s' --date=short)"
+    ;;
+  update)
+    need_root update
+    echo "Backing up the database first..."; backup_now
+    before=$(git -C "$APP_DIR" rev-parse HEAD)
+    as_app "git pull --ff-only"
+    after=$(git -C "$APP_DIR" rev-parse HEAD)
+    if [[ "$after" == "$before" ]]; then echo "Already on the latest version."; exit 0; fi
+    echo "Building $(git -C "$APP_DIR" log -1 --format='%h %s')..."
+    # Reinstall packages only when they changed (the running site keeps working meanwhile).
+    if ! git -C "$APP_DIR" diff --quiet "$before" "$after" -- package-lock.json; then as_app "npm ci --no-audit --no-fund"; fi
+    as_app "npm run build"
+    systemctl restart echostake
+    if wait_health; then
+      systemctl is-enabled --quiet echostake-agent 2>/dev/null && systemctl restart echostake-agent
+      echo "Updated to $(git -C "$APP_DIR" log -1 --format='%h %s') and running."
+    else
+      echo "The new version didn't start. Going back to ${before:0:7}..." >&2
+      systemctl stop echostake
+      as_app "git reset -q --hard $before"
+      if ! git -C "$APP_DIR" diff --quiet "$before" "$after" -- package-lock.json; then as_app "npm ci --no-audit --no-fund"; fi
+      as_app "npm run build"
+      systemctl start echostake
+      if wait_health; then echo "Back on the previous version, and the site is running." >&2
+      else echo "The previous version isn't answering either. Check: echostake logs" >&2; fi
+      echo "The broken version is still on GitHub: fix it there, then run update again. Why it failed: echostake logs" >&2
+      exit 1
+    fi
+    ;;
+  logs) shift; journalctl -u echostake -n 200 --no-pager "$@" ;;
+  agent-logs) shift; journalctl -u echostake-agent -n 200 --no-pager "$@" ;;
+  restart) need_root restart; systemctl restart echostake; sleep 3; health && echo "Restarted and running." || echo "Not answering yet: echostake logs" ;;
+  backup) need_root backup; backup_now ;;
+  restore)
+    need_root restore
+    src="${2:-}"
+    [[ -f "$src" ]] || { echo "Usage: sudo echostake restore /var/lib/echostake/backups/<file>.db   (list: ls -lt /var/lib/echostake/backups)" >&2; exit 1; }
+    [[ "$(sqlite3 "$src" 'PRAGMA integrity_check;' 2>/dev/null)" == "ok" ]] || { echo "$src isn't a healthy database backup." >&2; exit 1; }
+    read -r -p "Put back $src? Everything since that backup is lost (the current database is kept aside). Type yes: " ok
+    [[ "$ok" == "yes" ]] || { echo "Nothing changed."; exit 1; }
+    systemctl stop echostake-agent echostake
+    aside="$DATA_DIR/backups/before-restore-$(date +%Y%m%d-%H%M%S).db"
+    sqlite3 "$DATA_DIR/echostake.db" ".backup '$aside'"
+    rm -f "$DATA_DIR/echostake.db-wal" "$DATA_DIR/echostake.db-shm"
+    install -o echostake -g echostake -m 640 "$src" "$DATA_DIR/echostake.db"
+    systemctl start echostake
+    if wait_health; then echo "Restored. The database from before is at $aside"
+    else echo "Restored, but the site isn't answering: echostake logs" >&2; fi
+    systemctl is-enabled --quiet echostake-agent 2>/dev/null && systemctl start echostake-agent
+    ;;
+  make-admin)
+    need_root make-admin; shift
+    sudo -u echostake -H bash -c "cd '$APP_DIR/apps/api' && node --env-file=.env src/make-admin-cli.ts $(printf '%q ' "$@")"
+    ;;
+  readers)
+    need_root readers
+    envf="$APP_DIR/apps/agent/.env"
+    echo "On the site: log in as admin -> Bet Bot -> Settings -> Agents -> add one named \"server readers\" and copy its token."
+    read -r -s -p "Paste the agent token (it won't show): " token; echo
+    [[ "$token" =~ ^[A-Za-z0-9._-]{20,200}$ ]] || { echo "That doesn't look like an agent token. Nothing changed." >&2; exit 1; }
+    read -r -p "Bookmakers to read [betika,sportpesa,sportybet]: " sites
+    sites="${sites:-betika,sportpesa,sportybet}"
+    [[ "$sites" =~ ^[a-z0-9,]+$ ]] || { echo "Use names like betika,sportpesa. Nothing changed." >&2; exit 1; }
+    umask 077
+    printf 'ECHOSTAKE_URL=http://127.0.0.1:4000\nECHOSTAKE_AGENT_TOKEN=%s\nAGENT_READERS=%s\n' "$token" "$sites" > "$envf"
+    chown echostake:echostake "$envf"; chmod 600 "$envf"
+    systemctl enable --quiet echostake-agent; systemctl restart echostake-agent
+    echo "Readers on. In a minute, check: echostake agent-logs"
+    ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

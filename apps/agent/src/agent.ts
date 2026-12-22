@@ -205,6 +205,7 @@ async function main(): Promise<void> {
   let lastOdds = 0;
   let stop = false;
   process.once('SIGINT', () => { stop = true; });
+  process.once('SIGTERM', () => { stop = true; });
   while (!stop) {
     try {
       if (Date.now() - lastOdds > oddsEvery) { await agent.pushOdds(); lastOdds = Date.now(); }

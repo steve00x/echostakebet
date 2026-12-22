@@ -248,4 +248,6 @@ const shutdown = async () => {
   process.exit(0);
 };
 process.on('SIGINT', shutdown);
+// systemd and other service managers stop programs with SIGTERM.
+process.on('SIGTERM', shutdown);
 process.on('SIGTERM', shutdown);

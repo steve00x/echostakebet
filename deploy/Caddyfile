@@ -1,0 +1,11 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself.
+__DOMAIN__, www.__DOMAIN__ {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4000
+	log {
+		output file /var/log/caddy/echostake.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}
