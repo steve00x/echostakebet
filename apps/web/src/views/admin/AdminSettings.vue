@@ -197,6 +197,7 @@ function reset() {
         <span><strong>Use Daraja</strong><span class="muted small">STK prompts, automatic payouts and Safaricom checks. Off = nothing is sent to Safaricom: players send money to the number below, and withdrawals wait for you to send them from the business phone and enter the M-PESA code.</span></span>
         <span class="switch"><input v-model="form.darajaEnabled" type="checkbox" aria-label="Use Daraja" /><span /></span>
       </label>
+      <div v-if="ui.config.payments.simulatorLocked" class="alert alert-info small">This server has no Daraja keys (MPESA_MODE=simulated), so Daraja stays off whatever this switch says: players send money to the number below and you send withdrawals from the business phone. The simulator is off on a live server.</div>
       <div v-if="form.darajaEnabled === false && !form.smsDepositsEnabled" class="alert alert-warn small">Daraja is off and SMS deposits are off: players have no way to deposit. Turn on "Read deposits from SMS" below.</div>
       <div class="grid">
         <div class="field">

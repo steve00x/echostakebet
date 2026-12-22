@@ -12,7 +12,7 @@ import { audit } from './users.ts';
 import { getSettings } from './settings.ts';
 import { formatKES, toCents } from '../../../../packages/shared/money.ts';
 import { localPhone, normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
-import { b2cFailureMessage, type B2CResult, type PaymentProvider } from './payments.ts';
+import { b2cFailureMessage, darajaOn, type B2CResult, type PaymentProvider } from './payments.ts';
 
 export const PAYOUT_LIMITS = { minKes: 10, maxKes: 150_000 };
 const EAT = 3 * 3600_000;
@@ -32,7 +32,7 @@ export async function sendPayout(
   now = Date.now(),
 ) {
   const s = getSettings(db);
-  if (!s.darajaEnabled) throw conflict('DARAJA_OFF', "Daraja is switched off in Settings, so money can't be sent from here. Send it from the business phone instead.");
+  if (!darajaOn(db)) throw conflict('DARAJA_OFF', "Daraja is switched off in Settings, so money can't be sent from here. Send it from the business phone instead.");
   if (s.adminPayoutDailyKes <= 0) throw forbidden('PAYOUTS_OFF', 'Admin payouts are turned off in Settings');
   const phone = normalizeKenyanPhone(input.phone);
   if (!phone) throw badRequest('INVALID_PHONE', 'Enter a valid Safaricom number, e.g. 0712345678');
@@ -108,7 +108,7 @@ function takeWaiting(db: DB, id: number, adminId: number) {
 /** A second admin (CEO or Director) approves a big payout: it is sent now. */
 export async function approvePayout(db: DB, provider: PaymentProvider, id: number, adminId: number, input: { password: string; code?: string }, ip: string | null, now = Date.now()) {
   takeWaiting(db, id, adminId);
-  if (!getSettings(db).darajaEnabled) throw conflict('DARAJA_OFF', 'Daraja is switched off in Settings. Turn it on to send this payout, or turn it down.');
+  if (!darajaOn(db)) throw conflict('DARAJA_OFF', 'Daraja is switched off in Settings. Turn it on to send this payout, or turn it down.');
   await confirmAdmin(db, adminId, input.password, input.code, ip, now);
   const changed = run(db, "UPDATE admin_payouts SET approval = 'approved', approved_by = ?, approved_at = ? WHERE id = ? AND approval = 'waiting'", adminId, now, id);
   if (changed.changes !== 1) throw conflict('ALREADY_DECIDED', 'Someone else just decided this payout');

@@ -9,6 +9,7 @@
 #   echostake restore <backup file>   put a backup back (the current database is kept aside first)
 #   echostake make-admin <phone>      make a registered, verified number an admin (CEO)
 #   echostake readers   turn on the odds readers (asks for the agent token without showing it)
+#   echostake sms-url   the address the business phone forwards M-PESA SMS to (keep it private)
 set -euo pipefail
 DATA_DIR=/var/lib/echostake
 APP_DIR="$(systemctl show -p WorkingDirectory --value echostake.service 2>/dev/null | sed 's#/apps/api$##')"
@@ -109,5 +110,15 @@ case "${1:-status}" in
     systemctl enable --quiet echostake-agent; systemctl restart echostake-agent
     echo "Readers on. In a minute, check: echostake agent-logs"
     ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  sms-url)
+    need_root sms-url
+    secret=$(sed -n 's/^SMS_WEBHOOK_SECRET=//p' "$APP_DIR/apps/api/.env" | tr -d '"'"'"' ')
+    base=$(sed -n 's/^PUBLIC_BASE_URL=//p' "$APP_DIR/apps/api/.env" | tr -d '"'"'"' ')
+    [[ ${#secret} -ge 16 ]] || { echo "SMS_WEBHOOK_SECRET isn't set (32+ characters) in apps/api/.env." >&2; exit 1; }
+    echo "Forward M-PESA \"money received\" SMS (sender MPESA only) to this address, as JSON {\"from\": sender, \"text\": message}:"
+    echo "  $base/api/v1/payments/sms/$secret"
+    echo "Keep it private: anyone with it could post fake messages. To change it, put a new random value in"
+    echo "SMS_WEBHOOK_SECRET (openssl rand -hex 24), run: sudo echostake restart, and update the phone's app."
+    ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

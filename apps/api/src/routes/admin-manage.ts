@@ -22,7 +22,7 @@ import { broadcast, listBroadcasts } from '../services/notifications.ts';
 import { getSettings, settingsSchema, updateSettings } from '../services/settings.ts';
 import { backupNow, backupStatus } from '../services/backup.ts';
 import { assignUnmatched, confirmC2B, paybillRegistration, paybillTestProblem, registerPaybill, unmatchedPayments } from '../services/paybill.ts';
-import { DarajaMpesa } from '../services/payments.ts';
+import { DarajaMpesa, simulatorLocked } from '../services/payments.ts';
 import { config, missingDarajaConfig, missingSmsConfig } from '../config.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -408,6 +408,7 @@ export function adminManageRoutes(app: FastifyInstance, ctx: AppContext): void {
         throw badRequest('PAYBILL_SIMULATE_FAILED', e instanceof Error ? e.message : 'Simulation failed');
       }
     }
+    if (simulatorLocked()) throw badRequest('LIVE', 'The simulator is off on a live server: real M-Pesa only.');
     const transId = `SIM${Date.now().toString(36).toUpperCase()}`;
     const r = confirmC2B(db, { TransID: transId, TransAmount: b.amount, BillRefNumber: b.account, MSISDN: '2547****000', FirstName: 'TEST' });
     audit(db, adminId, 'paybill_simulated', b, req.ip);

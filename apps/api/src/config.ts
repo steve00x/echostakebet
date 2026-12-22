@@ -85,6 +85,8 @@ export const config = {
   c2bAutoRegister: env.MPESA_C2B_AUTO_REGISTER !== 'false',
   /** Admins must use two-step login (authenticator app) to reach the admin area. */
   admin2faRequired: env.ADMIN_2FA_REQUIRED !== 'false',
+  /** A demo server may keep the M-Pesa simulator in production (anyone can then make wallet money). */
+  allowSimulatedPayments: env.ALLOW_SIMULATED_PAYMENTS === 'true',
   /** Daily database backups. BACKUP_COPY_DIR is an optional second place (e.g. a synced cloud folder). */
   backup: {
     dir: env.BACKUP_DIR ?? 'data/backups',

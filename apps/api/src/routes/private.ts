@@ -28,7 +28,7 @@ import { userStats } from '../services/stats.ts';
 import { addFavorite, feed, listFavorites, removeFavorite } from '../services/favorites.ts';
 import { listNotifications, markRead, unreadCount } from '../services/notifications.ts';
 import {
-  getPayment, handleB2CResult, handleB2CTimeout, handleStkCallback, initiateDeposit, initiateWithdrawal, listPayments, simulateStkResponse,
+  getPayment, handleB2CResult, handleB2CTimeout, handleStkCallback, initiateDeposit, initiateWithdrawal, listPayments, simulateStkResponse, simulatorLocked,
   type B2CResult, type StkCallback,
 } from '../services/payments.ts';
 import { normalizeKenyanPhone } from '../../../../packages/shared/phone.ts';
@@ -378,7 +378,7 @@ export function privateRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // Simulator only: stands in for the customer answering the STK prompt on their phone.
   app.post('/payments/simulator/stk/:ref', async (req) => {
-    if (!ctx.payments.simulated) throw notFound();
+    if (!ctx.payments.simulated || simulatorLocked()) throw notFound();
     const userId = await requireUser(req);
     const { ref } = parse(z.object({ ref: z.string().max(80) }), req.params);
     const { approve } = parse(z.object({ approve: z.boolean() }), req.body);

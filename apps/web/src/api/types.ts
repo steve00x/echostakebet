@@ -152,7 +152,7 @@ export interface UserStats {
 export interface PublicConfig {
   tax: { excise: number; wht: number };
   stake: { min: number; max: number; maxSelections: number; maxPayout: number };
-  payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean; paybill?: string | null;
+  payments: { depositMinKes: number; depositMaxKes: number; withdrawMinKes: number; withdrawMaxKes: number; simulated: boolean; simulatorLocked?: boolean; paybill?: string | null;
     /** False when Daraja is switched off: no STK prompt, players send money to sendTo instead. */
     daraja?: boolean;
     sendTo?: { type: 'phone' | 'till' | 'paybill'; number: string; name: string | null } | null };

@@ -67,11 +67,9 @@ Fill in `ADMIN_PHONES`, company details, and the Bet Bot keys you use (`THE_ODDS
 `ODDSPAPI_API_KEY`, `TELEGRAM_BOT_TOKEN`). Save (Ctrl+O, Enter, Ctrl+X), then run `sudo echostake restart`.
 Everything else you can set is listed in `apps/api/.env.example`.
 
-**Before you open the site to the public:**
-- Set up SMS (`SMS_PROVIDER=africastalking` with your Africa's Talking keys). Until then, sign-up codes are
-  shown on screen, so anyone can register any number.
-- Payments stay simulated (`MPESA_MODE=simulated`) until you have a BCLB licence and Safaricom Daraja keys
-  (see the main README).
+**Before you open the site to the public:** set up SMS (`SMS_PROVIDER=africastalking` with your Africa's
+Talking keys). Until then, sign-up codes are shown on screen, so anyone can register any number. Payments
+are step 8.
 
 ## 6. Your admin account
 
@@ -101,7 +99,34 @@ If a bookmaker answers "blocked", the server isn't seen as being in Kenya: remov
 The server only reads public odds. It never logs into anyone's bookmaker account: users' bets are still
 placed by their own agent on their own computer.
 
-## 8. Backups
+## 8. Payments (M-Pesa to your business number)
+
+The site uses its existing payment method: players send money to your business phone number, Till or
+Paybill, and the phone that receives it forwards the M-PESA SMS to the site, which credits the player's
+wallet. Players buy Bet Bot tokens from that wallet. No Daraja keys needed. On this server the M-Pesa
+simulator is always off, so nobody can make money for free.
+
+1. **Admin → Settings → M-PESA:** enter your number type (phone, Till or Paybill), the number, and the
+   name M-PESA shows, and turn on **Read deposits from SMS**. (The "Use Daraja" switch has no effect until
+   you add Daraja keys.)
+2. **On the business phone,** install an SMS-forwarding app that can post to a web address, give it SMS
+   permission only, and add one rule: sender `MPESA` only, to the address from
+
+   ```bash
+   sudo echostake sms-url
+   ```
+
+   as JSON `{"from": "%sender%", "text": "%text%"}` (use the app's own names for sender and message).
+3. **Test:** send KES 10 from another registered number. It should appear in the player's wallet within
+   seconds, and under **Admin → Payments → SMS deposits**. Payments from numbers that don't match a player
+   wait there for you to assign; you can also paste an M-PESA message the phone missed.
+4. **Withdrawals** wait in **Admin → Payout queue**: send each from the business phone, then enter the
+   M-PESA code. Set the hours you send them in Settings (players see them).
+
+Keep the business phone charged, online and unlocked by the SMS app's rules: if it's off, deposits wait
+until it's back (or until you paste the messages in).
+
+## 9. Backups
 
 - The site backs up its database by itself to `/var/lib/echostake/backups` (the last 14 kept), and
   `echostake update` makes one before every update.
@@ -135,6 +160,7 @@ placed by their own agent on their own computer.
 | `sudo echostake restore <file>` | Put a backup back |
 | `sudo echostake make-admin <phone>` | Make a number an admin (`--role=director` etc.) |
 | `sudo echostake readers` | Set or change the odds readers |
+| `sudo echostake sms-url` | The address the business phone forwards M-PESA SMS to |
 
 ## Security, in short
 
@@ -150,6 +176,7 @@ placed by their own agent on their own computer.
 
 The kit was run end to end on a fresh Ubuntu 24.04 machine with systemd: setup (twice), HTTPS through
 Caddy (with a test certificate), restart after a crash, clean stops, a good update, a broken update going
-back by itself, the off-server copy, restore, `make-admin`, and the odds readers sharing SportyBet's prices.
+back by itself, the off-server copy, restore, `make-admin`, the odds readers sharing SportyBet's prices, and (in the test suite) a live server
+refusing the simulator while an M-PESA SMS credits a player who then buys tokens.
 Not tested there: downloading Node.js from NodeSource and Caddy from its own repository (that test machine
 couldn't reach them; a normal server can), and a real certificate (needs a real domain).
