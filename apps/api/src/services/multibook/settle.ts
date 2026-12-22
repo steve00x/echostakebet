@@ -24,6 +24,10 @@ export interface FinalScore {
   homeGoals: number; awayGoals: number; source: string;
   /** The final score when the match went on, e.g. "3-2 after extra time" or "6-3 (penalties 4-1)". */
   final?: string;
+  /** 'football' when missing. Basketball: homeGoals/awayGoals are the final points, overtime included. */
+  sport?: string;
+  /** Basketball: the score after regular time, when it is known for sure (what 1X2 and regular totals settle on). */
+  regular?: [number, number];
 }
 
 /** Waiting this long after kick-off before looking for a result. */
@@ -44,7 +48,8 @@ function lineResult(x: (line: number) => number, line: number): JournalResult {
 /** The result of one pick from the final score, or null if this market isn't graded automatically. */
 export function grade(marketKey: string, outcome: string, h: number, a: number): JournalResult | null {
   const [type = '', period = 'fulltime', lineText = '0'] = marketKey.split('|');
-  if (period !== 'fulltime') return null;
+  // 'regular' (basketball without overtime) is graded on the regular-time score the caller passes.
+  if (period !== 'fulltime' && period !== 'regular') return null;
   const line = Number(lineText);
   const d = h - a;
   const o = outcome.toLowerCase();
@@ -69,6 +74,7 @@ export function grade(marketKey: string, outcome: string, h: number, a: number):
 
 /** Finished real matches on this site: from its odds feed, or its Kenyan leagues with a confirmed score. */
 export function siteScores(db: DB, from: number, to: number): FinalScore[] {
+  // The site's own matches are football.
   return all(db, `SELECT home, away, start_time, home_score, away_score FROM matches WHERE status = 'finished' AND voided = 0
     AND (external_id IS NOT NULL OR source = 'local') AND start_time BETWEEN ? AND ?`, from, to)
     .map((r) => ({ home: String(r.home), away: String(r.away), startTime: new Date(Number(r.start_time)).toISOString(), homeGoals: Number(r.home_score), awayGoals: Number(r.away_score), source: 'site' }));
@@ -84,7 +90,10 @@ export function toaScores(list: unknown): FinalScore[] {
     const h = g(e.home_team);
     const a = g(e.away_team);
     if (h === null || a === null) continue;
-    out.push({ home: e.home_team, away: e.away_team, startTime: e.commence_time, homeGoals: h, awayGoals: a, source: 'the-odds-api' });
+    // US-style scores include overtime; the regular-time score isn't given, so only full-time bets settle from them.
+    const sk = String((e as { sport_key?: string }).sport_key ?? '');
+    out.push({ home: e.home_team, away: e.away_team, startTime: e.commence_time, homeGoals: h, awayGoals: a, source: 'the-odds-api',
+      ...(sk.startsWith('basketball') ? { sport: 'basketball' } : {}) });
   }
   return out;
 }
@@ -100,18 +109,51 @@ const SPORTY_UA = 'EchoStakeOddsReader/1.0 (odds comparison; reads public result
 const SPORTY_EVERY_MS = 3600e3;
 const SPORTY_SPORTS = [{ id: 'sr:sport:1', football: true }, { id: 'sr:sport:2', football: false }];
 
-interface SportyEvent { estimateStartTime: number; status: number; matchStatus: string; homeTeamName: string; awayTeamName: string; setScore?: string; gameScore?: string[] | null }
+interface SportyEvent {
+  estimateStartTime: number; status: number; matchStatus: string; homeTeamName: string; awayTeamName: string; setScore?: string; gameScore?: string[] | null;
+  sport?: { category?: { name?: string; tournament?: { name?: string } } };
+}
 const pair = (x: string | undefined): [number, number] | null => {
   const m = /^(\d+):(\d+)$/.exec(String(x ?? '').trim());
   return m ? [Number(m[1]), Number(m[2])] : null;
 };
+
+// Basketball, checked from here (Dec 2026): setScore is the final score with overtime; gameScore lists the
+// periods: 4 quarters, or 2 halves in US college (NCAA) men's games, then one per overtime.
+// e.g. "96:86" with ["29:20","17:23","20:23","15:15","15:5"]: 81-81 after regular time, then overtime.
+function basketballScore(e: SportyEvent, set: [number, number]): Pick<FinalScore, 'regular' | 'final'> {
+  const periods = (e.gameScore ?? []).map(pair);
+  if (!periods.length || !periods.every(Boolean)) return {};
+  const p = periods as [number, number][];
+  const where = `${e.sport?.category?.name ?? ''} ${e.sport?.category?.tournament?.name ?? ''}`;
+  const reg = /\bNCAA\b/i.test(where) && !/women/i.test(where) ? 2 : 4;
+  const add = (list: [number, number][]) => list.reduce((x, y) => [x[0] + y[0], x[1] + y[1]] as [number, number], [0, 0] as [number, number]);
+  // The periods must add up to the final score, or they can't be trusted.
+  const sum = add(p);
+  if (sum[0] !== set[0] || sum[1] !== set[1]) return {};
+  if (p.length === reg || (reg === 4 && p.length === 2)) return { regular: set };
+  if (p.length > reg) {
+    const regular = add(p.slice(0, reg));
+    // Overtime only follows a tie.
+    if (regular[0] !== regular[1]) return {};
+    return { regular, final: `${set[0]}-${set[1]} after overtime` };
+  }
+  return {};
+}
 
 /** SportyBet's results list → final scores (football: the 90 minutes; cancelled matches left out). */
 export function sportyScores(body: unknown, football = true): FinalScore[] {
   const out: FinalScore[] = [];
   const tours = (body as { data?: { tournaments?: { events?: SportyEvent[] }[] } })?.data?.tournaments ?? [];
   for (const e of tours.flatMap((t) => t.events ?? [])) {
-    if (!/^(Ended|AET|AP)$/.test(e.matchStatus)) continue;
+    if (!/^(Ended|AET|AP|AOT)$/.test(e.matchStatus)) continue;
+    if (!football) {
+      const set = pair(e.setScore);
+      if (!set || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
+      out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: set[0], awayGoals: set[1],
+        source: 'sportybet', sport: 'basketball', ...basketballScore(e, set) });
+      continue;
+    }
     let score: [number, number] | null = null;
     let final: string | undefined;
     const periods = (e.gameScore ?? []).map(pair);
@@ -125,7 +167,7 @@ export function sportyScores(body: unknown, football = true): FinalScore[] {
       if (p.length === 3) final = `${set ? s(set) : s(add(p))} (penalties ${s(p[2]!)})`;
       else if (p.length === 4) final = `${s(add(p))} after extra time`;
       else if (p.length >= 5) final = `${set ? s(set) : s(add(p))} (after extra time ${s(add(p.slice(0, 4)))}, penalties ${s(p[4]!)})`;
-    } else if (!football || (e.matchStatus === 'Ended' && periods.length <= 2)) score = pair(e.setScore);
+    } else if (e.matchStatus === 'Ended' && periods.length <= 2) score = pair(e.setScore);
     if (!score || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
     out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: score[0], awayGoals: score[1], source: 'sportybet', ...(final ? { final } : {}) });
   }
@@ -170,20 +212,22 @@ const states = new WeakMap<DB, State>();
 const state = (db: DB): State => { let s = states.get(db); if (!s) { s = { fetched: new Map(), sporty: null, day: '', credits: 0 }; states.set(db, s); } return s; };
 export const settleStatus = (db: DB) => { const s = state(db); return { creditsToday: s.credits, leaguesFetched: s.fetched.size }; };
 
-interface Open { id: number; user_id: number; match: string; kickoff: number; market: string; pick: string; odds: number; stake: number }
+interface Open { id: number; user_id: number; match: string; kickoff: number; market: string; pick: string; odds: number; stake: number; sport: string }
 
 /** One settling pass: returns how many bets got a result. */
 export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): Promise<number> {
-  const open = all(db, "SELECT id, user_id, match, kickoff, market, pick, odds, stake FROM mb_journal WHERE source = 'bot' AND result IS NULL AND kickoff IS NOT NULL AND kickoff < ?",
+  const open = all(db, "SELECT id, user_id, match, kickoff, market, pick, odds, stake, sport FROM mb_journal WHERE source = 'bot' AND result IS NULL AND kickoff IS NOT NULL AND kickoff < ?",
     now - RESULT_AFTER_MS) as unknown as Open[];
   if (!open.length) return 0;
-  const teams = (b: Open) => { const [home = '', away = ''] = b.match.split(' v '); return { home, away, startTime: new Date(Number(b.kickoff)).toISOString() }; };
+  const teams = (b: Open) => { const [home = '', away = ''] = b.match.split(' v '); return { home, away, startTime: new Date(Number(b.kickoff)).toISOString(), sport: b.sport }; };
   const oldest = Math.min(...open.map((b) => Number(b.kickoff)));
   const known: FinalScore[] = siteScores(db, oldest - 2 * 3600e3, now);
   const st = state(db);
   for (const v of st.fetched.values()) known.push(...v.scores);
   if (st.sporty) known.push(...st.sporty.scores);
-  const find = (b: Open) => known.find((s) => sameFixture(teams(b), s));
+  // A basketball regular-time bet needs a result that has the score before overtime.
+  const needsRegular = (b: Open) => (b.market ?? '').split('|')[1] === 'regular';
+  const find = (b: Open) => known.find((s) => sameFixture(teams(b), s) && (!needsRegular(b) || !!s.regular));
   const unmatched = () => open.filter((b) => !find(b) && now - Number(b.kickoff) < TOA_WINDOW_MS);
   let waiting = unmatched();
 
@@ -228,11 +272,14 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
   for (const b of open) {
     const s = find(b);
     if (!s) continue;
-    const r = grade(b.market, b.pick, s.homeGoals, s.awayGoals);
+    // Basketball 1X2 and regular totals settle on the score before overtime, if it is known for sure.
+    const sc = needsRegular(b) ? s.regular : [s.homeGoals, s.awayGoals] as [number, number];
+    if (!sc) continue;
+    const r = grade(b.market, b.pick, sc[0], sc[1]);
     if (!r) continue;
     const returned = Math.round(returnedFor(r, Number(b.stake), Number(b.odds)) * 100) / 100;
     const changed = run(db, "UPDATE mb_journal SET result = ?, returned = ?, settled_at = ?, settled_by = 'auto', score = ?, final_score = ? WHERE id = ? AND result IS NULL",
-      r, returned, now, `${s.homeGoals}-${s.awayGoals}`, s.final ?? null, b.id).changes;
+      r, returned, now, `${sc[0]}-${sc[1]}`, s.final ?? null, b.id).changes;
     if (!changed) continue;
     const u = perUser.get(b.user_id) ?? { n: 0, profit: 0 };
     u.n += 1; u.profit += returned - Number(b.stake);

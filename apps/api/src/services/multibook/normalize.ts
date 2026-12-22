@@ -1,7 +1,7 @@
 // One odds format for every source, and fixture matching across bookmakers.
 //
 // Canonical format (what agents and JSON feeds send; see docs/bet-bot.md):
-//   { home, away, league?, startTime (ISO), statusId? (0 = not started), fixtureId?,
+//   { home, away, league?, startTime (ISO), statusId? (0 = not started), fixtureId?, sport? ('football' default, 'basketball'),
 //     markets: [{ type: '1x2'|'totals'|'ah'|'btts'|..., period?: 'fulltime'|'p1', line?: number,
 //                 outcomes: [{ key: '1'|'x'|'2'|'over'|'under'|'yes'|'no'|'home'|'away', odds: number, active?: boolean }] }] }
 import { z } from 'zod';
@@ -13,9 +13,16 @@ export interface BookOdds { markets: Record<string, Market>; at?: number }
 export interface Fixture {
   key: string; ids: string[]; league: string; home: string; away: string; startTime: string; statusId: number;
   books: Record<string, BookOdds>;
+  /** 'football' when missing. Matches of different sports are never joined. */
+  sport?: string;
 }
 
-export const DEFAULT_EXCLUDE = '\\b(srl|simulated|virtual|cyber|esports)\\b';
+/** Sports the bot handles. In basketball, 'fulltime' markets include overtime (money line, handicap, totals)
+ *  and 'regular' ones don't (1X2, which can be a draw, and plain totals): never mixed, so never a false surebet. */
+export const SPORTS = ['football', 'basketball'] as const;
+export const sportOf = (x: { sport?: string }) => x.sport ?? 'football';
+
+export const DEFAULT_EXCLUDE = '\\b(srl|simulated|virtual|cyber|esports|ebasketball)\\b';
 
 const outcomeSchema = z.object({ key: z.string().trim().min(1).max(20), odds: z.number().min(1.01).max(1000), active: z.boolean().optional() });
 const marketSchema = z.object({
@@ -27,6 +34,7 @@ export const canonicalFixtureSchema = z.object({
   home: z.string().trim().min(1).max(100), away: z.string().trim().min(1).max(100),
   startTime: z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'startTime must be an ISO date'),
   statusId: z.number().int().optional(), markets: z.array(marketSchema).max(300),
+  sport: z.string().regex(/^[a-z]{3,20}$/).optional(),
 });
 export const canonicalListSchema = z.array(canonicalFixtureSchema).max(3000);
 export type CanonicalFixture = z.infer<typeof canonicalFixtureSchema>;
@@ -68,7 +76,8 @@ function tokensOf(f: Pick<Fixture, 'home' | 'away'>) {
 }
 
 /** Same match at two bookmakers: kick-off within 90 minutes and similar team names. */
-export function sameFixture(a: Pick<Fixture, 'home' | 'away' | 'startTime'>, b: Pick<Fixture, 'home' | 'away' | 'startTime'>): boolean {
+export function sameFixture(a: Pick<Fixture, 'home' | 'away' | 'startTime' | 'sport'>, b: Pick<Fixture, 'home' | 'away' | 'startTime' | 'sport'>): boolean {
+  if (sportOf(a) !== sportOf(b)) return false;
   if (Math.abs(Date.parse(a.startTime) - Date.parse(b.startTime)) > 90 * 60e3) return false;
   const x = tokensOf(a);
   const y = tokensOf(b);
@@ -90,6 +99,7 @@ export function fromCanonical(list: CanonicalFixture[], bookId: string, source: 
       ids: f.fixtureId ? [`${source}:${f.fixtureId}`] : [],
       league: f.league ?? '', home: f.home, away: f.away, startTime: new Date(f.startTime).toISOString(),
       statusId: f.statusId ?? 0, books: { [bookId]: at === undefined ? { markets } : { markets, at } },
+      ...(f.sport && f.sport !== 'football' ? { sport: f.sport } : {}),
     };
   });
 }
@@ -122,12 +132,13 @@ export function mergeFixtures(lists: Fixture[][]): Fixture[] {
   return out;
 }
 
-export interface FixtureFilters { excludePattern: string; minMinutesToKickoff: number; maxHoursToKickoff: number }
+export interface FixtureFilters { excludePattern: string; minMinutesToKickoff: number; maxHoursToKickoff: number; sports?: string[] }
 
 /** Removes excluded (SRL / virtual) fixtures, started ones, and ones outside the kick-off window. */
 export function filterFixtures(list: Fixture[], f: FixtureFilters, now = Date.now()): Fixture[] {
   return list.filter((fx) => {
     if (isExcluded(fx, f.excludePattern)) return false;
+    if (f.sports && !f.sports.includes(sportOf(fx))) return false;
     if (fx.statusId !== 0) return false;
     const mins = (Date.parse(fx.startTime) - now) / 60e3;
     return mins >= f.minMinutesToKickoff && mins <= f.maxHoursToKickoff * 60;

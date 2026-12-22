@@ -33,10 +33,11 @@ interface Settings {
     minEdgePct: number; maxEdgePct: number; scope: 'all' | 'mine'; maxLegAgeS: number; totalStakeKes: number; countTax: boolean; marketTypes: string[];
     auto: { enabled: boolean; minEdgePct: number; maxPerHour: number; maxStakePerDayKes: number };
   };
+  filters: { sports: string[]; excludePattern: string; minMinutesToKickoff: number; maxHoursToKickoff: number };
 }
 interface SureLeg { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number; ageS: number | null }
 interface Surebet {
-  key: string; home: string; away: string; league: string; startTime: string; marketType: string; period: string; line: number; ways: number;
+  key: string; home: string; away: string; league: string; startTime: string; marketType: string; period: string; line: number; ways: number; sport?: string;
   edgePct: number; taxedEdgePct: number; totalStakeKes: number; guaranteedReturnKes: number; profitKes: number;
   legs: SureLeg[]; canBet: boolean; problems: string[]; bookNames: Record<string, string>; fittedTo?: number | null;
 }
@@ -338,7 +339,14 @@ const KIND_LABEL: Record<string, string> = { purchase: 'Bought', hold: 'Bets sta
 const items = computed(() => (last.value ? (last.value.result.arbs ?? last.value.result.picks ?? []) : []));
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const bookName = (id: string) => data.value?.books.find((b) => b.id === id)?.name ?? id;
-const market = (x: { marketType: string; line: number }) => `${x.marketType.toUpperCase()}${x.line ? ` ${x.line > 0 ? '+' : ''}${x.line}` : ''}`;
+// Basketball: 'fulltime' markets include overtime, 'regular' ones (1X2, plain totals) don't.
+const MARKET_SHORT: Record<string, string> = { '1x2': '1X2', totals: 'Over/under', ah: 'Handicap', btts: 'Both teams to score', dnb: 'Draw no bet', ml: 'Winner (with overtime)' };
+const market = (x: { marketType: string; line: number; period?: string }) =>
+  `${t(MARKET_SHORT[x.marketType] ?? x.marketType.toUpperCase())}${x.line ? ` ${x.marketType === 'ah' && x.line > 0 ? '+' : ''}${x.line}` : ''}`
+  + (x.period === 'regular' ? ` ${t('(no overtime)')}` : x.period && x.period !== 'fulltime' ? ` (${x.period})` : '');
+const SPORT_ICONS: Record<string, string> = { basketball: '🏀 ' };
+const sportIcon = (x: { home: string; sport?: string }) => SPORT_ICONS[x.sport ?? ''] ?? '';
+const SPORT_NAMES: Record<string, string> = { football: 'Football', basketball: 'Basketball' };
 
 // ---- batches ----
 const batches = ref<Batch[] | null>(null);
@@ -360,13 +368,16 @@ async function cancel(b: Batch) {
 }
 const STATUS: Record<string, string> = { running: 'Running', done: 'Done', halted: 'Stopped' };
 let timer: ReturnType<typeof setInterval> | null = null;
-watch(tab, (v) => {
+function loadTab(v: string) {
   if (v === 'batches') void loadBatches();
   if (v === 'backtest') void loadBacktest();
   if (v === 'money') void loadMoney();
   if (v === 'predict') void loadPredictions();
   if (v === 'surebets') void loadSure();
-}, { immediate: true });
+}
+watch(tab, loadTab);
+// The tab the page opened on loads once everything below is set up (not during setup, where it ran too early).
+onMounted(() => loadTab(tab.value));
 
 // ---- live surebets ----
 const sure = ref<SureList | null>(null);
@@ -455,7 +466,7 @@ const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutive
   bankerProb: 75, bankerMin: 1.15, bankerMax: 1.33, arbEdge: 1, arbStake: 1000, arbTax: true,
   refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true,
   keepAlive: true, keepEvery: 10, loginAlert: true,
-  stMethod: 'fixed' as Staking['method'], stFraction: 25, stBankroll: 0, stMaxPct: 5, stMin: 10, stFit: true });
+  stMethod: 'fixed' as Staking['method'], stFraction: 25, stBankroll: 0, stMaxPct: 5, stMin: 10, stFit: true, sports: ['football', 'basketball'] as string[] });
 watch(data, (d) => {
   if (!d) return;
   const s = d.settings;
@@ -465,7 +476,7 @@ watch(data, (d) => {
     arbEdge: s.strategies.arb.minEdgePct, arbStake: s.strategies.arb.totalStakeKes, arbTax: s.strategies.arb.applyTax,
     refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax,
     keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert,
-    stMethod: s.staking.method, stFraction: Math.round(s.staking.kellyFraction * 100), stBankroll: s.staking.bankrollKes, stMaxPct: s.staking.maxStakePct, stMin: s.staking.minStakeKes, stFit: s.staking.fitBalances });
+    stMethod: s.staking.method, stFraction: Math.round(s.staking.kellyFraction * 100), stBankroll: s.staking.bankrollKes, stMaxPct: s.staking.maxStakePct, stMin: s.staking.minStakeKes, stFit: s.staking.fitBalances, sports: [...s.filters.sports] });
 });
 async function saveSettings(patch: Record<string, unknown>) {
   try {
@@ -488,6 +499,7 @@ async function saveForm() {
     },
     session: { keepAlive: form.keepAlive, everyMinutes: form.keepEvery, alert: form.loginAlert },
     staking: { method: form.stMethod, kellyFraction: form.stFraction / 100, bankrollKes: form.stBankroll || 0, maxStakePct: form.stMaxPct, minStakeKes: form.stMin, fitBalances: form.stFit },
+    filters: { sports: form.sports },
   });
   if (ok) ui.toast(t('Settings saved'), 'success');
 }
@@ -649,8 +661,8 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <input type="checkbox" :disabled="!x.canBet" :checked="picked.has(x.key)" @change="togglePick(x)" :aria-label="$t('Pick {m}', { m: `${x.home} v ${x.away}` })" />
               </label>
               <div class="match">
-                <div><b>{{ x.home }} v {{ x.away }}</b></div>
-                <div class="muted small">{{ when(x.startTime) }} · {{ x.league }} · {{ market(x) }}{{ x.period !== 'fulltime' ? ` (${x.period})` : '' }}</div>
+                <div><b>{{ sportIcon(x) }}{{ x.home }} v {{ x.away }}</b></div>
+                <div class="muted small">{{ when(x.startTime) }} · {{ x.league }} · {{ market(x) }}</div>
               </div>
               <div class="legs small">
                 <div v-for="l in x.legs" :key="l.outcome" class="leg">
@@ -751,7 +763,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <thead v-else><tr><th>{{ $t('Match') }}</th><th>{{ $t('Bet') }}</th><th>{{ $t('Bookmaker') }}</th><th class="r">{{ $t('Odds') }}</th><th class="r">{{ last.mode === 'value' ? $t('EV') : $t('Chance') }}</th></tr></thead>
                 <tbody v-if="last.result.arbs">
                   <tr v-for="a in last.result.arbs.slice(0, 50)" :key="a.arbId">
-                    <td>{{ a.home }} v {{ a.away }}<div class="muted small">{{ when(a.startTime) }}</div></td>
+                    <td>{{ sportIcon(a) }}{{ a.home }} v {{ a.away }}<div class="muted small">{{ when(a.startTime) }}</div></td>
                     <td>{{ market(a) }}</td>
                     <td><div v-for="l in a.legs" :key="l.outcome" class="small">{{ l.outcome }} @ <b class="num">{{ l.odds }}</b> · {{ bookName(l.bookId) }} · KES {{ l.stakeKes }}</div></td>
                     <td class="r num">{{ a.edgePct }}%</td>
@@ -759,7 +771,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 </tbody>
                 <tbody v-else>
                   <tr v-for="p in (last.result.picks ?? []).slice(0, 50)" :key="p.pickId">
-                    <td>{{ p.home }} v {{ p.away }}<div class="muted small">{{ when(p.startTime) }}</div></td>
+                    <td>{{ sportIcon(p) }}{{ p.home }} v {{ p.away }}<div class="muted small">{{ when(p.startTime) }}</div></td>
                     <td>{{ market(p) }} · {{ p.outcome }}</td>
                     <td>{{ bookName(p.bookId) }}</td>
                     <td class="r num">{{ p.odds }}<div v-if="p.fairOdds" class="muted small">{{ $t('fair') }} {{ p.fairOdds }}</div></td>
@@ -1053,6 +1065,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('Tax on winnings % (0 = none)') }}<input v-model.number="form.whtPct" class="input" type="number" min="0" max="50" /></label>
             <label>{{ $t('Tax on stake % (0 = none)') }}<input v-model.number="form.excisePct" class="input" type="number" min="0" max="50" step="0.5" /></label>
           </div>
+          <h2>{{ $t('Sports') }}</h2>
+          <div class="grid">
+            <label v-for="(name, id) in SPORT_NAMES" :key="id" class="check"><input v-model="form.sports" type="checkbox" :value="id" /> {{ $t(name) }}</label>
+          </div>
+          <p class="muted small">{{ $t('Surebets, value bets and bankers from these sports. Basketball: the winner, handicap and totals include overtime; 1X2 and totals marked "no overtime" are regular time only (1X2 can be a draw). The two are never mixed.') }}</p>
           <h2>{{ $t('Stake sizing') }}</h2>
           <div class="grid">
             <label>{{ $t('Value and banker bets') }}<select v-model="form.stMethod" class="input"><option value="fixed">{{ $t('Fixed stake') }}</option><option value="kelly">{{ $t('Kelly (from the edge)') }}</option></select></label>

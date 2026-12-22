@@ -415,3 +415,37 @@ Bookmakers on one platform share their page layout, bet slip and odds list, so o
     on that platform works, and one fix covers them all.
 - **Add a bookmaker:** id, name, https address, platform and odds sources. Users can choose it straight away.
 
+## Basketball
+
+Basketball works alongside football. Each user chooses their sports in Bet Bot → Settings → **Sports** (both
+on by default).
+
+- **Never mixed with football:** every match carries its sport, and a basketball game is never joined with a
+  football match of the same clubs, nor settled from its result.
+- **Overtime:**
+  - The winner (money line), handicap and totals **include overtime**: period `fulltime`.
+  - 1X2 (which can be a draw) and plain totals are **regular time only**: period `regular`, shown as "(no overtime)".
+  - The two are never paired in a surebet or compared for value. Prices that look like a surebet across them are
+    different bets.
+- **Odds:**
+  - **SportyBet:** `reader:sportybet-basketball`, read by the server. Checked against SportyBet's real list (Dec
+    2026: 259 games in EuroLeague, NBA, NCAA and other leagues). Added to SportyBet's sources by itself unless an
+    admin changed them.
+  - **Betika and SportPesa:** `betika-basketball` and `sportpesa-basketball` are agent readers, because those sites
+    only answer from Kenya. Their addresses (Betika sport 30, SportPesa sport 2) are **not checked yet**: run
+    `npm run reader:test -- betika-basketball sportpesa-basketball` in Kenya first, then add them to
+    `AGENT_READERS`.
+  - From market names, only what can't be mistaken is read: 1X2, the two-way winner, and totals whose name says
+    whether overtime counts. Handicaps and unlabelled totals are left out.
+  - **The Odds API:** already read every basketball league (`basketball_*`); these are now labelled basketball.
+- **Value bets** need a reference price for basketball: The Odds API's Pinnacle where it has it. OddsPapi is read
+  for football only.
+- **Settling:** from SportyBet's results (checked on real ones).
+  - Full-time bets use the final score with overtime.
+  - 1X2 and regular totals use the score after 4 quarters (2 halves in US college men's games).
+  - When that score isn't certain (periods that don't add up, or an extra period that didn't follow a tie), those
+    bets are left for the user to settle in Bet Bot → Money.
+  - Scores from The Odds API include overtime, so they settle only full-time basketball bets.
+- **Not for basketball yet:** backtests and predictions (past matches are football only); "eBasketball"
+  (simulated games) is always left out.
+

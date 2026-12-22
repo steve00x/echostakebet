@@ -56,9 +56,9 @@ export function returnedFor(result: JournalResult, stake: number, odds: number, 
 /** Called when the agent reports a bet placed: into the journal, and off the known balance. */
 export function journalBotBet(db: DB, userId: number, betId: number, order: BetOrder, stake: number, now = Date.now()): void {
   if (one(db, 'SELECT 1 AS x FROM mb_journal WHERE bet_id = ?', betId)) return;
-  run(db, `INSERT INTO mb_journal (user_id, source, bet_id, book_id, match, league, kickoff, market, pick, odds, stake, placed_at)
-    VALUES (?, 'bot', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userId, betId, order.bookId, `${order.home} v ${order.away}`, order.league,
-    Date.parse(order.startTime) || null, order.marketKey, order.outcome, order.odds, stake, now);
+  run(db, `INSERT INTO mb_journal (user_id, source, bet_id, book_id, match, league, kickoff, market, pick, odds, stake, placed_at, sport)
+    VALUES (?, 'bot', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, userId, betId, order.bookId, `${order.home} v ${order.away}`, order.league,
+    Date.parse(order.startTime) || null, order.marketKey, order.outcome, order.odds, stake, now, order.sport ?? 'football');
   run(db, 'UPDATE mb_balances SET balance = MAX(0, balance - ?) WHERE user_id = ? AND book_id = ?', stake, userId, order.bookId);
 }
 
