@@ -16,7 +16,11 @@ interface Book {
   login: 'in' | 'out' | 'offline' | 'unknown' | null; loginCheckedAt: number | null; loginRequested: boolean;
   balanceKes: number | null; balanceAt: number | null;
 }
+interface Staking { method: 'fixed' | 'kelly'; kellyFraction: number; bankrollKes: number; maxStakePct: number; minStakeKes: number; fitBalances: boolean; useLearning: boolean }
+interface Segment { kind: 'league' | 'market' | 'odds' | 'book'; name: string; bets: number; profit: number; roiPct: number; avgClvPct: number | null; verdict: 'boost' | 'normal' | 'avoid' | 'few' }
+interface LearnProfile { createdAt: number; books: string[]; matches: number; bets: number; overall: { roiPct: number; avgClvPct: number | null }; segments: Segment[]; suggestedMinEvPct: number | null }
 interface Settings {
+  staking: Staking;
   session: { keepAlive: boolean; everyMinutes: number; alert: boolean };
   mode: Mode; dryRun: boolean; defaultStakeKes: number; maxBetsPerBatch: number; maxConsecutiveErrors: number;
   tax: { whtRate: number; exciseRate: number };
@@ -34,7 +38,7 @@ interface SureLeg { outcome: string; bookId: string; odds: number; effectiveOdds
 interface Surebet {
   key: string; home: string; away: string; league: string; startTime: string; marketType: string; period: string; line: number; ways: number;
   edgePct: number; taxedEdgePct: number; totalStakeKes: number; guaranteedReturnKes: number; profitKes: number;
-  legs: SureLeg[]; canBet: boolean; problems: string[]; bookNames: Record<string, string>;
+  legs: SureLeg[]; canBet: boolean; problems: string[]; bookNames: Record<string, string>; fittedTo?: number | null;
 }
 interface SureList {
   feed: { running: boolean; oddspapi: boolean; theOddsApi: boolean; fixtures: number; bookmakers: number; avgAgeS: number | null; avgRefreshS: number | null; lastUpdateAt: number | null; requestsPerMinute: number };
@@ -139,7 +143,8 @@ async function saveStake(b: Book, value: string) {
 // ---- scan / go live ----
 const scanning = ref(false);
 const last = ref<ScanResult | null>(null);
-const confirm = ref<{ dryRun: boolean; bets: number; taken: number; totalKes: number } | null>(null);
+const confirm = ref<{ dryRun: boolean; bets: number; taken: number; totalKes: number; method: string; bankroll: { kes: number | null; from: 'setting' | 'balances' | null };
+  stakes: { match: string; pick: string; bookId: string; odds: number; stakeKes: number; why: string[] }[]; skipped: { match: string; pick: string; bookId: string; why: string }[] } | null>(null);
 const going = ref(false);
 
 async function setMode(m: Mode) {
@@ -255,8 +260,26 @@ const bt = ref<BtData | null>(null);
 const btRes = ref<BtResult | null>(null);
 const btBusy = ref(false);
 const btForm = reactive({ books: [] as string[], leagues: [] as string[], markets: ['1x2', 'totals', 'btts'], reference: 'pinnacle', hoursBefore: 2, minEvPct: 3, maxOdds: 6, staking: 'flat', stakeKes: 100, bankrollKes: 10000, kellyFraction: 0.25, from: '', to: '' });
+const learned = ref<LearnProfile | null>(null);
+const learning = ref(false);
+const KIND_NAMES: Record<Segment['kind'], string> = { league: 'League', market: 'Market', odds: 'Odds', book: 'Bookmaker' };
+const VERDICT_NAMES: Record<Segment['verdict'], string> = { boost: 'Stake ×1.5', avoid: 'Leave out', normal: 'Normal', few: 'Too few bets' };
+async function learnNow() {
+  learning.value = true;
+  try {
+    learned.value = (await post<{ profile: LearnProfile }>('/bot/learn')).profile;
+    ui.toast(t('Learned from {n} past bets', { n: learned.value.bets.toLocaleString() }), 'success');
+  } catch (e) { ui.toast(msg(e), 'error'); } finally { learning.value = false; }
+}
+async function useLearning(on: boolean) {
+  if (await saveSettings({ staking: { useLearning: on } })) ui.toast(on ? t('Stakes now follow what the backtest learned') : t('Stakes no longer follow the backtest'), 'success');
+}
+async function useSuggestedEv(v: number) {
+  if (await saveSettings({ strategies: { value: { minEvPct: v } } })) { form.minEv = v; ui.toast(t('Minimum EV set to {v}%', { v }), 'success'); }
+}
 async function loadBacktest() {
   try {
+    learned.value = (await get<{ profile: LearnProfile | null }>('/bot/learn')).profile;
     bt.value = (await get<{ data: BtData }>('/bot/backtest')).data;
     if (!btForm.books.length) btForm.books = bt.value.books.map((b) => b.id).filter((id) => id !== 'pinnacle' && id !== 'bet365');
   } catch (e) { ui.toast(msg(e), 'error'); }
@@ -431,7 +454,8 @@ const outcomeName = (x: Surebet, o: string) => ({ '1': x.home, x: t('Draw'), '2'
 const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3, whtPct: 20, excisePct: 0,
   bankerProb: 75, bankerMin: 1.15, bankerMax: 1.33, arbEdge: 1, arbStake: 1000, arbTax: true,
   refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true,
-  keepAlive: true, keepEvery: 10, loginAlert: true });
+  keepAlive: true, keepEvery: 10, loginAlert: true,
+  stMethod: 'fixed' as Staking['method'], stFraction: 25, stBankroll: 0, stMaxPct: 5, stMin: 10, stFit: true });
 watch(data, (d) => {
   if (!d) return;
   const s = d.settings;
@@ -440,7 +464,8 @@ watch(data, (d) => {
     bankerProb: Math.round(s.strategies.banker.minImpliedProb * 100), bankerMin: s.strategies.banker.minOdds, bankerMax: s.strategies.banker.maxOdds,
     arbEdge: s.strategies.arb.minEdgePct, arbStake: s.strategies.arb.totalStakeKes, arbTax: s.strategies.arb.applyTax,
     refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax,
-    keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert });
+    keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert,
+    stMethod: s.staking.method, stFraction: Math.round(s.staking.kellyFraction * 100), stBankroll: s.staking.bankrollKes, stMaxPct: s.staking.maxStakePct, stMin: s.staking.minStakeKes, stFit: s.staking.fitBalances });
 });
 async function saveSettings(patch: Record<string, unknown>) {
   try {
@@ -462,6 +487,7 @@ async function saveForm() {
       value: { referenceMode: form.refMode, minEvPct: form.minEv, fallbackExtraEvPct: form.fallbackExtra, applyTax: form.valueTax },
     },
     session: { keepAlive: form.keepAlive, everyMinutes: form.keepEvery, alert: form.loginAlert },
+    staking: { method: form.stMethod, kellyFraction: form.stFraction / 100, bankrollKes: form.stBankroll || 0, maxStakePct: form.stMaxPct, minStakeKes: form.stMin, fitBalances: form.stFit },
   });
   if (ok) ui.toast(t('Settings saved'), 'success');
 }
@@ -641,6 +667,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <span class="small" :class="x.profitKes >= 0 ? 'pos' : 'neg'">{{ x.profitKes >= 0 ? '+' : '' }}KES {{ x.profitKes }}</span>
               </div>
               <div v-if="x.problems.length" class="problems muted small">{{ x.problems.join(' · ') }}</div>
+              <div v-else-if="x.fittedTo" class="problems muted small">{{ $t('Stake lowered to KES {k} to fit your balances', { k: x.fittedTo.toLocaleString() }) }}</div>
             </div>
           </div>
           <p v-if="sure.total > sure.surebets.length" class="muted small">{{ $t('Showing the best {n}.', { n: sure.surebets.length }) }}</p>
@@ -746,6 +773,14 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
               <div v-else class="confirm card card-pad">
                 <b>{{ confirm.dryRun ? $t('🧪 Dry run') : $t('🚀 Real bets') }}: {{ $t('{n} of {m} bets, KES {kes}', { n: confirm.taken, m: confirm.bets, kes: confirm.totalKes }) }}</b>
                 <p class="muted small">{{ confirm.dryRun ? $t('Nothing is sent to bookmakers.') : $t('Your agent will place these one at a time on your own accounts, and stop after repeated errors.') }}</p>
+                <p class="muted small">{{ confirm.method === 'kelly' ? (confirm.bankroll.kes ? $t('Kelly stakes from a bankroll of KES {k} ({from}).', { k: Math.round(confirm.bankroll.kes).toLocaleString(), from: confirm.bankroll.from === 'balances' ? $t('your bookmaker balances') : $t('your setting') }) : $t('Kelly needs a bankroll: fixed stakes used.')) : confirm.method === 'surebet' ? $t('Surebet stakes split so every result returns the same.') : $t('Fixed stakes.') }}</p>
+                <div v-if="confirm.stakes.length" class="tablewrap"><table class="table small">
+                  <thead><tr><th>{{ $t('Match') }}</th><th>{{ $t('Bookmaker') }}</th><th class="num">{{ $t('Odds') }}</th><th class="num">{{ $t('Stake') }}</th><th>{{ $t('Why') }}</th></tr></thead>
+                  <tbody><tr v-for="(x, i) in confirm.stakes" :key="i"><td>{{ x.match }}</td><td>{{ bookName(x.bookId) }}</td><td class="num">{{ x.odds.toFixed(2) }}</td><td class="num"><b>{{ x.stakeKes.toLocaleString() }}</b></td><td class="muted">{{ x.why.join(' · ') }}</td></tr></tbody>
+                </table></div>
+                <details v-if="confirm.skipped.length" class="small"><summary>{{ $t('{n} left out', { n: confirm.skipped.length }) }}</summary>
+                  <ul><li v-for="(x, i) in confirm.skipped" :key="i">{{ x.match }} ({{ bookName(x.bookId) }}): {{ x.why }}</li></ul>
+                </details>
                 <div class="row"><button class="btn btn-primary" :disabled="going" @click="goLive">{{ $t('Confirm') }}</button><button class="btn btn-ghost" @click="confirm = null">{{ $t('Cancel') }}</button></div>
               </div>
             </div>
@@ -864,6 +899,27 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
         <p v-else-if="!bt.ready" class="muted">{{ $t('No past matches collected yet. An admin collects them from OddsPapi (Admin → Bet Bot → Backtest data).') }}</p>
         <template v-else>
           <p class="muted small">{{ $t('{n} past matches from {a} to {b}. The bot\'s value rule is replayed at the time you choose before kick-off: Pinnacle\'s prices give the fair chance, and the best price at your bookmakers is a bet when it beats it by your minimum EV. Each bet is settled with the real result. Free: no tokens.', { n: bt.ready.toLocaleString(), a: day(bt.from), b: day(bt.to) }) }}</p>
+          <div class="card card-pad learn">
+            <div class="row"><div><b>{{ $t('What the backtest learned') }}</b><div class="muted small">{{ $t('Every value bet on past matches at your bookmakers, grouped by league, market, odds and bookmaker. A group needs 30 bets to be judged. "Leave out": it lost and its odds were worse than the closing odds. "Stake ×1.5": it beat the closing odds by 2% or more and made money in both halves of the period.') }}</div></div>
+              <button class="btn btn-ghost" :disabled="learning" @click="learnNow">{{ learning ? $t('Learning…') : learned ? $t('Learn again') : $t('Learn now') }}</button></div>
+            <template v-if="learned">
+              <p class="small">{{ $t('{b} past bets on {m} matches: return {roi}%, odds vs closing {clv}%.', { b: learned.bets.toLocaleString(), m: learned.matches.toLocaleString(), roi: learned.overall.roiPct, clv: learned.overall.avgClvPct ?? '–' }) }}
+                <span class="muted">{{ $t('Learned {d}.', { d: day(learned.createdAt) }) }}</span></p>
+              <p v-if="learned.suggestedMinEvPct !== null" class="small">{{ $t('Suggested minimum EV: {v}% (bets from there beat the closing odds on average and made money). Yours: {y}%.', { v: learned.suggestedMinEvPct, y: data.settings.strategies.value.minEvPct }) }}
+                <button v-if="learned.suggestedMinEvPct !== data.settings.strategies.value.minEvPct" class="btn btn-ghost btn-sm" @click="useSuggestedEv(learned.suggestedMinEvPct)">{{ $t('Use it') }}</button></p>
+              <p v-else class="small muted">{{ $t('No minimum EV both beat the closing odds and made money yet: collect more past matches.') }}</p>
+              <div class="tablewrap"><table class="table small">
+                <thead><tr><th>{{ $t('Group') }}</th><th class="num">{{ $t('Bets') }}</th><th class="num">{{ $t('Return') }}</th><th class="num">{{ $t('vs closing') }}</th><th>{{ $t('Advice') }}</th></tr></thead>
+                <tbody><tr v-for="g in learned.segments.filter((x) => x.verdict !== 'few').slice(0, 30)" :key="g.kind + g.name">
+                  <td><span class="muted">{{ $t(KIND_NAMES[g.kind]) }}:</span> {{ g.kind === 'book' ? bookName(g.name) : g.kind === 'market' ? $t(MARKET_NAMES[g.name] ?? g.name) : g.name }}</td><td class="num">{{ g.bets }}</td>
+                  <td class="num" :class="g.roiPct >= 0 ? 'pos' : 'neg'">{{ g.roiPct }}%</td><td class="num" :class="(g.avgClvPct ?? 0) >= 0 ? 'pos' : 'neg'">{{ g.avgClvPct ?? '–' }}%</td>
+                  <td><span class="tag" :class="'v-' + g.verdict">{{ $t(VERDICT_NAMES[g.verdict]) }}</span></td></tr></tbody>
+              </table></div>
+              <p class="muted small">{{ $t('{n} groups have too few bets to judge yet.', { n: learned.segments.filter((x) => x.verdict === 'few').length }) }}</p>
+              <div class="row"><div><b>{{ $t('Use this for my stakes') }}</b><div class="muted small">{{ $t('Value and banker bets in "Leave out" groups are skipped and "Stake ×1.5" groups get more (still within your caps). Refreshed every day.') }}</div></div>
+                <label class="switch"><input type="checkbox" :checked="data.settings.staking.useLearning" @change="useLearning(($event.target as HTMLInputElement).checked)" /><span /></label></div>
+            </template>
+          </div>
           <div class="card card-pad bt-form">
             <div class="chips">
               <span class="muted small">{{ $t('Bookmakers') }}</span>
@@ -997,6 +1053,16 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('Tax on winnings % (0 = none)') }}<input v-model.number="form.whtPct" class="input" type="number" min="0" max="50" /></label>
             <label>{{ $t('Tax on stake % (0 = none)') }}<input v-model.number="form.excisePct" class="input" type="number" min="0" max="50" step="0.5" /></label>
           </div>
+          <h2>{{ $t('Stake sizing') }}</h2>
+          <div class="grid">
+            <label>{{ $t('Value and banker bets') }}<select v-model="form.stMethod" class="input"><option value="fixed">{{ $t('Fixed stake') }}</option><option value="kelly">{{ $t('Kelly (from the edge)') }}</option></select></label>
+            <label>{{ $t('Kelly fraction %') }}<input v-model.number="form.stFraction" class="input" type="number" min="5" max="100" step="5" :disabled="form.stMethod !== 'kelly'" /></label>
+            <label>{{ $t('Bankroll (KES, 0 = my bookmaker balances)') }}<input v-model.number="form.stBankroll" class="input" type="number" min="0" step="500" /></label>
+            <label>{{ $t('Most on one bet (% of bankroll)') }}<input v-model.number="form.stMaxPct" class="input" type="number" min="0.1" max="25" step="0.5" /></label>
+            <label>{{ $t('Smallest stake (KES)') }}<input v-model.number="form.stMin" class="input" type="number" min="1" /></label>
+            <label class="check"><input v-model="form.stFit" type="checkbox" /> {{ $t('Fit stakes to the money in each account') }}</label>
+          </div>
+          <p class="muted small">{{ $t('Kelly stakes more when the edge is bigger: a quarter of Kelly (25%) is the usual choice, because edges are estimates and full Kelly swings hard. Banker bets have no edge estimate and keep the fixed stake. With fitting on, a bet is lowered to the money left at that bookmaker and surebets are scaled down so every result still pays the same (balances read in the last hour). Learning from the backtest is on the Backtest tab.') }}</p>
           <h2>{{ $t('Stay logged in') }}</h2>
           <div class="row"><div><b>{{ $t('Keep my bookmaker logins alive') }}</b><div class="muted small">{{ $t('Your agent refreshes each bookmaker\'s page now and then so you stay logged in, and checks that you are.') }}</div></div>
             <label class="switch"><input v-model="form.keepAlive" type="checkbox" /><span /></label></div>
@@ -1178,6 +1244,12 @@ h2 { font-size: var(--fs-md); margin: 16px 0 8px; }
 .pos { color: var(--success); }
 .neg { color: var(--danger); }
 .problems { grid-column: 2 / -1; }
+.learn { display: grid; gap: 10px; margin-bottom: 14px; }
+.learn .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tag.v-boost { color: var(--success); border-color: var(--success); }
+.tag.v-avoid { color: var(--danger); border-color: var(--danger); }
+.confirm .table, .learn .table { width: 100%; }
+.tablewrap { overflow-x: auto; }
 .feedbooks { align-items: flex-start; }
 .feedbooks .input { max-width: 240px; }
 .more { margin-top: 8px; }

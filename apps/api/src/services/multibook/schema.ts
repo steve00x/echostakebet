@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS mb_logins (
 CREATE TABLE IF NOT EXISTS mb_balances (
   user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL, balance REAL NOT NULL, read_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, book_id));
+CREATE TABLE IF NOT EXISTS mb_learn (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), profile TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mb_journal (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), source TEXT NOT NULL, bet_id INTEGER UNIQUE,
   book_id TEXT NOT NULL, match TEXT NOT NULL, league TEXT, kickoff INTEGER, market TEXT, pick TEXT NOT NULL,

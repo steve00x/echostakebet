@@ -9,7 +9,9 @@ import { getSettings } from '../settings.ts';
 import { ensureRoster, licenseWarning, listBooks, type Book } from './roster.ts';
 import { filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
 import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
-import { MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
+import { capBets, MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
+import { DEFAULT_STAKING, fitToBalances, sizeScan, walletOf, type Skipped } from './sizing.ts';
+import { loadProfile } from './learn.ts';
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
 import { liveFeedFor, type FeedConfig, type FeedStatus, type LiveFeed } from './livefeed.ts';
 import { holdForBatch, pays, settleBatch, tokenBalance } from './tokens.ts';
@@ -83,6 +85,11 @@ export const botSettingsSchema = z.object({
   /** Keeping the agent's bookmaker logins alive: it refreshes each site every `everyMinutes` and reports
    *  whether the user is still logged in; `alert` sends a notice (and Telegram message) when a login is lost. */
   session: z.object({ keepAlive: z.boolean(), everyMinutes: z.number().int().min(2).max(60), alert: z.boolean() }),
+  /** How much each bet gets (sizing.ts). bankrollKes 0 = add up the bookmaker balances the agent read. */
+  staking: z.object({
+    method: z.enum(['fixed', 'kelly']), kellyFraction: z.number().min(0.05).max(1), bankrollKes: z.number().int().min(0).max(100_000_000),
+    maxStakePct: z.number().min(0.1).max(25), minStakeKes: z.number().int().min(1).max(10_000), fitBalances: z.boolean(), useLearning: z.boolean(),
+  }),
 });
 export type BotSettings = z.infer<typeof botSettingsSchema>;
 
@@ -101,6 +108,7 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
     marketTypes: [...SUREBET_TYPES], auto: { enabled: false, minEdgePct: 1, maxPerHour: 10, maxStakePerDayKes: 10_000 },
   },
   session: { keepAlive: true, everyMinutes: 10, alert: true },
+  staking: { ...DEFAULT_STAKING },
 };
 
 function deepMerge<T>(base: T, patch: unknown): T {
@@ -198,7 +206,12 @@ export function setUserBook(db: DB, userId: number, bookId: string, patch: { ena
   return { enabled, stakeOverrideKes: stake, warning: enabled ? licenseWarning(book) : null };
 }
 
-const stakeFor = (books: UserBook[], s: BotSettings) => (id: string) => books.find((b) => b.id === id)?.stakeOverrideKes ?? s.defaultStakeKes;
+/** A scan's bets with their stakes (fixed or Kelly, the backtest's advice, caps). Balances are fitted in startBatch. */
+function sizedScan(db: DB, userId: number, result: StrategyResult, s: BotSettings, books: UserBook[], now: number) {
+  const wallet = walletOf(balancesOf(db, userId), now);
+  return sizeScan(result, s, books, wallet, s.staking.useLearning ? loadProfile(db, userId) : null);
+}
+const plain = (b: BetOrder & { why?: string[] }): BetOrder => { const { why: _w, ...rest } = b; return rest; };
 
 function assertBotOn(db: DB): void {
   if (!getSettings(db).botEnabled) throw forbidden('BOT_OFF', 'Bet Bot is switched off on this site.');
@@ -222,7 +235,12 @@ export async function scan(db: DB, userId: number, env: BotEnv, deps: Pick<OddsD
   return { scanId: id, mode: s.mode, fixtures: fixtures.length, result, used: odds.used, errors: odds.errors };
 }
 
-export interface GoLivePreview { scanId: number; dryRun: boolean; bets: number; taken: number; totalKes: number }
+export interface GoLivePreview {
+  scanId: number; dryRun: boolean; bets: number; taken: number; totalKes: number;
+  method: string; bankroll: { kes: number | null; from: 'setting' | 'balances' | null };
+  stakes: { match: string; pick: string; bookId: string; odds: number; stakeKes: number; why: string[] }[];
+  skipped: Skipped[];
+}
 
 function scanFor(db: DB, userId: number, scanId: number, env: BotEnv, now: number) {
   const row = one(db, 'SELECT * FROM mb_scans WHERE id = ? AND user_id = ?', scanId, userId);
@@ -234,26 +252,42 @@ function scanFor(db: DB, userId: number, scanId: number, env: BotEnv, now: numbe
 
 export function previewGoLive(db: DB, userId: number, scanId: number, env: BotEnv, now = Date.now()): GoLivePreview {
   const s = getBotSettings(db, userId);
-  const bets = toBets(scanFor(db, userId, scanId, env, now), stakeFor(userBooks(db, userId, env), s));
-  const taken = bets.length ? Math.min(bets.length, s.maxBetsPerBatch) : 0;
-  return { scanId, dryRun: s.dryRun, bets: bets.length, taken, totalKes: bets.slice(0, taken).reduce((t, b) => t + b.stakeKes, 0) };
+  const books = userBooks(db, userId, env);
+  const sized = sizedScan(db, userId, scanFor(db, userId, scanId, env, now), s, books, now);
+  const names = new Map(books.map((b) => [b.id, b.name]));
+  const fit = s.staking.fitBalances ? fitToBalances(sized.bets, walletOf(balancesOf(db, userId), now), s.staking.minStakeKes, (id) => names.get(id) ?? id) : { bets: sized.bets, skipped: [] };
+  const { taken } = capBets(fit.bets, s.maxBetsPerBatch);
+  return {
+    scanId, dryRun: s.dryRun, bets: fit.bets.length, taken: taken.length, totalKes: taken.reduce((t, b) => t + b.stakeKes, 0),
+    method: sized.method, bankroll: sized.bankroll,
+    stakes: taken.map((b) => ({ match: `${b.home} v ${b.away}`, pick: b.outcome, bookId: b.bookId, odds: b.odds, stakeKes: b.stakeKes, why: b.why ?? [] })),
+    skipped: [...sized.skipped, ...fit.skipped],
+  };
 }
 
 export function goLive(db: DB, userId: number, scanId: number, env: BotEnv, now = Date.now(), onDone: (batchId: number) => void = (b) => batchDone(db, b)): number {
   assertBotOn(db);
   const s = getBotSettings(db, userId);
   const books = userBooks(db, userId, env);
-  const bets = toBets(scanFor(db, userId, scanId, env, now), stakeFor(books, s));
-  if (!bets.length) throw badRequest('NOTHING_TO_BET', 'That scan found nothing to bet.');
+  const sized = sizedScan(db, userId, scanFor(db, userId, scanId, env, now), s, books, now);
+  const bets = sized.bets;
+  if (!bets.length) throw badRequest('NOTHING_TO_BET', sized.skipped.length ? `Nothing left to bet: ${sized.skipped[0]!.why}.` : 'That scan found nothing to bet.');
   run(db, 'UPDATE mb_scans SET executed_at = ? WHERE id = ?', now, scanId);
   return startBatch(db, userId, books, s, bets, scanId, now, onDone);
 }
 
 /** A batch for the user's agent, with the same refusals for scans, picked surebets and auto-bet. */
-function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, bets: BetOrder[], scanId: number | null, now: number,
+function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, bets: (BetOrder & { why?: string[] })[], scanId: number | null, now: number,
   onDone: (batchId: number) => void): number {
   const byId = new Map(books.map((b) => [b.id, b]));
   const money = balancesOf(db, userId);
+  if (s.staking.fitBalances) {
+    // Lower bets (and scale surebets) to the money in each account, before anything is held or claimed.
+    const fit = fitToBalances(bets, walletOf(money, now), s.staking.minStakeKes, (id) => byId.get(id)?.name ?? id);
+    if (!fit.bets.length) throw badRequest('NOT_ENOUGH_MONEY', fit.skipped.length ? `Nothing could be placed: ${fit.skipped[0]!.why}. Top up, or lower your stakes.` : 'Nothing to place.');
+    bets = fit.bets;
+  }
+  bets = bets.map(plain);
   const moneyCheck = new Map<BetOrder, string | null>();
   // Real bets cost tokens: held here for every bet the batch will try, refunded at the end for those not
   // placed. Not enough tokens: no batch at all (NO_TOKENS).
@@ -291,7 +325,7 @@ function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, b
 }
 
 // ---- live surebets ---------------------------------------------------------------------
-export interface UserSurebet extends PricedSurebet { canBet: boolean; problems: string[]; bookNames: Record<string, string> }
+export interface UserSurebet extends PricedSurebet { canBet: boolean; problems: string[]; bookNames: Record<string, string>; /** Total lowered to fit balances. */ fittedTo: number | null }
 export interface SurebetList {
   feed: { theOddsApi: boolean } & Pick<FeedStatus, 'running' | 'oddspapi' | 'fixtures' | 'bookmakers' | 'avgAgeS' | 'avgRefreshS' | 'lastUpdateAt' | 'requestsPerMinute'>;
   total: number; canBet: number; surebets: UserSurebet[]; generatedAt: number;
@@ -317,7 +351,7 @@ export function userSurebets(db: DB, userId: number, env: BotEnv, feed: LiveFeed
   const hit = sureCache.get(userId);
   const found = hit?.key === cacheKey ? hit.found : findUserSurebets(db, userId, s, view, refs, mine, now);
   if (hit?.key !== cacheKey) sureCache.set(userId, { key: cacheKey, found });
-  return priceForUser(found, s, byId, feed, now, limit);
+  return priceForUser(found, s, byId, feed, now, limit, s.staking.fitBalances ? walletOf(balancesOf(db, userId), now) : null);
 }
 
 const sureCache = new Map<number, { key: string; found: SurebetCandidate[] }>();
@@ -345,11 +379,27 @@ function findUserSurebets(db: DB, userId: number, s: BotSettings, view: ReturnTy
   return found;
 }
 
-function priceForUser(found: SurebetCandidate[], s: BotSettings, byId: Map<string, UserBook>, feed: LiveFeed, now: number, limit: number): SurebetList {
+function priceForUser(found: SurebetCandidate[], s: BotSettings, byId: Map<string, UserBook>, feed: LiveFeed, now: number, limit: number,
+  wallet: Map<string, number> | null): SurebetList {
   const sb = s.surebets;
   const priced = found.map((c) => {
-    const p = priceSurebet(c, { totalStakeKes: sb.totalStakeKes, tax: s.tax, countTax: sb.countTax, now });
+    let p = priceSurebet(c, { totalStakeKes: sb.totalStakeKes, tax: s.tax, countTax: sb.countTax, now });
     const problems: string[] = [];
+    let fittedTo: number | null = null;
+    if (wallet) {
+      // The most this surebet can take with the money in each account (each surebet on its own).
+      const need = new Map<string, number>();
+      for (const l of p.legs) need.set(l.bookId, (need.get(l.bookId) ?? 0) + l.stakeKes);
+      let scale = 1;
+      for (const [id, n] of need) if (wallet.has(id) && n > 0) scale = Math.min(scale, wallet.get(id)! / n);
+      if (scale < 1) {
+        const total = Math.floor(p.totalStakeKes * scale);
+        p = priceSurebet(c, { totalStakeKes: total, tax: s.tax, countTax: sb.countTax, now });
+        fittedTo = p.totalStakeKes;
+        const low = p.legs.find((l) => l.stakeKes < s.staking.minStakeKes);
+        if (low) problems.push(`${byId.get(low.bookId)?.name ?? low.bookId}: not enough money`);
+      }
+    }
     const bookNames: Record<string, string> = {};
     for (const id of p.books) {
       const b = byId.get(id);
@@ -358,7 +408,7 @@ function priceForUser(found: SurebetCandidate[], s: BotSettings, byId: Map<strin
       else if (!b.enabled) problems.push(`${b.name}: not turned on`);
       else if (!s.dryRun && !b.agentCanBet) problems.push(`${b.name}: your agent can't bet here`);
     }
-    return { ...p, canBet: !problems.length, problems, bookNames };
+    return { ...p, canBet: !problems.length, problems, bookNames, fittedTo };
   }).sort((a, b) => b.edgePct - a.edgePct);
   const st = feed.status(now);
   return {

@@ -272,7 +272,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 
 export function calibrationBuckets() { return Array.from({ length: 10 }, (_, i) => ({ from: i / 10, n: 0, predicted: 0, won: 0 })); }
 
-export function runBacktest(db: DB, p: BacktestParams) {
+export function runBacktest(db: DB, p: BacktestParams, opts: { allBets?: boolean } = {}) {
   const past = loadPast(db, p);
   const T = Math.round(p.hoursBefore * 60);
   const refBook = p.reference;
@@ -413,7 +413,7 @@ export function runBacktest(db: DB, p: BacktestParams) {
     accuracy: { outcomes: brierN, brierReference: brierN ? Math.round((brierRef / brierN) * 10000) / 10000 : null,
       brierBookmakers: brierN ? Math.round((brierBooks / brierN) * 10000) / 10000 : null,
       buckets: calib.filter((c) => c.n).map((c) => ({ from: c.from, n: c.n, predictedPct: r2((c.predicted / c.n) * 100), actualPct: r2((c.won / c.n) * 100) })) },
-    bets: bets.slice(-300).reverse(),
+    bets: opts.allBets ? bets : bets.slice(-300).reverse(),
   };
 }
 

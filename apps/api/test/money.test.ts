@@ -41,8 +41,10 @@ async function setup(phone: string, balances: Record<string, number>) {
 }
 
 describe('money management', () => {
-  it('reads balances with the login check and skips a surebet an account cannot cover', async () => {
+  it('reads balances with the login check and skips a surebet an account cannot cover (fitting to balances off)', async () => {
     const { api, agent, goLive } = await setup('0777000001', { betika: 300, sportpesa: 5000 });
+    // With fitting on (the default) the surebet is scaled down instead: see staking.test.ts.
+    await api('PUT', '/bot/settings', { staking: { fitBalances: false } });
     await agent.checkLogins(true);
     const books = (await api('GET', '/bot')).json().books as { id: string; balanceKes: number | null }[];
     expect(books.find((b) => b.id === 'betika')!.balanceKes).toBe(300);

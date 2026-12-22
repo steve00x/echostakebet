@@ -26,6 +26,7 @@ import { awardTournamentIfDue } from './services/tournament.ts';
 import { ensurePaybillRegistered } from './services/paybill.ts';
 import { startTelegram } from './services/multibook/telegram.ts';
 import { autoSurebetPass, botEnv } from './services/multibook/service.ts';
+import { relearnDue } from './services/multibook/learn.ts';
 import { settlePass } from './services/multibook/settle.ts';
 import { liveFeedFor } from './services/multibook/livefeed.ts';
 import { Engine, seed } from './services/engine.ts';
@@ -224,6 +225,10 @@ const settleBets = async () => {
 };
 backupTimers.push(setInterval(() => void settleBets(), 10 * 60e3));
 setTimeout(() => void settleBets(), 60e3);
+// Learning from the backtest: refreshed once a day for users who turned it on.
+const relearn = () => { try { const n = relearnDue(db); if (n) console.log(`[bot] relearned stake advice for ${n} user(s)`); } catch (e) { console.error('[bot] relearn failed', e); } };
+backupTimers.push(setInterval(relearn, 3 * 3600e3));
+setTimeout(relearn, 5 * 60e3);
 const liveFeed = botCfg.feed.enabled ? liveFeedFor(db, botCfg.feed) : null;
 if (liveFeed) {
   liveFeed.start();

@@ -344,3 +344,41 @@ The same match is recognised across bookmakers by kick-off time (within 90 minut
 - Team-name aliases for names that differ completely. OddsPapi matches share one id across all its bookmakers, so
   this only matters when joining them with agent or JSON-feed odds.
 - Pushing surebets to the browser (WebSocket): the page asks every 3 seconds instead.
+
+## Stake sizing and learning from the backtest
+
+Settings → **Stake sizing**:
+
+- **Fixed** (the default): each bookmaker's own stake if set, otherwise the default stake.
+- **Kelly:** value bets are staked from their edge against the fair odds:
+  `f = (odds × p − 1) / (odds − 1)` with `p = 1 / fair odds`, and stake = bankroll × fraction × f.
+  - A quarter of Kelly (25%) is the default. Edges are estimates and full Kelly swings hard.
+  - The bankroll is your own figure, or (0) the sum of the balances the agent read in the last hour. With
+    neither, fixed stakes are used.
+  - Banker bets have no edge estimate and keep the fixed stake. Bets with no edge left are left out.
+- **For every method:**
+  - Never more than "Most on one bet" (default 5% of the bankroll), nor more than a bookmaker's own stake.
+  - Whole shillings, and nothing under the smallest stake (default KES 10).
+- **Fit stakes to the money in each account** (on by default): bets are lowered to what's left at that
+  bookmaker, and surebet legs are scaled down together so every result still pays the same. Bets at the same
+  bookmaker add up. Only balances read in the last hour count. The surebet list shows "Stake lowered to
+  KES …" where that happens. Before, a surebet one account couldn't cover was skipped.
+- **Go live** shows every stake and why ("Kelly ×0.25: 2.1% of KES 10,000 (edge 10.0%)", "capped at 5% of
+  the bankroll", "scaled to 61% to fit your balances"), and the bets left out with the reason.
+
+Backtest tab → **What the backtest learned** (free):
+
+- Replays every value bet on the collected past matches at the user's bookmakers (minimum edge 0, any odds),
+  and groups them by league, market, odds range and bookmaker. A group needs 30 bets to be judged.
+- **Leave out:** the group lost money, and its odds were on average 1% or more worse than the reference's
+  closing odds.
+- **Stake ×1.5:** it beat the closing odds by 2% or more on average, and made money in both halves of the
+  period. Closing-line value is used because it shows a real edge long before profit does.
+- **Suggested minimum EV:** the lowest edge from which bets both beat the closing odds and made money, with
+  "Use it" to set it.
+- **Use this for my stakes:** value and banker bets in "Leave out" groups are skipped, "Stake ×1.5" groups get
+  more (still within the caps). League names from different feeds are matched loosely. Refreshed every day
+  for users who turned it on (`POST /api/v1/bot/learn` refreshes it now).
+- The advice is only as good as the past matches collected: with few matches most groups show "Too few
+  bets", and nothing changes.
+

@@ -19,6 +19,7 @@ import {
 } from '../services/multibook/service.ts';
 import { liveFeedFor } from '../services/multibook/livefeed.ts';
 import { READERS } from '../services/multibook/readers.ts';
+import { learn, loadProfile, saveProfile } from '../services/multibook/learn.ts';
 import { addManualBet, businessView, deleteManualBet, manualBetSchema, moneyView, settleJournal, settleSchema } from '../services/multibook/money.ts';
 import { adminAdjustTokens, buyTokens, tokenAccounts, tokenInfo } from '../services/multibook/tokens.ts';
 
@@ -57,6 +58,16 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     await requireUser(req);
     const p = parse(backtestSchema, req.body);
     return { result: runBacktest(db, p) };
+  });
+  // What the backtest learned for this user's bookmakers (used by stake sizing when turned on).
+  app.get('/bot/learn', async (req) => ({ profile: loadProfile(db, await requireUser(req)), data: dataSummary(db) }));
+  app.post('/bot/learn', limited(10), async (req) => {
+    const userId = await requireUser(req);
+    if (!dataSummary(db).ready) throw badRequest('NO_DATA', 'No past matches collected yet: an admin collects them in Admin → Bet Bot → Backtest data.');
+    const books = userBooks(db, userId, env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
+    const profile = learn(db, { books });
+    saveProfile(db, userId, profile);
+    return { profile };
   });
   app.get('/bot/predictions', async (req) => {
     const userId = await requireUser(req);
