@@ -13,6 +13,7 @@ import { MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from '
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
 import { liveFeedFor, type FeedConfig, type FeedStatus, type LiveFeed } from './livefeed.ts';
 import { holdForBatch, pays, settleBatch, tokenBalance } from './tokens.ts';
+import { balancesOf, saveBalances, shortOfMoney, BALANCE_FRESH_MS } from './money.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
 // The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
@@ -139,6 +140,8 @@ export type LoginState = 'in' | 'out' | 'offline' | 'unknown';
 export interface UserBook extends Book {
   enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null;
   login: LoginState | null; loginCheckedAt: number | null; loginRequested: boolean;
+  /** Last balance the agent read there (KES), and when. */
+  balanceKes: number | null; balanceAt: number | null;
 }
 
 export function agentCapabilities(db: DB, userId: number): { odds: string[]; bets: string[]; lastSeen: number | null } {
@@ -166,6 +169,7 @@ export function userBooks(db: DB, userId: number, env: BotEnv, now = Date.now())
   const online = caps.lastSeen !== null && now - caps.lastSeen < AGENT_ONLINE_MS;
   const logins = new Map(all(db, 'SELECT * FROM mb_logins WHERE user_id = ?', userId).map((r) => [String(r.book_id), r]));
   const shared = liveFeedFor(db);
+  const bal = balancesOf(db, userId);
   return listBooks(db).filter((b) => b.available).map((b) => {
     const m = mine.get(b.id);
     const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey) || (s.type === 'reader' && env.feed.enabled)
@@ -175,7 +179,8 @@ export function userBooks(db: DB, userId: number, env: BotEnv, now = Date.now())
     return { ...b, enabled: b.role === 'reference' ? true : !!m?.enabled, stakeOverrideKes: (m?.stake_override as number | null) ?? null,
       canOdds, agentCanBet, warning: b.role === 'betting' ? licenseWarning(b) : null,
       login: !agentCanBet ? null : !online ? 'offline' : ((l?.status as LoginState | undefined) ?? 'unknown'),
-      loginCheckedAt: l ? Number(l.checked_at) : null, loginRequested: !!l?.login_requested_at && now - Number(l.login_requested_at) < LOGIN_REQUEST_MS };
+      loginCheckedAt: l ? Number(l.checked_at) : null, loginRequested: !!l?.login_requested_at && now - Number(l.login_requested_at) < LOGIN_REQUEST_MS,
+      balanceKes: bal.get(b.id)?.balanceKes ?? null, balanceAt: bal.get(b.id)?.readAt ?? null };
   });
 }
 
@@ -248,6 +253,8 @@ export function goLive(db: DB, userId: number, scanId: number, env: BotEnv, now 
 function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, bets: BetOrder[], scanId: number | null, now: number,
   onDone: (batchId: number) => void): number {
   const byId = new Map(books.map((b) => [b.id, b]));
+  const money = balancesOf(db, userId);
+  const moneyCheck = new Map<BetOrder, string | null>();
   // Real bets cost tokens: held here for every bet the batch will try, refunded at the end for those not
   // placed. Not enough tokens: no batch at all (NO_TOKENS).
   const batchId = tx(db, () => {
@@ -263,6 +270,18 @@ function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, b
       if (!book.enabled) return 'bookmaker switched off';
       if (!s.dryRun && !book.agentCanBet) return 'your agent cannot place bets here yet';
       if (!s.dryRun && book.login === 'out') return `logged out of ${book.name}: log in again (Bet Bot → Bookmakers → Log in)`;
+      if (!s.dryRun) {
+        // Legs at the same bookmaker add up: each one must fit in what's left. createBatch asks twice per
+        // bet, so the answer is remembered.
+        if (!moneyCheck.has(b)) {
+          const left = money.get(book.id);
+          const short = shortOfMoney(left, b.stakeKes, book.name, now);
+          if (!short && left && now - left.readAt <= BALANCE_FRESH_MS) left.balanceKes -= b.stakeKes;
+          moneyCheck.set(b, short);
+        }
+        const short = moneyCheck.get(b);
+        if (short) return short;
+      }
       return null;
     },
   }, now); }
@@ -503,7 +522,8 @@ const runLoginHooks = (...a: Parameters<LoginHook>) => {
 };
 
 /** The agent's login check: true = logged in. Alerts once per lost login. */
-export function agentLogins(db: DB, userId: number, logins: Record<string, boolean>, now = Date.now()): void {
+export function agentLogins(db: DB, userId: number, logins: Record<string, boolean>, now = Date.now(), balances: Record<string, number> = {}): void {
+  saveBalances(db, userId, balances, now);
   const books = new Map(listBooks(db).map((b) => [b.id, b]));
   const s = getBotSettings(db, userId);
   for (const [bookId, ok] of Object.entries(logins)) {

@@ -14,6 +14,7 @@ interface Book {
   id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string;
   enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null;
   login: 'in' | 'out' | 'offline' | 'unknown' | null; loginCheckedAt: number | null; loginRequested: boolean;
+  balanceKes: number | null; balanceAt: number | null;
 }
 interface Settings {
   session: { keepAlive: boolean; everyMinutes: number; alert: boolean };
@@ -63,6 +64,7 @@ const TABS = [
   { id: 'books', label: 'Bookmakers', icon: 'layers' },
   { id: 'scan', label: 'Scan', icon: 'target' },
   { id: 'batches', label: 'Batches', icon: 'history' },
+  { id: 'money', label: 'Money', icon: 'wallet' },
   { id: 'predict', label: 'Predictions', icon: 'sparkle' },
   { id: 'backtest', label: 'Backtest', icon: 'chart' },
   { id: 'tokens', label: 'Tokens', icon: 'coin' },
@@ -179,6 +181,64 @@ async function goLive() {
     going.value = false;
   }
 }
+// ---- money: balances, the bet journal and calculators ----
+interface MSum { bets: number; staked: number; returned: number; profit: number; roiPct: number }
+interface JBet { id: number; source: 'bot' | 'manual'; bookId: string; match: string; market: string; pick: string; odds: number; stake: number; placedAt: number; result: string | null; returned: number | null }
+interface Money {
+  balances: { bookId: string; balanceKes: number; readAt: number; fresh: boolean }[]; totalBalanceKes: number; openStakeKes: number;
+  summary: MSum; bot: MSum; manual: MSum; byBook: (MSum & { name: string })[]; byMonth: (MSum & { name: string })[]; bets: JBet[];
+}
+const money = ref<Money | null>(null);
+const RESULT_NAMES: Record<string, string> = { won: 'Won', lost: 'Lost', void: 'Void', half_won: 'Half won', half_lost: 'Half lost', cashout: 'Cashed out' };
+const newBet = reactive({ bookId: '', match: '', market: '', pick: '', odds: null as number | null, stake: null as number | null });
+const cashouts = reactive<Record<number, number | null>>({});
+const journalFilter = ref<'all' | 'open' | 'settled'>('all');
+async function loadMoney() { try { money.value = (await get<{ money: Money }>('/bot/money')).money; } catch (e) { ui.toast(msg(e), 'error'); } }
+async function addBet() {
+  try {
+    money.value = (await post<{ money: Money }>('/bot/money/bets', { ...newBet, bookId: newBet.bookId || 'other' })).money;
+    Object.assign(newBet, { match: '', market: '', pick: '', odds: null, stake: null });
+    ui.toast(t('Bet added'), 'success');
+  } catch (e) { ui.toast(msg(e), 'error'); }
+}
+async function settle(b: JBet, result: string) {
+  try {
+    const body = result === '' ? { result: null } : result === 'cashout' ? { result, cashoutKes: cashouts[b.id] ?? undefined } : { result };
+    money.value = (await put<{ money: Money }>(`/bot/money/bets/${b.id}`, body)).money;
+  } catch (e) { ui.toast(msg(e), 'error'); await loadMoney(); }
+}
+async function removeBet(b: JBet) {
+  try { money.value = (await del<{ money: Money }>(`/bot/money/bets/${b.id}`)).money; } catch (e) { ui.toast(msg(e), 'error'); }
+}
+const journal = computed(() => (money.value?.bets ?? []).filter((b) => journalFilter.value === 'all' || (journalFilter.value === 'open' ? b.result === null : b.result !== null)));
+// Calculators.
+const conv = reactive({ decimal: 2.5 });
+const convOut = computed(() => {
+  const d = conv.decimal;
+  if (!(d > 1)) return null;
+  const f = d - 1;
+  let num = Math.round(f * 100); let den = 100;
+  const g = (a: number, b: number): number => (b ? g(b, a % b) : a);
+  const k = g(num, den); num /= k; den /= k;
+  return { fractional: `${num}/${den}`, american: d >= 2 ? `+${Math.round(f * 100)}` : `${Math.round(-100 / f)}`, impliedPct: (100 / d).toFixed(1) };
+});
+const split = reactive({ total: 1000, odds: '2.20, 2.15' });
+const splitOut = computed(() => {
+  const odds = split.odds.split(',').map((x) => Number(x.trim())).filter((x) => x > 1);
+  if (odds.length < 2 || !(split.total > 0)) return null;
+  const inv = odds.reduce((a, o) => a + 1 / o, 0);
+  const stakes = odds.map((o) => Math.round(((split.total * (1 / o)) / inv)));
+  const back = Math.min(...odds.map((o, i) => o * stakes[i]!));
+  return { stakes, back: Math.round(back), profit: Math.round(back - stakes.reduce((a, b) => a + b, 0)), edgePct: ((1 / inv - 1) * 100).toFixed(2) };
+});
+const kelly = reactive({ odds: 2.3, chancePct: 48, bankroll: 10000, fraction: 0.25 });
+const kellyOut = computed(() => {
+  const p = kelly.chancePct / 100; const b = kelly.odds - 1;
+  if (!(b > 0) || !(p > 0 && p < 1)) return null;
+  const full = (b * p - (1 - p)) / b;
+  return { evPct: ((kelly.odds * p - 1) * 100).toFixed(1), fullPct: (full * 100).toFixed(1), stake: Math.max(0, Math.round(kelly.bankroll * full * kelly.fraction)) };
+});
+
 // ---- backtest: the value rule replayed on past matches (free) ----
 interface Grp { name: string; bets: number; staked: number; profit: number; wins: number; roiPct: number }
 interface BtData { matches: number; ready: number; from: number | null; to: number | null; leagues: { name: string; matches: number }[]; books: { id: string; matches: number }[] }
@@ -280,6 +340,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 watch(tab, (v) => {
   if (v === 'batches') void loadBatches();
   if (v === 'backtest') void loadBacktest();
+  if (v === 'money') void loadMoney();
   if (v === 'predict') void loadPredictions();
   if (v === 'surebets') void loadSure();
 }, { immediate: true });
@@ -608,6 +669,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <span class="tag" :class="b.canOdds ? 'ok' : 'off'">{{ b.canOdds ? $t('Odds ✓') : $t('No odds yet') }}</span>
                 <span class="tag" :class="b.agentCanBet ? 'ok' : 'off'">{{ b.agentCanBet ? $t('Agent can bet') : $t('No bet adapter') }}</span>
                 <span class="tag" :class="b.licenseStatus === 'listed' ? 'ok' : 'warn'">{{ $t(LICENCE[b.licenseStatus] ?? b.licenseStatus) }}</span>
+                <span v-if="b.balanceKes !== null" class="tag" :title="b.balanceAt ? $t('Read {when}', { when: ago(b.balanceAt) }) : ''">KES {{ Math.floor(b.balanceKes).toLocaleString() }}</span>
                 <span v-if="b.login" class="tag" :class="LOGIN[b.login]![0]" :title="b.loginCheckedAt ? $t('Checked {when}', { when: ago(b.loginCheckedAt) }) : ''">{{ $t(LOGIN[b.login]![1]) }}</span>
               </div>
               <div v-if="b.login && b.login !== 'offline'" class="login small">
@@ -686,6 +748,88 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <p class="muted small">{{ confirm.dryRun ? $t('Nothing is sent to bookmakers.') : $t('Your agent will place these one at a time on your own accounts, and stop after repeated errors.') }}</p>
                 <div class="row"><button class="btn btn-primary" :disabled="going" @click="goLive">{{ $t('Confirm') }}</button><button class="btn btn-ghost" @click="confirm = null">{{ $t('Cancel') }}</button></div>
               </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- Money -->
+      <section v-else-if="tab === 'money'" class="bt">
+        <template v-if="!money"><SkeletonBlock :height="120" /></template>
+        <template v-else>
+          <div class="stats">
+            <div class="card card-pad"><span class="muted small">{{ $t('At your bookmakers') }}</span><b>{{ kes(money.totalBalanceKes) }}</b><span class="muted small">{{ $t('{n} in open bets', { n: kes(money.openStakeKes) }) }}</span></div>
+            <div class="card card-pad"><span class="muted small">{{ $t('Profit') }}</span><b :class="money.summary.profit >= 0 ? 'pos' : 'neg'">{{ kes(money.summary.profit) }}</b><span class="muted small">{{ $t('{n} settled bets', { n: money.summary.bets }) }}</span></div>
+            <div class="card card-pad"><span class="muted small">{{ $t('Return') }}</span><b :class="money.summary.roiPct >= 0 ? 'pos' : 'neg'">{{ money.summary.roiPct }}%</b><span class="muted small">{{ $t('on {s} staked', { s: kes(money.summary.staked) }) }}</span></div>
+            <div class="card card-pad"><span class="muted small">{{ $t('Bot / by hand') }}</span><b><span :class="money.bot.profit >= 0 ? 'pos' : 'neg'">{{ money.bot.roiPct }}%</span> / <span :class="money.manual.profit >= 0 ? 'pos' : 'neg'">{{ money.manual.roiPct }}%</span></b><span class="muted small">{{ money.bot.bets }} / {{ money.manual.bets }} {{ $t('bets') }}</span></div>
+          </div>
+
+          <div class="card card-pad">
+            <b class="small">{{ $t('Balances') }}</b>
+            <p v-if="!money.balances.length" class="muted small">{{ $t('Your agent reads each account\'s balance when it checks you are logged in (if that bookmaker\'s site file says where the balance is). Bets an account can\'t cover are then skipped instead of failing.') }}</p>
+            <div v-for="b in money.balances" :key="b.bookId" class="tk-row small"><span>{{ bookName(b.bookId) }} <span class="muted">· {{ $t('read {when}', { when: ago(b.readAt) }) }}<template v-if="!b.fresh"> ({{ $t('old') }})</template></span></span><b>{{ kes(Math.floor(b.balanceKes)) }}</b></div>
+          </div>
+
+          <div v-if="money.byBook.length" class="groups">
+            <div class="card card-pad"><b class="small">{{ $t('By bookmaker') }}</b>
+              <div v-for="g in money.byBook" :key="g.name" class="tk-row small"><span>{{ bookName(g.name) }} <span class="muted">· {{ g.bets }}</span></span><span :class="g.profit >= 0 ? 'pos' : 'neg'">{{ kes(g.profit) }} · {{ g.roiPct }}%</span></div></div>
+            <div class="card card-pad"><b class="small">{{ $t('By month') }}</b>
+              <div v-for="g in money.byMonth" :key="g.name" class="tk-row small"><span>{{ g.name }} <span class="muted">· {{ g.bets }}</span></span><span :class="g.profit >= 0 ? 'pos' : 'neg'">{{ kes(g.profit) }} · {{ g.roiPct }}%</span></div></div>
+          </div>
+
+          <div class="card card-pad bt-form">
+            <b class="small">{{ $t('Add a bet you placed yourself') }}</b>
+            <div class="grid">
+              <label>{{ $t('Bookmaker') }}<select v-model="newBet.bookId" class="input"><option value="">{{ $t('Other') }}</option><option v-for="b in (data?.books ?? []).filter((x) => x.role === 'betting')" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
+              <label>{{ $t('Match') }}<input v-model="newBet.match" class="input" maxlength="120" placeholder="Gor Mahia v AFC Leopards" /></label>
+              <label>{{ $t('Market') }}<input v-model="newBet.market" class="input" maxlength="60" :placeholder="$t('Match result')" /></label>
+              <label>{{ $t('Pick') }}<input v-model="newBet.pick" class="input" maxlength="60" :placeholder="$t('Home')" /></label>
+              <label>{{ $t('Odds') }}<input v-model.number="newBet.odds" class="input" type="number" min="1.01" step="0.01" /></label>
+              <label>{{ $t('Stake (KES)') }}<input v-model.number="newBet.stake" class="input" type="number" min="1" /></label>
+            </div>
+            <button class="btn btn-sm btn-primary" :disabled="!newBet.match || !newBet.pick || !newBet.odds || !newBet.stake" @click="addBet">{{ $t('Add bet') }}</button>
+          </div>
+
+          <div class="card card-pad">
+            <div class="pred-head"><b class="small">{{ $t('Bet journal') }}</b>
+              <select v-model="journalFilter" class="input jf"><option value="all">{{ $t('All') }}</option><option value="open">{{ $t('Open') }}</option><option value="settled">{{ $t('Settled') }}</option></select></div>
+            <p class="muted small">{{ $t('Bets the bot places are added here by themselves. Mark each one when it has been decided.') }}</p>
+            <p v-if="!journal.length" class="muted small">{{ $t('No bets yet.') }}</p>
+            <div v-for="b in journal" :key="b.id" class="jrow">
+              <div><b class="small">{{ b.match }}</b><div class="muted small">{{ day(b.placedAt) }} · {{ bookName(b.bookId) }} · {{ b.market.includes('|') ? marketLabel(b.market) : b.market }} {{ $t(OUTCOME_NAMES[b.pick] ?? b.pick) }} @ {{ b.odds }} · KES {{ b.stake.toLocaleString() }}<template v-if="b.source === 'bot'"> · {{ $t('bot') }}</template></div></div>
+              <div class="jctl">
+                <span v-if="b.returned !== null" :class="b.returned - b.stake >= 0 ? 'pos' : 'neg'" class="small">{{ b.returned - b.stake >= 0 ? '+' : '' }}{{ Math.round(b.returned - b.stake).toLocaleString() }}</span>
+                <input v-if="b.result === null || b.result === 'cashout'" v-model.number="cashouts[b.id]" class="input num" type="number" min="0" :placeholder="$t('Cash-out KES')" />
+                <select class="input" :value="b.result ?? ''" @change="settle(b, ($event.target as HTMLSelectElement).value)">
+                  <option value="">{{ $t('Open') }}</option>
+                  <option v-for="(name, id) in RESULT_NAMES" :key="id" :value="id">{{ $t(name) }}</option>
+                </select>
+                <button v-if="b.source === 'manual'" class="btn btn-sm" :title="$t('Delete')" @click="removeBet(b)"><AppIcon name="trash" :size="14" /></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="groups">
+            <div class="card card-pad bt-form">
+              <b class="small">{{ $t('Odds converter') }}</b>
+              <label>{{ $t('Decimal odds') }}<input v-model.number="conv.decimal" class="input" type="number" min="1.01" step="0.01" /></label>
+              <div v-if="convOut" class="small">{{ $t('Fractional') }} <b>{{ convOut.fractional }}</b> · {{ $t('American') }} <b>{{ convOut.american }}</b> · {{ $t('Chance') }} <b>{{ convOut.impliedPct }}%</b></div>
+            </div>
+            <div class="card card-pad bt-form">
+              <b class="small">{{ $t('Surebet stakes') }}</b>
+              <label>{{ $t('Total stake (KES)') }}<input v-model.number="split.total" class="input" type="number" min="1" /></label>
+              <label>{{ $t('Odds of each outcome, comma separated') }}<input v-model="split.odds" class="input" /></label>
+              <div v-if="splitOut" class="small">{{ $t('Stakes') }} <b>{{ splitOut.stakes.map((x) => x.toLocaleString()).join(' / ') }}</b> · {{ $t('pays back') }} <b>{{ splitOut.back.toLocaleString() }}</b> · <span :class="splitOut.profit >= 0 ? 'pos' : 'neg'">{{ splitOut.profit >= 0 ? '+' : '' }}{{ splitOut.profit }} ({{ splitOut.edgePct }}%)</span></div>
+            </div>
+            <div class="card card-pad bt-form">
+              <b class="small">{{ $t('Kelly stake') }}</b>
+              <div class="grid">
+                <label>{{ $t('Odds') }}<input v-model.number="kelly.odds" class="input" type="number" min="1.01" step="0.01" /></label>
+                <label>{{ $t('Real chance %') }}<input v-model.number="kelly.chancePct" class="input" type="number" min="1" max="99" /></label>
+                <label>{{ $t('Bankroll (KES)') }}<input v-model.number="kelly.bankroll" class="input" type="number" min="1" /></label>
+                <label>{{ $t('Kelly fraction') }}<input v-model.number="kelly.fraction" class="input" type="number" min="0.05" max="1" step="0.05" /></label>
+              </div>
+              <div v-if="kellyOut" class="small">EV <b :class="+kellyOut.evPct >= 0 ? 'pos' : 'neg'">{{ kellyOut.evPct }}%</b> · {{ $t('stake') }} <b>KES {{ kellyOut.stake.toLocaleString() }}</b><template v-if="+kellyOut.fullPct <= 0"> · {{ $t('no edge: don\'t bet') }}</template></div>
             </div>
           </div>
         </template>
@@ -925,6 +1069,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
 </template>
 
 <style scoped>
+.jrow { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.jctl { display: flex; gap: 6px; align-items: center; }
+.jctl .input { width: auto; padding: 4px 8px; }
+.jctl .num { width: 110px; }
+.jf { width: auto; padding: 4px 8px; }
 .bt, .preds { display: grid; gap: 12px; }
 .bt-form { display: grid; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
@@ -933,17 +1082,17 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
 .stats b { font-size: 1.3rem; }
 .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .curve { width: 100%; height: 120px; display: block; margin: 6px 0; }
-.curve path { fill: none; stroke: var(--primary); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.curve path { fill: none; stroke: var(--gold); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .curve .zero { stroke: var(--border); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.warn { color: var(--warning, #d97706); }
+.warn { color: var(--gold); }
 .pos { color: var(--success); } .neg { color: var(--danger); }
 .pred { display: grid; gap: 8px; }
 .pred-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .pred-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-top: 4px; }
 .pred-pick { display: grid; gap: 1px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
-.pred-pick.likely { border-color: var(--primary); }
+.pred-pick.likely { border-color: var(--gold); }
 .pred-pick.value { background: color-mix(in srgb, var(--success) 12%, transparent); }
-.token-low { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; border-color: var(--warning, #d97706); }
+.token-low { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; border-color: var(--gold); }
 .token-low span { flex: 1; }
 .tokens { display: grid; gap: 12px; }
 .tk-balance { font-size: var(--fs-md); }

@@ -19,6 +19,7 @@ import {
 } from '../services/multibook/service.ts';
 import { liveFeedFor } from '../services/multibook/livefeed.ts';
 import { READERS } from '../services/multibook/readers.ts';
+import { addManualBet, businessView, deleteManualBet, manualBetSchema, moneyView, settleJournal, settleSchema } from '../services/multibook/money.ts';
 import { adminAdjustTokens, buyTokens, tokenAccounts, tokenInfo } from '../services/multibook/tokens.ts';
 
 const id = z.object({ id: z.coerce.number().int().positive() });
@@ -62,6 +63,26 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const q = parse(z.object({ reference: z.enum(['pinnacle', 'bet365']).default('pinnacle'), minEv: z.coerce.number().min(0).max(50).default(3) }), req.query);
     const books = userBooks(db, userId, env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
     return predictions(db, liveFeedFor(db).view().fixtures, { reference: q.reference, books, minEvPct: q.minEv });
+  });
+  // ---- money: balances and the bet journal ----
+  app.get('/bot/money', async (req) => ({ money: moneyView(db, await requireUser(req)) }));
+  app.post('/bot/money/bets', async (req) => {
+    const userId = await requireUser(req);
+    const b = parse(manualBetSchema, req.body);
+    if (!listBooks(db).some((x) => x.id === b.bookId) && b.bookId !== 'other') throw notFound('Bookmaker not found');
+    return { id: addManualBet(db, userId, b), money: moneyView(db, userId) };
+  });
+  app.put('/bot/money/bets/:id', async (req) => {
+    const userId = await requireUser(req);
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    settleJournal(db, userId, id, parse(settleSchema, req.body));
+    return { money: moneyView(db, userId) };
+  });
+  app.delete('/bot/money/bets/:id', async (req) => {
+    const userId = await requireUser(req);
+    const { id } = parse(z.object({ id: z.coerce.number().int().positive() }), req.params);
+    deleteManualBet(db, userId, id);
+    return { money: moneyView(db, userId) };
   });
   app.get('/bot/tokens', async (req) => ({ tokens: tokenInfo(db, await requireUser(req)) }));
   app.post('/bot/tokens/buy', limited(10), async (req) => {
@@ -164,8 +185,8 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
   });
   app.post('/bot/agent/logins', async (req) => {
     const a = agent(req);
-    const body = parse(z.object({ logins: z.record(z.string().max(30), z.boolean()) }), req.body);
-    agentLogins(db, a.userId, body.logins);
+    const body = parse(z.object({ logins: z.record(z.string().max(30), z.boolean()), balances: z.record(z.string().max(30), z.number().min(0).max(1e9)).default({}) }), req.body);
+    agentLogins(db, a.userId, body.logins, Date.now(), body.balances);
     return { ok: true, work: agentWork(db, a.userId) };
   });
   app.post('/bot/agent/report', async (req) => {
@@ -185,6 +206,9 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const b = parse(z.object({ delta: z.number().int().min(-1_000_000).max(1_000_000), note: z.string().trim().max(200).default('') }), req.body);
     return adminAdjustTokens(db, adminId, userId, b.delta, b.note, req.ip);
   });
+
+  // ---- admin: the business dashboard ----
+  app.get('/admin/bot/business', async () => ({ business: businessView(db) }));
 
   // ---- admin: collecting past matches for the backtest ----
   app.get('/admin/bot/backtest', async () => ({ status: collectStatus(db), data: dataSummary(db), oddspapi: !!env.oddspapiKey, tournamentIds: env.tournamentIds }));

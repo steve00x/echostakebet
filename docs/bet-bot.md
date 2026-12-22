@@ -203,7 +203,29 @@ placed.
 The agent never types passwords, and never tries to get past logins, CAPTCHAs or bot protection. If a site
 asks for any of those, the bet fails with a message. Respect each bookmaker's terms of use.
 
-### Backtest and predictions
+### Money management
+
+**Bet Bot → Money:**
+- **Balances:** when the agent checks a login, it also reads that account's balance (read only), if the
+  bookmaker's site file says where the balance is (`balance` in `apps/agent/sites/<book>.json`). The total is
+  shown, and each balance on the Bookmakers tab. A placed bet's stake comes off the known balance until the
+  next read.
+- **Bets an account can't cover are skipped:** with a balance read in the last hour, a live bet bigger than
+  what's there is skipped ("not enough money at Betika: KES 300 there, this bet needs KES 494"), and so is the
+  rest of its surebet. Legs at the same bookmaker add up. Their tokens come back.
+- **Bet journal:** every bet the bot places is written down by itself. Users add bets they placed by hand, and
+  mark each one won, lost, void, half won, half lost or cashed out (with the amount). Shows profit and return
+  overall, bot against by hand, per bookmaker and per month. Bets added by hand can be deleted.
+- **Calculators:** odds converter (fractional, American, chance), surebet stakes, and Kelly stake.
+
+**Admin → Bet Bot → Bet Bot business** (CEO and Directors):
+- Money in from tokens today, 7 and 30 days and all time; a 30-day chart of money in or bets placed.
+- Paying users (all time and this month), users with the bot, agents online and today, users on auto-bet.
+- Real bets placed today and this week, money staked, how many failed (red above 20%), dry runs.
+- Tokens held by users now, sold, used on bets, given free and taken back, and each pack's sales.
+- Bookmakers by users and by bets in the last 30 days, and the top 10 buyers.
+
+## Backtest and predictions
 
 **Backtest (Bet Bot → Backtest, free):** replays the bot's value rule on past matches.
 - At the time chosen before kick-off (default 2 hours), Pinnacle's prices are devigged into fair chances. The

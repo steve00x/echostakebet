@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Bet Bot bookmaker catalogue: what users can choose from, licence status, links and odds sources.
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
@@ -91,6 +91,22 @@ async function giveTokens(a: Account, sign: 1 | -1) {
   }
 }
 
+// ---- business: what Bet Bot brings in ----
+interface Business {
+  revenue: { todayKes: number; weekKes: number; monthKes: number; allKes: number };
+  tokens: { owedNow: number; sold: number; given: number; taken: number; spentOnBets: number; packs: { name: string; sold: number }[] };
+  users: { withBot: number; agentsOnline: number; agentsToday: number; paying: number; payingThisMonth: number; autoBet: number };
+  bets: { placedToday: number; placedWeek: number; failedWeek: number; failRatePct: number; stakedWeekKes: number; dryRunsWeek: number };
+  perDay: { day: string; kes: number; packs: number; bets: number }[];
+  books: { id: string; name: string; users: number; bets30d: number; staked30dKes: number }[];
+  buyers: { userId: number; name: string; spentKes: number; packs: number; lastAt: number }[];
+}
+const biz = ref<Business | null>(null);
+const bizShow = ref<'kes' | 'bets'>('kes');
+async function loadBiz() { try { biz.value = (await get<{ business: Business }>('/admin/bot/business')).business; } catch { /* shown as not loaded */ } }
+const bizMax = computed(() => Math.max(1, ...(biz.value?.perDay ?? []).map((d) => (bizShow.value === 'kes' ? d.kes : d.bets))));
+const kesN = (n: number) => `KES ${Math.round(n).toLocaleString()}`;
+
 // ---- backtest data: past matches collected from OddsPapi ----
 interface BtStatus { running: boolean; startedAt: number | null; finishedAt: number | null; step: string; matches: number; oddsDone: number; resultsDone: number; quotaUsed: number; errors: string[] }
 interface BtAdmin { status: BtStatus; data: { matches: number; ready: number; from: number | null; to: number | null; leagues: { name: string; matches: number }[]; books: { id: string; matches: number }[] }; oddspapi: boolean; tournamentIds: number[] }
@@ -122,11 +138,55 @@ async function startCollect() {
 }
 onBeforeUnmount(() => btTimer && clearInterval(btTimer));
 
-onMounted(() => { void loadBt(); void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
+onMounted(() => { void loadBiz(); void loadBt(); void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
 onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </script>
 
 <template>
+  <section v-if="biz" class="card card-pad tokens biz">
+    <h2>Bet Bot business <button class="btn btn-sm" @click="loadBiz">Refresh</button></h2>
+    <div class="biz-stats">
+      <div><span class="muted small">Tokens sold today</span><b>{{ kesN(biz.revenue.todayKes) }}</b></div>
+      <div><span class="muted small">Last 7 days</span><b>{{ kesN(biz.revenue.weekKes) }}</b></div>
+      <div><span class="muted small">Last 30 days</span><b>{{ kesN(biz.revenue.monthKes) }}</b></div>
+      <div><span class="muted small">All time</span><b>{{ kesN(biz.revenue.allKes) }}</b></div>
+      <div><span class="muted small">Paying users</span><b>{{ biz.users.paying }}</b><span class="muted small">{{ biz.users.payingThisMonth }} this month</span></div>
+      <div><span class="muted small">Users with the bot</span><b>{{ biz.users.withBot }}</b><span class="muted small">{{ biz.users.agentsOnline }} agents online, {{ biz.users.agentsToday }} today · {{ biz.users.autoBet }} on auto-bet</span></div>
+      <div><span class="muted small">Real bets placed</span><b>{{ biz.bets.placedToday }} today</b><span class="muted small">{{ biz.bets.placedWeek }} this week · {{ kesN(biz.bets.stakedWeekKes) }} staked · {{ biz.bets.dryRunsWeek }} dry runs</span></div>
+      <div><span class="muted small">Bets that failed (7 days)</span><b :style="biz.bets.failRatePct > 20 ? 'color: var(--danger)' : ''">{{ biz.bets.failRatePct }}%</b><span class="muted small">{{ biz.bets.failedWeek }} failed</span></div>
+    </div>
+    <div>
+      <div class="biz-head"><b class="small">Last 30 days</b>
+        <span><button class="btn btn-sm" :class="{ 'btn-primary': bizShow === 'kes' }" @click="bizShow = 'kes'">Money in</button>
+        <button class="btn btn-sm" :class="{ 'btn-primary': bizShow === 'bets' }" @click="bizShow = 'bets'">Bets placed</button></span></div>
+      <div class="bars">
+        <div v-for="d in biz.perDay" :key="d.day" class="bar" :title="`${d.day}: KES ${d.kes.toLocaleString()}, ${d.packs} packs, ${d.bets} bets`">
+          <span :style="{ height: `${((bizShow === 'kes' ? d.kes : d.bets) / bizMax) * 100}%` }" />
+        </div>
+      </div>
+      <div class="muted small biz-head"><span>{{ biz.perDay[0]?.day }}</span><span>{{ biz.perDay.at(-1)?.day }}</span></div>
+    </div>
+    <div class="biz-cols">
+      <div>
+        <b class="small">Tokens</b>
+        <div class="acct small"><span>Held by users now (owed in bets)</span><b>{{ biz.tokens.owedNow.toLocaleString() }}</b></div>
+        <div class="acct small"><span>Sold</span><b>{{ biz.tokens.sold.toLocaleString() }}</b></div>
+        <div class="acct small"><span>Used on bets</span><b>{{ biz.tokens.spentOnBets.toLocaleString() }}</b></div>
+        <div class="acct small"><span>Given free / taken back</span><b>{{ biz.tokens.given.toLocaleString() }} / {{ biz.tokens.taken.toLocaleString() }}</b></div>
+        <div v-for="p in biz.tokens.packs" :key="p.name" class="acct small"><span>{{ p.name }}</span><b>{{ p.sold }} sold</b></div>
+      </div>
+      <div>
+        <b class="small">Bookmakers (last 30 days)</b>
+        <div v-for="b in biz.books" :key="b.id" class="acct small"><span>{{ b.name }}</span><b>{{ b.users }} users · {{ b.bets30d }} bets · {{ kesN(b.staked30dKes) }}</b></div>
+        <p v-if="!biz.books.length" class="muted small">None yet.</p>
+      </div>
+      <div>
+        <b class="small">Top buyers</b>
+        <div v-for="u in biz.buyers" :key="u.userId" class="acct small"><span>{{ u.name }}</span><b>{{ kesN(u.spentKes) }} · {{ u.packs }} {{ u.packs === 1 ? 'pack' : 'packs' }}</b></div>
+        <p v-if="!biz.buyers.length" class="muted small">No packs sold yet.</p>
+      </div>
+    </div>
+  </section>
   <section v-if="btA" class="card card-pad tokens">
     <h2>Backtest data</h2>
     <p class="muted small">Collects finished matches from OddsPapi for the users' Backtest and to correct Predictions. Past odds are free (one match every 3 s, at most 3 bookmakers a call, since January 2026). The match list (1 request per league) and each match's results (1 request per match) use your OddsPapi requests, up to the limit below. Run it again to carry on where it stopped.</p>
@@ -246,6 +306,16 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </template>
 
 <style scoped>
+.biz h2 { display: flex; justify-content: space-between; align-items: center; }
+.biz-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.biz-stats > div { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.biz-stats b { font-size: 1.15rem; }
+.biz-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bars { display: flex; gap: 3px; align-items: flex-end; height: 110px; margin: 8px 0 4px; }
+.bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.bar span { width: 100%; min-height: 1px; background: var(--gold); border-radius: 3px 3px 0 0; }
+.biz-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.biz-cols .acct { justify-content: space-between; }
 .tokens { display: grid; gap: 10px; margin-bottom: 12px; }
 .tokens h2 { font-size: var(--fs-md); margin: 0; }
 .tokens h3 { font-size: var(--fs-sm); margin: 8px 0 0; }

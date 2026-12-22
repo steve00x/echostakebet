@@ -14,6 +14,7 @@ in each selector. A file with a missing value or `TODO` is ignored.
 | `price` | Inside the odds button: the price text |
 | `stakeInput`, `placeButton` | The betslip stake box and the "place bet" button |
 | `confirmation`, `reference` | What appears once the bet is accepted, and its reference number |
+| `balance` (optional) | Where the account balance is shown, e.g. `KES 1,250.00`. Read only: Bet Bot uses it to skip bets the account can't cover |
 
 Rules: the agent never types your password, and stops (with an error in your batch) if the site shows a
 login, a CAPTCHA or a verification step. Sites change their pages: if bets start failing, check the selectors.

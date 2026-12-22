@@ -15,6 +15,8 @@ export interface Adapter {
   placeBet?(bet: Bet): Promise<{ reference?: string }>;
   /** Is the user still logged in? With refresh, the page is reloaded first, which also keeps the login alive. */
   isLoggedIn?(refresh: boolean): Promise<boolean>;
+  /** The account balance in KES as the site shows it, or null if it can't be read. Read only, never changed. */
+  readBalance?(): Promise<number | null>;
   /** Opens the bookmaker's site in a window on this computer for the user to log in by hand; resolves true
    *  once they are logged in, false if they don't within timeoutMs. The agent never types passwords. */
   openLogin?(timeoutMs: number): Promise<boolean>;

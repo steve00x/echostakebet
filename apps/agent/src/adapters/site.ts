@@ -27,6 +27,8 @@ export interface SiteConfig {
   confirmation: string;
   /** Optional: text of the bet reference inside the confirmation. */
   reference?: string;
+  /** Optional: where the account balance is shown (e.g. "KES 1,250.00"). Read only. */
+  balance?: string;
 }
 
 const REQUIRED: (keyof SiteConfig)[] = ['url', 'loggedIn', 'search', 'searchResult', 'outcome', 'price', 'stakeInput', 'placeButton', 'confirmation'];
@@ -41,6 +43,14 @@ export function loadSiteConfig(dir: string, id: string): SiteConfig | null {
     return null;
   }
   return cfg as SiteConfig;
+}
+
+/** "KES 1,250.50" / "Ksh. 1 250" / "1,250.50" → 1250.5; null if no number. */
+export function parseBalance(text: string): number | null {
+  const m = text.replace(/\u00a0/g, ' ').match(/\d[\d,\s]*(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0].replace(/[,\s]/g, ''));
+  return Number.isFinite(n) ? n : null;
 }
 
 const fill = (tpl: string, bet: Bet) => tpl.replaceAll('{market}', bet.marketType).replaceAll('{line}', String(bet.line)).replaceAll('{outcome}', bet.outcome);
@@ -70,6 +80,11 @@ export async function siteAdapter(id: string, cfg: SiteConfig, profilesDir: stri
       await ok.waitFor({ timeout: 20_000 }).catch(() => { throw new Error('no confirmation from the bookmaker: check your account before retrying'); });
       const reference = cfg.reference ? (await ok.locator(cfg.reference).first().innerText().catch(() => '')).trim() : '';
       return reference ? { reference } : {};
+    },
+    async readBalance() {
+      if (!cfg.balance || cfg.balance.includes('TODO')) return null;
+      const text = await page.locator(cfg.balance).first().innerText({ timeout: 5000 }).catch(() => '');
+      return parseBalance(text);
     },
     async isLoggedIn(refresh) {
       if (refresh || !page.url().startsWith('http')) await page.goto(cfg.url, { waitUntil: 'domcontentloaded' });

@@ -46,13 +46,18 @@ export class Agent {
   /** Checks every bookmaker's login (refresh = reload its page, which keeps the login alive) and reports it. */
   async checkLogins(refresh: boolean): Promise<Record<string, boolean>> {
     const out: Record<string, boolean> = {};
+    const balances: Record<string, number> = {};
     for (const a of this.opts.adapters) {
       if (!a.isLoggedIn || !a.placeBet || this.loggingIn.has(a.id)) continue;
       try { out[a.id] = await a.isLoggedIn(refresh); } catch (e) { this.opts.log(`[agent] ${a.id}: login check failed: ${(e as Error).message}`); }
+      // While logged in, the balance too (read only), so the website knows what each account can cover.
+      if (out[a.id] && a.readBalance) {
+        try { const b = await a.readBalance(); if (b !== null) balances[a.id] = b; } catch { /* not shown on this page */ }
+      }
     }
     this.lastLoginCheck = this.opts.now();
     if (Object.keys(out).length) {
-      const r = await this.call<{ work?: Work }>('/logins', { logins: out });
+      const r = await this.call<{ work?: Work }>('/logins', { logins: out, balances });
       for (const [id, ok] of Object.entries(out)) if (!ok) this.opts.log(`[agent] ${id}: logged out. Press "Log in" for it in Bet Bot.`);
       this.setWork(r.work);
     }

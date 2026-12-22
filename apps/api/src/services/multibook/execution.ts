@@ -4,6 +4,7 @@
 // maxConsecutiveErrors errors in a row, a failed arb leg cancels its other legs, and one summary per batch.
 import { all, one, run, tx, type DB } from '../../db.ts';
 import { capBets, type BetOrder } from './strategy.ts';
+import { journalBotBet } from './money.ts';
 
 export type BetStatus = 'pending' | 'claimed' | 'placed' | 'error' | 'skipped' | 'dry_run';
 export const FINAL: BetStatus[] = ['placed', 'error', 'skipped', 'dry_run'];
@@ -94,6 +95,7 @@ export function report(db: DB, userId: number, betId: number, r: ReportInput, no
     if (!bet) return false;
     const batchId = Number(bet.batch_id);
     run(db, 'UPDATE mb_bets SET status = ?, detail = ?, updated_at = ? WHERE id = ?', r.status, (r.detail ?? '').slice(0, 300) || null, now, betId);
+    if (r.status === 'placed') journalBotBet(db, userId, betId, JSON.parse(String(bet.payload)) as BetOrder, Number(bet.stake), now);
     const batch = one(db, 'SELECT * FROM mb_batches WHERE id = ?', batchId)!;
     if (r.status === 'error') {
       cancelGroup(db, batchId, bet.group_id as string | null, betId, now);

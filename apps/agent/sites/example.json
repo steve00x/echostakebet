@@ -8,5 +8,6 @@
   "stakeInput": "TODO",
   "placeButton": "TODO",
   "confirmation": "TODO",
-  "reference": "TODO"
+  "reference": "TODO",
+  "balance": "TODO: selector of the balance shown when logged in (optional)"
 }
