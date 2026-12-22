@@ -43,7 +43,7 @@ export function publicRoutes(app: FastifyInstance, ctx: AppContext): void {
       },
       crash: CRASH_LIMITS,
       features: {
-        sportsbook: s.sportsbookEnabled, betting: s.sportsbookEnabled && s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
+        sportsbook: s.sportsbookEnabled, bot: s.botEnabled, betting: s.sportsbookEnabled && s.bettingEnabled, crash: s.crashEnabled, registrations: s.registrationsEnabled,
         builder: s.builderEnabled, partialCashout: s.partialCashoutEnabled,
         virtuals: s.virtualsEnabled, casino: s.casinoEnabled, ludo: s.ludoEnabled, admin2fa: config.admin2faRequired,
       },

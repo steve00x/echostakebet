@@ -9,6 +9,8 @@ export const settingsSchema = z.object({
   /** Master switch for the whole sportsbook (sports bets, jackpots, virtuals, Auto Bet, offers). Off: the
    *  site runs without its betting part. Bets already placed still settle and can still be cashed out. */
   sportsbookEnabled: z.boolean(),
+  /** Bet Bot: users' own multi-bookmaker bot (dashboard, Telegram, their agent). */
+  botEnabled: z.boolean(),
   bettingEnabled: z.boolean(),
   crashEnabled: z.boolean(),
   registrationsEnabled: z.boolean(),
@@ -158,6 +160,7 @@ export type PlatformSettings = z.infer<typeof settingsSchema>;
 
 const defaults = (): PlatformSettings => ({
   sportsbookEnabled: false,
+  botEnabled: true,
   bettingEnabled: true,
   crashEnabled: true,
   registrationsEnabled: true,

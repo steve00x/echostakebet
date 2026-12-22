@@ -1,0 +1,130 @@
+// Bet Bot routes: the website dashboard (signed-in users), the user's own agent (agent token),
+// and the bookmaker catalogue for admins.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { AppContext } from '../context.ts';
+import { requireUser } from '../lib/http.ts';
+import { parse } from '../lib/validate.ts';
+import { notFound, unauthorized } from '../lib/errors.ts';
+import { run } from '../db.ts';
+import { getSettings } from '../services/settings.ts';
+import { ensureRoster, listBooks } from '../services/multibook/roster.ts';
+import { canonicalListSchema } from '../services/multibook/normalize.ts';
+import { saveAgentOdds } from '../services/multibook/sources.ts';
+import {
+  agentClaim, agentFromToken, agentReport, batchSummary, botEnv, cancelBatch, chatForUser, createAgentToken, createLinkCode,
+  getBotSettings, goLive, batchDone, listAgents, listBatches, previewGoLive, revokeAgent, scan, setAgentCapabilities,
+  setUserBook, unlinkTelegram, updateBotSettings, userBooks, type BotEnv,
+} from '../services/multibook/service.ts';
+
+const id = z.object({ id: z.coerce.number().int().positive() });
+const bookParam = z.object({ id: z.string().min(1).max(30) });
+const limited = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
+const slug = z.string().regex(/^[a-z0-9][a-z0-9+._-]{0,29}$/);
+const sourceSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('oddspapi'), slug }),
+  z.object({ type: z.literal('agent') }),
+  z.object({ type: z.literal('feed'), url: z.string().url().max(300).refine((u) => u.startsWith('https://'), 'Feed URL must use https') }),
+]);
+
+export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotEnv = botEnv()): void {
+  const { db } = ctx;
+  ensureRoster(db);
+
+  // ---- dashboard ----
+  app.get('/bot', async (req) => {
+    const userId = await requireUser(req);
+    return {
+      enabled: getSettings(db).botEnabled,
+      settings: getBotSettings(db, userId),
+      books: userBooks(db, userId, env),
+      agents: listAgents(db, userId),
+      telegram: { available: !!env.telegramToken, linked: !!chatForUser(db, userId), username: env.telegramUsername },
+      server: { oddspapi: !!env.oddspapiKey, tournaments: env.tournamentIds.length },
+    };
+  });
+  app.put('/bot/settings', async (req) => ({ settings: updateBotSettings(db, await requireUser(req), req.body) }));
+  app.put('/bot/books/:id', async (req) => {
+    const userId = await requireUser(req);
+    const body = parse(z.object({ enabled: z.boolean().optional(), stakeOverrideKes: z.number().int().nullable().optional() }), req.body);
+    return setUserBook(db, userId, parse(bookParam, req.params).id, body);
+  });
+  app.post('/bot/scan', limited(6), async (req) => scan(db, await requireUser(req), env));
+  app.get('/bot/scans/:id/preview', async (req) => ({ preview: previewGoLive(db, await requireUser(req), parse(id, req.params).id, env) }));
+  app.post('/bot/scans/:id/golive', limited(10), async (req) => {
+    const userId = await requireUser(req);
+    parse(z.object({ confirm: z.literal(true) }), req.body);
+    const batchId = goLive(db, userId, parse(id, req.params).id, env);
+    return { batch: batchSummary(db, userId, batchId) };
+  });
+  app.get('/bot/batches', async (req) => ({ batches: listBatches(db, await requireUser(req)) }));
+  app.get('/bot/batches/:id', async (req) => {
+    const b = batchSummary(db, await requireUser(req), parse(id, req.params).id);
+    if (!b) throw notFound('Batch not found');
+    return { batch: b };
+  });
+  app.post('/bot/batches/:id/cancel', async (req) => {
+    const userId = await requireUser(req);
+    const batchId = parse(id, req.params).id;
+    const cancelled = cancelBatch(db, userId, batchId);
+    if (cancelled) batchDone(db, batchId);
+    return { cancelled };
+  });
+  app.post('/bot/agents', limited(10), async (req) => {
+    const userId = await requireUser(req);
+    return createAgentToken(db, userId, parse(z.object({ name: z.string().trim().min(1).max(40) }), req.body).name);
+  });
+  app.delete('/bot/agents/:id', async (req) => ({ removed: revokeAgent(db, await requireUser(req), parse(id, req.params).id) }));
+  app.post('/bot/telegram/code', limited(10), async (req) => ({ code: createLinkCode(db, await requireUser(req)), username: env.telegramUsername }));
+  app.delete('/bot/telegram', async (req) => ({ unlinked: unlinkTelegram(db, await requireUser(req)) }));
+
+  // ---- the user's agent (runs on their computer) ----
+  const agent = (req: FastifyRequest) => {
+    const h = req.headers.authorization;
+    const a = agentFromToken(db, h?.startsWith('Bearer ') ? h.slice(7) : undefined);
+    if (!a) throw unauthorized('AGENT_TOKEN', 'Unknown or removed agent token. Create one on the website: Bet Bot → Settings → Agents.');
+    return a;
+  };
+  const bookIds = z.array(z.string().max(30)).max(60);
+  app.post('/bot/agent/hello', async (req) => {
+    const a = agent(req);
+    const caps = parse(z.object({ odds: bookIds, bets: bookIds, version: z.string().max(20).optional() }), req.body);
+    const known = new Set(listBooks(db).filter((b) => b.role === 'betting').map((b) => b.id));
+    setAgentCapabilities(db, a.agentId, { odds: caps.odds.filter((b) => known.has(b)), bets: caps.bets.filter((b) => known.has(b)), version: caps.version });
+    return { ok: true, enabled: getSettings(db).botEnabled, books: userBooks(db, a.userId, env).filter((b) => b.enabled && b.role === 'betting').map((b) => b.id) };
+  });
+  app.post('/bot/agent/odds', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
+    const a = agent(req);
+    const body = parse(z.object({ bookId: z.string().max(30), fixtures: canonicalListSchema }), req.body);
+    if (!listBooks(db).some((b) => b.id === body.bookId && b.role === 'betting')) throw notFound('Unknown bookmaker');
+    saveAgentOdds(db, a.userId, body.bookId, body.fixtures);
+    return { ok: true, fixtures: body.fixtures.length };
+  });
+  app.post('/bot/agent/claim', async (req) => ({ bet: agentClaim(db, agent(req).userId, env) }));
+  app.post('/bot/agent/report', async (req) => {
+    const a = agent(req);
+    const r = parse(z.object({ betId: z.number().int().positive(), status: z.enum(['placed', 'error']), detail: z.string().max(300).optional() }), req.body);
+    return { ok: agentReport(db, a.userId, r.betId, { status: r.status, detail: r.detail }) };
+  });
+
+  // ---- admin: the bookmaker catalogue ----
+  app.get('/admin/bot/books', async () => ({ books: listBooks(db) }));
+  app.put('/admin/bot/books/:id', async (req) => {
+    const bookId = parse(bookParam, req.params).id;
+    const p = parse(z.object({
+      name: z.string().trim().min(1).max(40).optional(), url: z.union([z.literal(''), z.string().url().max(200)]).optional(),
+      licenseStatus: z.enum(['listed', 'not_listed', 'unknown']).optional(), available: z.boolean().optional(),
+      sources: z.array(sourceSchema).max(5).optional(),
+    }), req.body);
+    if (!listBooks(db).some((b) => b.id === bookId)) throw notFound('Bookmaker not found');
+    const sets: string[] = [];
+    const vals: (string | number)[] = [];
+    if (p.name !== undefined) { sets.push('name = ?'); vals.push(p.name); }
+    if (p.url !== undefined) { sets.push('url = ?'); vals.push(p.url); }
+    if (p.licenseStatus !== undefined) { sets.push('license_status = ?'); vals.push(p.licenseStatus); }
+    if (p.available !== undefined) { sets.push('available = ?'); vals.push(p.available ? 1 : 0); }
+    if (p.sources !== undefined) { sets.push('sources = ?'); vals.push(JSON.stringify(p.sources)); }
+    if (sets.length) run(db, `UPDATE mb_books SET ${sets.join(', ')} WHERE id = ?`, ...vals, bookId);
+    return { book: listBooks(db).find((b) => b.id === bookId) };
+  });
+}

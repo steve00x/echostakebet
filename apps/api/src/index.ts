@@ -24,6 +24,8 @@ import { VirtualLeague } from './services/virtuals.ts';
 import { backupIfDue } from './services/backup.ts';
 import { awardTournamentIfDue } from './services/tournament.ts';
 import { ensurePaybillRegistered } from './services/paybill.ts';
+import { startTelegram } from './services/multibook/telegram.ts';
+import { botEnv } from './services/multibook/service.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
@@ -205,7 +207,12 @@ const backupTimers = [setTimeout(runBackup, 60_000), setInterval(runBackup, 3600
 if (payments.transactionStatus) backupTimers.push(setTimeout(checkStuck, 90_000), setInterval(checkStuck, 5 * 60_000));
 if (payments.accountBalance) backupTimers.push(setTimeout(checkBalance, 120_000), setInterval(checkBalance, 6 * 3600_000));
 
+// Bet Bot over Telegram (optional: TELEGRAM_BOT_TOKEN). Each user links their own chat from the website.
+const botTelegram = startTelegram(db, botEnv(), config.publicBaseUrl || `http://localhost:${config.port}`);
+if (botTelegram) console.log('[bot] Telegram bot started');
+
 const shutdown = async () => {
+  botTelegram?.stop();
   backupTimers.forEach((t) => clearTimeout(t));
   if (reconcileTimer) clearInterval(reconcileTimer);
   feed?.stop();

@@ -1,0 +1,40 @@
+// Tables for the multi-bookmaker bot (Bet Bot). Called from openDb(); safe to run on every start.
+import type { DB } from '../../db.ts';
+
+export function ensureMultibookSchema(db: DB): void {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS mb_books (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, tier INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'betting',
+  url TEXT NOT NULL DEFAULT '', license_status TEXT NOT NULL DEFAULT 'unknown',
+  sources TEXT NOT NULL DEFAULT '[]', available INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS mb_user_books (
+  user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL REFERENCES mb_books(id),
+  enabled INTEGER NOT NULL DEFAULT 0, stake_override INTEGER, PRIMARY KEY (user_id, book_id));
+CREATE TABLE IF NOT EXISTS mb_settings (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), settings TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mb_agents (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), token_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL, capabilities TEXT NOT NULL DEFAULT '{}', last_seen INTEGER, created_at INTEGER NOT NULL,
+  revoked_at INTEGER);
+CREATE TABLE IF NOT EXISTS mb_agent_odds (
+  user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL,
+  fixtures TEXT NOT NULL, received_at INTEGER NOT NULL, PRIMARY KEY (user_id, book_id));
+CREATE TABLE IF NOT EXISTS mb_scans (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), mode TEXT NOT NULL,
+  result TEXT NOT NULL, created_at INTEGER NOT NULL, executed_at INTEGER);
+CREATE TABLE IF NOT EXISTS mb_batches (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), scan_id INTEGER,
+  dry_run INTEGER NOT NULL, status TEXT NOT NULL, requested INTEGER NOT NULL,
+  max_errors INTEGER NOT NULL, consecutive_errors INTEGER NOT NULL DEFAULT 0, halted TEXT,
+  summary_sent INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, finished_at INTEGER);
+CREATE TABLE IF NOT EXISTS mb_bets (
+  id INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL REFERENCES mb_batches(id), user_id INTEGER NOT NULL,
+  seq INTEGER NOT NULL, group_id TEXT, book_id TEXT NOT NULL, payload TEXT NOT NULL, stake INTEGER NOT NULL,
+  status TEXT NOT NULL, detail TEXT, claimed_at INTEGER, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS mb_bets_batch ON mb_bets(batch_id, seq);
+CREATE TABLE IF NOT EXISTS mb_telegram (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), chat_id TEXT NOT NULL UNIQUE, linked_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mb_link_codes (
+  code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
+`);
+}
