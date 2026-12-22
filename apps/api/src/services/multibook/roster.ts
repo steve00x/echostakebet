@@ -3,16 +3,19 @@
 // licenseStatus: 'listed' (on the regulator's current list), 'not_listed' or 'unknown'. Everything starts
 // as 'unknown': check the current BCLB list and set it in the admin page.
 // sources, tried in order: 'oddspapi' (needs ODDSPAPI_API_KEY), 'agent' (odds read by the user's own
-// agent on their computer), 'feed' (a JSON URL set by an admin), 'theoddsapi' (The Odds API, live feed only).
+// agent on their computer), 'feed' (a JSON URL set by an admin), 'theoddsapi' (The Odds API, live feed only),
+// 'reader' (the live feed reads the bookmaker's public odds list itself, see readers.ts).
 import { all, run, type DB } from '../../db.ts';
 
 export type BookRole = 'betting' | 'reference';
 export type LicenseStatus = 'listed' | 'not_listed' | 'unknown';
-export type OddsSource = { type: 'oddspapi'; slug: string } | { type: 'theoddsapi'; key: string } | { type: 'agent' } | { type: 'feed'; url: string };
+export type OddsSource = { type: 'oddspapi'; slug: string } | { type: 'theoddsapi'; key: string } | { type: 'reader'; site: string }
+  | { type: 'agent' } | { type: 'feed'; url: string };
 export interface Book { id: string; name: string; tier: number; role: BookRole; url: string; licenseStatus: LicenseStatus; sources: OddsSource[]; available: boolean }
 
 const op = (slug: string): OddsSource => ({ type: 'oddspapi', slug });
 const agent: OddsSource = { type: 'agent' };
+const reader = (site: string): OddsSource => ({ type: 'reader', site });
 const b = (id: string, name: string, tier: number, url: string, sources: OddsSource[], role: BookRole = 'betting') =>
   ({ id, name, tier, url, sources, role });
 
@@ -20,7 +23,7 @@ export const ROSTER = [
   b('betika', 'Betika', 1, 'https://www.betika.com/en-ke/', [op('betika'), agent]),
   b('sportpesa', 'SportPesa', 1, 'https://www.ke.sportpesa.com/', [agent]),
   b('odibets', 'OdiBets', 1, 'https://odibets.com/', [agent]),
-  b('sportybet', 'SportyBet', 1, 'https://www.sportybet.com/ke/', [agent]),
+  b('sportybet', 'SportyBet', 1, 'https://www.sportybet.com/ke/', [reader('sportybet'), agent]),
   b('mozzart', 'Mozzart Bet', 1, 'https://www.mozzartbet.co.ke/', [op('mozzartbet'), agent]),
   b('betway', 'Betway', 1, 'https://www.betway.co.ke/', [agent]),
   b('betpawa', 'betPawa', 2, 'https://www.betpawa.co.ke/', [agent]),
@@ -46,11 +49,18 @@ export const ROSTER = [
   b('bet365', 'bet365', 0, 'https://www.bet365.com/', [op('bet365')], 'reference'),
 ];
 
+const UPGRADES: [string, OddsSource[]][] = [['sportybet', [agent]]];
+
 /** Adds roster books that are missing. Never overwrites an admin's edits. */
 export function ensureRoster(db: DB): void {
   for (const x of ROSTER) {
     run(db, 'INSERT OR IGNORE INTO mb_books (id, name, tier, role, url, sources) VALUES (?, ?, ?, ?, ?, ?)',
       x.id, x.name, x.tier, x.role, x.url, JSON.stringify(x.sources));
+  }
+  // Readers added after a site was set up: give them to bookmakers whose sources were never edited.
+  for (const [id, old] of UPGRADES) {
+    const x = ROSTER.find((r) => r.id === id)!;
+    run(db, 'UPDATE mb_books SET sources = ? WHERE id = ? AND sources = ?', JSON.stringify(x.sources), id, JSON.stringify(old));
   }
 }
 

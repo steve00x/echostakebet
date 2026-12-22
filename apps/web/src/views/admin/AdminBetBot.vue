@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, get, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
-interface Source { type: 'oddspapi' | 'theoddsapi' | 'agent' | 'feed'; slug?: string; key?: string; url?: string }
+interface Source { type: 'oddspapi' | 'theoddsapi' | 'reader' | 'agent' | 'feed'; slug?: string; key?: string; site?: string; url?: string }
 interface Book { id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string; sources: Source[]; available: boolean }
 
 const ui = useUi();
@@ -14,19 +14,21 @@ interface Feed {
   running: boolean; oddspapi: boolean; budget: 'auto' | 'fixed'; requestsPerMinute: number; quota: { limit: number; used: number; resetsAt: string } | null;
   listed: number; fixtures: number; bookmakers: number; surebets: number; avgAgeS: number | null; avgRefreshS: number | null;
   lastUpdateAt: number | null; requests: number; urlFeeds: { bookId: string; ageS: number | null; error: string | null }[]; lastError: string | null;
+  readers: { bookId: string; site: string; matches: number; ageS: number | null; roundS: number | null; calls: number; blockedForS: number | null; error: string | null }[];
   theOddsApi: { enabled: boolean; leagues: number; leaguesRead: number; creditsPerMinute: number; creditsPerCall: number; remaining: number | null;
     used: number | null; avgRefreshS: number | null; calls: number; lastError: string | null };
 }
 const feed = ref<Feed | null>(null);
 const loadFeed = async () => { try { feed.value = (await get<{ feed: Feed }>('/admin/bot/feed')).feed; } catch { /* shown as not loaded */ } };
 let feedTimer: ReturnType<typeof setInterval> | null = null;
-const describe = (s: Source) => (s.type === 'oddspapi' ? `oddspapi:${s.slug}` : s.type === 'theoddsapi' ? `theoddsapi:${s.key}` : s.type === 'feed' ? `feed:${s.url}` : 'agent');
+const describe = (s: Source) => (s.type === 'oddspapi' ? `oddspapi:${s.slug}` : s.type === 'theoddsapi' ? `theoddsapi:${s.key}` : s.type === 'reader' ? `reader:${s.site}` : s.type === 'feed' ? `feed:${s.url}` : 'agent');
 const parseSources = (text: string): Source[] => text.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
   if (x === 'agent') return { type: 'agent' };
   if (x.startsWith('oddspapi:')) return { type: 'oddspapi', slug: x.slice(9) };
   if (x.startsWith('theoddsapi:')) return { type: 'theoddsapi', key: x.slice(11) };
+  if (x.startsWith('reader:')) return { type: 'reader', site: x.slice(7) };
   if (x.startsWith('feed:')) return { type: 'feed', url: x.slice(5) };
-  throw new Error(`Unknown source "${x}". Use agent, oddspapi:<slug>, theoddsapi:<key> or feed:<https url>.`);
+  throw new Error(`Unknown source "${x}". Use agent, oddspapi:<slug>, theoddsapi:<key>, reader:<site> or feed:<https url>.`);
 });
 
 async function load() {
@@ -84,6 +86,14 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
       </div>
       <div v-if="feed.theOddsApi.lastError" class="alert alert-warn small">Last error: {{ feed.theOddsApi.lastError }}</div>
     </template>
+    <template v-if="feed.readers.length">
+      <h3>Readers (bookmakers' own public odds lists)</h3>
+      <p v-for="r in feed.readers" :key="r.bookId + r.site" class="small">
+        <b>{{ r.bookId }}</b>: {{ r.matches }} matches<template v-if="r.ageS !== null">, last full round {{ r.ageS }}s ago (took {{ r.roundS }}s)</template>
+        <span v-if="r.blockedForS" class="warn"> · left alone for {{ Math.ceil(r.blockedForS / 60) }} min: {{ r.error }}</span>
+        <span v-else-if="r.error" class="warn"> · {{ r.error }}</span>
+      </p>
+    </template>
     <p v-for="u in feed.urlFeeds" :key="u.bookId" class="small">JSON feed {{ u.bookId }}: {{ u.error ? `error: ${u.error}` : `${u.ageS}s old` }}</p>
     <div v-if="feed.lastError" class="alert alert-warn small">Last error: {{ feed.lastError }}</div>
   </section>
@@ -91,7 +101,7 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
     <p class="muted small">
       Users choose from these bookmakers on their Bet Bot page. Licence status starts as "unknown": check the current BCLB list and set it.
       Reference bookmakers (Pinnacle, bet365) are read-only benchmarks and can never be bet on.
-      Odds sources are tried in order: <code>oddspapi:&lt;slug&gt;</code> (needs ODDSPAPI_API_KEY), <code>theoddsapi:&lt;key&gt;</code> (live feed only, needs THE_ODDS_API_KEY), <code>agent</code> (the user's own agent), <code>feed:&lt;https url&gt;</code>.
+      Odds sources are tried in order: <code>oddspapi:&lt;slug&gt;</code> (needs ODDSPAPI_API_KEY), <code>theoddsapi:&lt;key&gt;</code> (live feed only, needs THE_ODDS_API_KEY), <code>reader:&lt;site&gt;</code> (live feed only: the bookmaker's own public odds list; sites: sportybet), <code>agent</code> (the user's own agent), <code>feed:&lt;https url&gt;</code>.
     </p>
     <div class="table-wrap">
       <table class="table">

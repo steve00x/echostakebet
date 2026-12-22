@@ -52,6 +52,17 @@ bookmakers, adds up to less than 100%, so the right stakes return the same whate
     bookmaker, the OddsPapi price is used.
   - It helps with international breadth, a second opinion and a backup. As far as we know it carries no Kenyan
     bookmakers.
+- **Readers** (`reader:<site>` sources): the server reads a bookmaker's own public odds list, the one its website
+  loads for any visitor, with no login and no browser.
+  - Available: **SportyBet** (match result, totals, Asian handicap, both teams to score, draw no bet; soccer).
+  - Page by page, `BOT_READER_GAP_SECONDS` (6) apart, a full round at most every `BOT_READER_SECONDS` (60). SportyBet's
+    592 matches take about 11 pages, so a round takes about a minute.
+  - The reader names itself (`EchoStakeOddsReader/1.0`) and never pretends to be a browser. If a site rate-limits
+    it, refuses it, or answers with a web page (a bot check), it leaves that site alone for 5–60 minutes and the
+    admin page says why. Such a bookmaker stays with users' agents.
+  - Tested from a server outside Kenya (December 2026): SportyBet answers. Odibets sends readers an empty page, so
+    it has no reader. Betika's odds list shows a Cloudflare check, SportPesa, Mozzart, Betway, betPawa, iLotBet and
+    Betlion refuse or don't connect: probably because the server isn't in Kenya; to be tested from Kenya.
 - **Admin JSON feeds** (`feed:<url>` sources): fetched every `BOT_FEED_URL_SECONDS`.
 - **The user's own agent**: its odds count for that user only. It sends them every `AGENT_ODDS_EVERY_SECONDS`
   (default 15).

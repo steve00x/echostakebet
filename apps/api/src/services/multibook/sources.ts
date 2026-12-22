@@ -162,6 +162,7 @@ export async function collectOdds(db: DB, userId: number, books: Book[], deps: O
     for (const src of book.sources) {
       try {
         if (src.type === 'theoddsapi') { tried.push('theoddsapi: used by the live feed only'); continue; }
+        if (src.type === 'reader') { tried.push(`reader:${src.site}: used by the live feed only`); continue; }
         const data = src.type === 'agent' ? agentOdds(db, userId, book.id, now) : await shared(src, deps, now);
         if (!data?.length) { tried.push(`${src.type}: no odds`); continue; }
         lists.push(fromCanonical(data, book.id, src.type === 'oddspapi' ? 'oddspapi' : `${src.type}:${book.id}`));

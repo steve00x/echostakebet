@@ -35,6 +35,8 @@ export const botEnv = (env = process.env) => ({
     maxFixtures: Number(env.BOT_FEED_MAX_FIXTURES ?? 500),
     tournamentIds: (env.BOT_TOURNAMENT_IDS ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean),
     urlEveryMs: Number(env.BOT_FEED_URL_SECONDS ?? 10) * 1000,
+    readerEveryMs: Number(env.BOT_READER_SECONDS || 60) * 1000,
+    readerGapMs: Number(env.BOT_READER_GAP_SECONDS || 6) * 1000,
     theOddsApi: {
       apiKey: env.THE_ODDS_API_KEY || null,
       regions: env.BOT_TOA_REGIONS || 'uk,eu',
@@ -148,7 +150,7 @@ export function userBooks(db: DB, userId: number, env: BotEnv): UserBook[] {
   const caps = agentCapabilities(db, userId);
   return listBooks(db).filter((b) => b.available).map((b) => {
     const m = mine.get(b.id);
-    const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey)
+    const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey) || (s.type === 'reader' && env.feed.enabled)
       || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id)));
     return { ...b, enabled: b.role === 'reference' ? true : !!m?.enabled, stakeOverrideKes: (m?.stake_override as number | null) ?? null,
       canOdds, agentCanBet: b.role === 'betting' && caps.bets.includes(b.id), warning: b.role === 'betting' ? licenseWarning(b) : null };

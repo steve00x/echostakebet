@@ -10,6 +10,9 @@
 //    Leagues are refreshed stalest first (those with a surebet count four times as stale), within its
 //    own credit budget, spread over what is left of the month unless BOT_TOA_CREDITS_PER_MINUTE fixes it.
 //  - Admin JSON feeds (a bookmaker source `feed:<url>`), fetched every BOT_FEED_URL_SECONDS.
+//  - Readers (a bookmaker source `reader:<site>`, see readers.ts): the bookmaker's own public odds list, read
+//    page by page with a pause between pages (BOT_READER_GAP_SECONDS), a full round every BOT_READER_SECONDS.
+//    A site that rate-limits or shows a bot check is left alone for a while, never worked around.
 // The same match from different providers is joined by kick-off time and team names.
 // Bookmakers new to the site are added to the catalogue (tier 4) so users can choose them too. A provider's
 // bookmaker is never filed under a Kenyan roster bookmaker of the same name (an international site has
@@ -21,6 +24,7 @@ import { canonicalListSchema, fromCanonical, isExcluded, mergeFixtures, type Fix
 import { OddsPapi, QuotaExceededError, oddspapiToCanonical, opReference } from './sources.ts';
 import { TheOddsApi, toaToCanonical, type ToaSport } from './theoddsapi.ts';
 import { findSurebets, type SurebetCandidate } from './surebets.ts';
+import { READERS, ReaderBlocked, type Reader } from './readers.ts';
 
 export interface FeedConfig {
   apiKey: string | null;
@@ -32,6 +36,11 @@ export interface FeedConfig {
   /** Only these OddsPapi tournaments (empty = all soccer). */
   tournamentIds: number[];
   urlEveryMs: number;
+  /** Readers: a full round of a site at most this often, and this pause between two pages. */
+  readerEveryMs?: number;
+  readerGapMs?: number;
+  /** Tests only: other readers. */
+  readers?: Record<string, Reader>;
   fetchImpl?: typeof fetch;
   baseUrl?: string;
   now?: () => number;
@@ -58,6 +67,10 @@ const ACCOUNT_EVERY_MS = 5 * 60e3;
 const BOOKS_EVERY_MS = 24 * 3600e3;
 
 interface Entry { fx: Fixture; fetchedAt: number; prevAt: number | null; hot: boolean }
+interface ReaderState {
+  bookId: string; site: string; page: number; roundStart: number; seen: number; nextAt: number; blockedUntil: number;
+  fixtures: Map<string, Fixture>; roundKeys: Set<string>; lastRoundAt: number | null; roundS: number | null; calls: number; error: string | null;
+}
 interface Listed { id: string; start: number }
 export interface FeedView { fixtures: Fixture[]; byKey: Map<string, Fixture>; sure: Map<string, SurebetCandidate[]>; builtAt: number }
 
@@ -69,6 +82,8 @@ export interface FeedStatus {
   avgAgeS: number | null; avgRefreshS: number | null;
   lastUpdateAt: number | null; requests: number; urlFeeds: { bookId: string; ageS: number | null; error: string | null }[];
   lastError: string | null;
+  readers: { bookId: string; site: string; matches: number; ageS: number | null; roundS: number | null; calls: number;
+    blockedForS: number | null; error: string | null }[];
   theOddsApi: {
     enabled: boolean; leagues: number; leaguesRead: number; creditsPerMinute: number; creditsPerCall: number;
     remaining: number | null; used: number | null; avgRefreshS: number | null; calls: number; lastError: string | null;
@@ -92,6 +107,7 @@ export class LiveFeed {
   private listAt = 0;
   private entries = new Map<string, Entry>();
   private urlLists = new Map<string, { at: number; list: Fixture[]; error: string | null; tried: number }>();
+  private readerStates = new Map<string, ReaderState>();
   private slugToBook = new Map<string, string | null>();
   private bookNames = new Map<string, string>();
   private booksAt = 0;
@@ -189,6 +205,57 @@ export class LiveFeed {
       }
     }
     await this.pollUrls(now);
+    await this.pollReaders(now);
+  }
+
+  /** One page of one reader per call, when its pause is over. */
+  private async pollReaders(now: number): Promise<void> {
+    const readers = this.cfg.readers ?? READERS;
+    const everyMs = this.cfg.readerEveryMs ?? 60_000;
+    const gapMs = this.cfg.readerGapMs ?? 6000;
+    for (const b of this.catalogue(now)) {
+      if (!b.available) continue;
+      for (const src of b.sources) {
+        if (src.type !== 'reader') continue;
+        const key = `${b.id} ${src.site}`;
+        let st = this.readerStates.get(key);
+        if (!st) {
+          st = { bookId: b.id, site: src.site, page: 0, roundStart: 0, seen: 0, nextAt: 0, blockedUntil: 0, fixtures: new Map(), roundKeys: new Set(),
+            lastRoundAt: null, roundS: null, calls: 0, error: null };
+          this.readerStates.set(key, st);
+        }
+        const r = readers[src.site];
+        if (!r) { st.error = `no reader called "${src.site}"`; continue; }
+        if (now < st.blockedUntil || now < st.nextAt) continue;
+        if (st.page === 0) { st.page = 1; st.roundStart = now; st.seen = 0; st.roundKeys = new Set(); }
+        try {
+          st.calls += 1;
+          const res = await r.page(this.cfg.fetchImpl ?? fetch, st.page);
+          const at = this.now();
+          for (const fx of fromCanonical(canonicalListSchema.parse(res.fixtures), b.id, `reader:${b.id}`, at)) {
+            if (isExcluded(fx)) continue;
+            st.fixtures.set(fx.key, fx);
+            st.roundKeys.add(fx.key);
+          }
+          st.seen += res.count;
+          st.error = null;
+          this.lastUpdateAt = at;
+          this.dirty = true;
+          const done = res.count === 0 || (res.total !== null && st.seen >= res.total) || st.page >= r.maxPages;
+          if (!done) { st.page += 1; st.nextAt = at + gapMs; continue; }
+          // A full round: matches the site no longer lists are dropped.
+          for (const k of st.fixtures.keys()) if (!st.roundKeys.has(k)) st.fixtures.delete(k);
+          st.roundS = Math.round((at - st.roundStart) / 1000);
+          st.lastRoundAt = at;
+          st.page = 0;
+          st.nextAt = Math.max(st.roundStart + everyMs, at + gapMs);
+        } catch (e) {
+          st.error = (e as Error).message.slice(0, 160);
+          if (e instanceof ReaderBlocked) { st.blockedUntil = now + e.retryMs; st.page = 0; }
+          else st.nextAt = now + Math.max(gapMs, 30_000);
+        }
+      }
+    }
   }
 
   private takeToa(now: number): boolean {
@@ -415,7 +482,8 @@ export class LiveFeed {
     const refs = new Set(this.catalogue(now).filter((b) => b.role === 'reference').map((b) => b.id));
     const fromOp = [...this.entries.values()].map((e) => e.fx).filter((fx) => Date.parse(fx.startTime) > now);
     const fromToa = [...this.toaLists.values()].flat().filter((fx) => Date.parse(fx.startTime) > now);
-    const fixtures = mergeFixtures([fromOp, fromToa, ...[...this.urlLists.values()].map((u) => u.list.filter((fx) => Date.parse(fx.startTime) > now))]);
+    const fromReaders = [...this.readerStates.values()].map((st) => [...st.fixtures.values()].filter((fx) => Date.parse(fx.startTime) > now));
+    const fixtures = mergeFixtures([fromOp, fromToa, ...[...this.urlLists.values()].map((u) => u.list.filter((fx) => Date.parse(fx.startTime) > now)), ...fromReaders]);
     const sure = new Map<string, SurebetCandidate[]>();
     const cache = new Map<string, { sig: string; list: SurebetCandidate[] }>();
     for (const fx of fixtures) {
@@ -456,6 +524,10 @@ export class LiveFeed {
       lastUpdateAt: this.lastUpdateAt, requests: this.api?.calls ?? 0,
       urlFeeds: [...this.urlLists.entries()].map(([k, u]) => ({ bookId: k.split(' ')[0]!, ageS: u.at ? Math.round((now - u.at) / 1000) : null, error: u.error })),
       lastError: this.lastError,
+      readers: [...this.readerStates.values()].map((st) => ({
+        bookId: st.bookId, site: st.site, matches: st.fixtures.size, ageS: st.lastRoundAt ? Math.round((now - st.lastRoundAt) / 1000) : null,
+        roundS: st.roundS, calls: st.calls, blockedForS: st.blockedUntil > now ? Math.round((st.blockedUntil - now) / 1000) : null, error: st.error,
+      })),
       theOddsApi: (() => {
         const read = this.toaSports.filter((x) => x.at);
         const gaps = read.filter((x) => x.prevAt).map((x) => x.at - x.prevAt!);
