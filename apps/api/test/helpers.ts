@@ -67,3 +67,8 @@ export function firstActiveOutcome(db: DB, marketCode = '1X2', excludeMatches: n
 export function finishMatch(db: DB, matchId: number, home: number, away: number) {
   run(db, "UPDATE matches SET status = 'finished', home_score = ?, away_score = ?, finished_at = ? WHERE id = ?", home, away, Date.now(), matchId);
 }
+
+/** Bet Bot tokens for a test user (real bets cost tokens). */
+export function giveBotTokens(db: DB, userId: number, n = 10_000) {
+  db.prepare('INSERT INTO mb_tokens (user_id, balance, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance').run(userId, n, Date.now());
+}

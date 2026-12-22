@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { Agent } from '../../agent/src/agent.ts';
 import { mockAdapter } from '../../agent/src/adapters/mock.ts';
-import { makeApp, registerUser } from './helpers.ts';
+import { giveBotTokens, makeApp, registerUser } from './helpers.ts';
 import { run } from '../src/db.ts';
 import { botEnv } from '../src/services/multibook/service.ts';
 import { BotTelegram, type TelegramApi } from '../src/services/multibook/telegram.ts';
@@ -15,6 +15,7 @@ describe('agent', () => {
   it('sends odds, takes approved bets one at a time, enforces its own stake cap and reports each result', async () => {
     const t = await makeApp();
     const u = await registerUser(t, '0733000001');
+    giveBotTokens(t.db, u.userId);
     const api = (method: string, url: string, payload?: unknown) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: auth(u.token), payload: payload as object });
     const { token } = (await api('POST', '/bot/agents', { name: 'laptop' })).json();
     const fetchImpl = (async (url: string | URL, init?: RequestInit) => {

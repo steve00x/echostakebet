@@ -2,7 +2,7 @@
 // and by Telegram (telegram.ts), so both control exactly the same thing.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { z } from 'zod';
-import { all, one, run, type DB } from '../../db.ts';
+import { all, one, run, tx, type DB } from '../../db.ts';
 import { badRequest, forbidden, notFound } from '../../lib/errors.ts';
 import { notify } from '../notifications.ts';
 import { getSettings } from '../settings.ts';
@@ -12,6 +12,7 @@ import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts'
 import { MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
 import { liveFeedFor, type FeedConfig, type FeedStatus, type LiveFeed } from './livefeed.ts';
+import { holdForBatch, pays, settleBatch, tokenBalance } from './tokens.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
 // The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
@@ -247,7 +248,14 @@ export function goLive(db: DB, userId: number, scanId: number, env: BotEnv, now 
 function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, bets: BetOrder[], scanId: number | null, now: number,
   onDone: (batchId: number) => void): number {
   const byId = new Map(books.map((b) => [b.id, b]));
-  const batchId = createBatch(db, {
+  // Real bets cost tokens: held here for every bet the batch will try, refunded at the end for those not
+  // placed. Not enough tokens: no batch at all (NO_TOKENS).
+  const batchId = tx(db, () => {
+    const id = createBatchFor();
+    if (!s.dryRun) holdForBatch(db, userId, id, Number(one(db, "SELECT COUNT(*) AS n FROM mb_bets WHERE batch_id = ? AND status = 'pending'", id)!.n), now);
+    return id;
+  });
+  function createBatchFor() { return createBatch(db, {
     userId, scanId, bets, dryRun: s.dryRun, maxBetsPerBatch: s.maxBetsPerBatch, maxConsecutiveErrors: s.maxConsecutiveErrors,
     refuse: (b) => {
       const book = byId.get(b.bookId);
@@ -257,7 +265,7 @@ function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, b
       if (!s.dryRun && book.login === 'out') return `logged out of ${book.name}: log in again (Bet Bot → Bookmakers → Log in)`;
       return null;
     },
-  }, now);
+  }, now); }
   const sum = batchSummary(db, userId, batchId)!;
   if (sum.status !== 'running') onDone(batchId);
   return batchId;
@@ -375,8 +383,13 @@ export function autoSurebetPass(db: DB, env: BotEnv, feed: LiveFeed, now = Date.
       let day = Number(one(db, 'SELECT COALESCE(SUM(stake), 0) AS n FROM mb_sure_auto WHERE user_id = ? AND created_at > ?', userId, now - 864e5)!.n);
       const picked: UserSurebet[] = [];
       let legs = 0;
+      // Paying users: only as many legs as their tokens cover.
+      const perBet = getSettings(db).botTokensPerBet;
+      const maxLegs = !s.dryRun && pays(db, userId) ? Math.floor(tokenBalance(db, userId) / perBet) : Infinity;
+      let short = false;
       for (const sb of list) {
         if (hour >= a.maxPerHour) break;
+        if (sb.canBet && legs + sb.legs.length > maxLegs) { short = true; continue; }
         if (!sb.canBet || (s.surebets.countTax ? sb.taxedEdgePct : sb.edgePct) < a.minEdgePct) continue;
         if (day + sb.totalStakeKes > a.maxStakePerDayKes || legs + sb.legs.length > s.maxBetsPerBatch) continue;
         if (one(db, 'SELECT 1 AS x FROM mb_sure_auto WHERE user_id = ? AND sure_key = ?', userId, sb.key)) continue;
@@ -385,7 +398,10 @@ export function autoSurebetPass(db: DB, env: BotEnv, feed: LiveFeed, now = Date.
         hour += 1;
         day += sb.totalStakeKes;
       }
-      if (!picked.length) continue;
+      if (!picked.length) {
+        if (short) outOfTokens(db, userId, now);
+        continue;
+      }
       for (const p of picked) run(db, 'INSERT INTO mb_sure_auto (user_id, sure_key, stake, created_at) VALUES (?, ?, ?, ?)', userId, p.key, p.totalStakeKes, now);
       const bets = toBets({ mode: 'arb', arbs: picked.map((p) => surebetToArb(p, s.surebets.countTax)) }, () => 0);
       started.push(startBatch(db, userId, userBooks(db, userId, env), s, bets, null, now, onDone));
@@ -394,6 +410,13 @@ export function autoSurebetPass(db: DB, env: BotEnv, feed: LiveFeed, now = Date.
     }
   }
   return started;
+}
+
+/** Tells a user, at most once a day, that auto-bet found surebets but their tokens ran out. */
+function outOfTokens(db: DB, userId: number, now: number): void {
+  const last = one(db, "SELECT MAX(created_at) AS t FROM notifications WHERE user_id = ? AND title = 'Auto-bet: out of tokens'", userId)?.t;
+  if (last && now - Number(last) < 864e5) return;
+  notify(db, userId, { kind: 'system', title: 'Auto-bet: out of tokens', body: 'Auto-bet found surebets but your Bet Bot tokens have run out. Buy a pack to carry on.', link: '/bot?tab=tokens', event: 'bot_tokens' }, now);
 }
 
 export const listBatches = (db: DB, userId: number) =>
@@ -410,6 +433,7 @@ export function batchDone(db: DB, batchId: number): void {
   if (!b || b.summary_sent) return;
   run(db, 'UPDATE mb_batches SET summary_sent = 1 WHERE id = ?', batchId);
   const userId = Number(b.user_id);
+  settleBatch(db, userId, batchId);
   const text = formatSummary(batchSummary(db, userId, batchId)!);
   notify(db, userId, { kind: 'system', title: `Bet Bot batch #${batchId} finished`, body: text.slice(0, 500), link: '/bot?tab=batches', event: 'bot_batch' });
   for (const fn of doneHooks) {

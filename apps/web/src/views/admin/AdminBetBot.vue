@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Bet Bot bookmaker catalogue: what users can choose from, licence status, links and odds sources.
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { ApiError, get, put } from '@/api/client';
+import { ApiError, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
 interface Source { type: 'oddspapi' | 'theoddsapi' | 'reader' | 'agent' | 'feed'; slug?: string; key?: string; site?: string; url?: string }
@@ -54,11 +54,77 @@ function saveSources(b: Book) {
   }
 }
 
-onMounted(() => { void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
+// ---- tokens: price per bet and packs (platform settings), and giving or taking tokens per user ----
+interface Pack { kes: number; tokens: number }
+interface Account { userId: number; phone: string; username: string | null; balance: number; updatedAt: number | null }
+const billing = ref<{ botBillingEnabled: boolean; botTokensPerBet: number; botTokenPacks: Pack[] } | null>(null);
+const accounts = ref<Account[]>([]);
+const q = ref('');
+const adjust = ref<Record<number, { n: number | null; note: string }>>({});
+async function loadBilling() {
+  const s = (await get<{ settings: { botBillingEnabled: boolean; botTokensPerBet: number; botTokenPacks: Pack[] } }>('/admin/settings')).settings;
+  billing.value = { botBillingEnabled: s.botBillingEnabled, botTokensPerBet: s.botTokensPerBet, botTokenPacks: s.botTokenPacks.map((p) => ({ ...p })) };
+}
+async function saveBilling() {
+  if (!billing.value) return;
+  try {
+    await put('/admin/settings', billing.value);
+    ui.toast('Token prices saved', 'success');
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : (e as Error).message, 'error');
+  }
+}
+async function findAccounts() {
+  accounts.value = (await get<{ accounts: Account[] }>(`/admin/bot/tokens?q=${encodeURIComponent(q.value)}`)).accounts;
+  for (const a of accounts.value) adjust.value[a.userId] ??= { n: null, note: '' };
+}
+async function giveTokens(a: Account, sign: 1 | -1) {
+  const f = adjust.value[a.userId]!;
+  if (!f.n) return;
+  try {
+    const r = await post<{ balance: number }>(`/admin/bot/tokens/${a.userId}`, { delta: sign * Math.abs(f.n), note: f.note });
+    a.balance = r.balance;
+    ui.toast(`${sign > 0 ? 'Gave' : 'Took'} ${Math.abs(f.n)} tokens`, 'success');
+    adjust.value[a.userId] = { n: null, note: '' };
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : (e as Error).message, 'error');
+  }
+}
+
+onMounted(() => { void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
 onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </script>
 
 <template>
+  <section v-if="billing" class="card card-pad tokens">
+    <h2>Bet Bot tokens</h2>
+    <label class="check"><input v-model="billing.botBillingEnabled" type="checkbox" /> Users pay tokens for real bets (off: Bet Bot is free for everyone). Admin accounts never pay.</label>
+    <label>Tokens per real bet <input v-model.number="billing.botTokensPerBet" class="input num" type="number" min="0" max="10000" /></label>
+    <div class="packs">
+      <div v-for="(p, i) in billing.botTokenPacks" :key="i" class="pack">
+        KES <input v-model.number="p.kes" class="input num" type="number" min="10" /> =
+        <input v-model.number="p.tokens" class="input num" type="number" min="1" /> tokens
+        <span class="muted small">({{ (p.tokens / p.kes).toFixed(1) }}/KES)</span>
+        <button v-if="billing.botTokenPacks.length > 1" class="btn btn-sm" @click="billing.botTokenPacks.splice(i, 1)">Remove</button>
+      </div>
+      <button v-if="billing.botTokenPacks.length < 8" class="btn btn-sm" @click="billing.botTokenPacks.push({ kes: 500, tokens: 3000 })">Add pack</button>
+    </div>
+    <button class="btn btn-primary btn-sm" @click="saveBilling">Save token prices</button>
+
+    <h3>Give or take tokens</h3>
+    <form class="find" @submit.prevent="findAccounts"><input v-model="q" class="input" placeholder="Phone or username (empty: everyone with tokens)" /><button class="btn btn-sm">Find</button></form>
+    <p v-if="!accounts.length" class="muted small">No one found.</p>
+    <div v-for="a in accounts" :key="a.userId" class="acct">
+      <span><b>{{ a.username ?? a.phone }}</b> <span class="muted small">{{ a.username ? a.phone : '' }}</span></span>
+      <span class="bal">{{ a.balance.toLocaleString() }} tokens</span>
+      <template v-if="adjust[a.userId]">
+        <input v-model.number="adjust[a.userId]!.n" class="input num" type="number" min="1" placeholder="Tokens" />
+        <input v-model="adjust[a.userId]!.note" class="input" maxlength="200" placeholder="Why (the user sees it for a gift)" />
+        <button class="btn btn-sm btn-primary" :disabled="!adjust[a.userId]!.n" @click="giveTokens(a, 1)">Give</button>
+        <button class="btn btn-sm" :disabled="!adjust[a.userId]!.n" @click="giveTokens(a, -1)">Take</button>
+      </template>
+    </div>
+  </section>
   <section v-if="feed" class="card card-pad feed">
     <h2>Live odds feed <span class="badge" :class="feed.running ? 'badge-success' : ''">{{ feed.running ? 'running' : 'stopped' }}</span></h2>
     <div class="stats">
@@ -128,6 +194,15 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </template>
 
 <style scoped>
+.tokens { display: grid; gap: 10px; margin-bottom: 12px; }
+.tokens h2 { font-size: var(--fs-md); margin: 0; }
+.tokens h3 { font-size: var(--fs-sm); margin: 8px 0 0; }
+.tokens .num { width: 90px; display: inline-block; }
+.tokens .packs { display: grid; gap: 6px; }
+.tokens .pack, .tokens .acct, .tokens .find { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tokens .acct { border-top: 1px solid var(--border); padding-top: 8px; }
+.tokens .acct .bal { min-width: 110px; font-weight: 600; }
+.tokens .find .input { flex: 1; }
 .feed { margin-bottom: 12px; }
 .feed h3 { font-size: var(--fs-sm); margin: 12px 0 6px; }
 .feed h2 { display: flex; gap: 8px; align-items: center; font-size: var(--fs-md); margin: 0 0 10px; }

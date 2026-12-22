@@ -18,6 +18,7 @@ import {
 } from '../services/multibook/service.ts';
 import { liveFeedFor } from '../services/multibook/livefeed.ts';
 import { READERS } from '../services/multibook/readers.ts';
+import { adminAdjustTokens, buyTokens, tokenAccounts, tokenInfo } from '../services/multibook/tokens.ts';
 
 const id = z.object({ id: z.coerce.number().int().positive() });
 const bookParam = z.object({ id: z.string().min(1).max(30) });
@@ -45,7 +46,15 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
       agents: listAgents(db, userId),
       telegram: { available: !!env.telegramToken, linked: !!chatForUser(db, userId), username: env.telegramUsername },
       server: { oddspapi: !!env.oddspapiKey, tournaments: env.tournamentIds.length },
+      tokens: tokenInfo(db, userId),
     };
+  });
+  app.get('/bot/tokens', async (req) => ({ tokens: tokenInfo(db, await requireUser(req)) }));
+  app.post('/bot/tokens/buy', limited(10), async (req) => {
+    const userId = await requireUser(req);
+    const { pack } = parse(z.object({ pack: z.number().int().min(0).max(7) }), req.body);
+    const r = buyTokens(db, userId, pack, req.ip);
+    return { ...r, tokens: tokenInfo(db, userId) };
   });
   app.put('/bot/settings', async (req) => ({ settings: updateBotSettings(db, await requireUser(req), req.body) }));
   app.put('/bot/books/:id', async (req) => {
@@ -149,6 +158,18 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const a = agent(req);
     const r = parse(z.object({ betId: z.number().int().positive(), status: z.enum(['placed', 'error']), detail: z.string().max(300).optional() }), req.body);
     return { ok: agentReport(db, a.userId, r.betId, { status: r.status, detail: r.detail }) };
+  });
+
+  // ---- admin: tokens (packs and price per bet are platform settings: PUT /admin/settings) ----
+  app.get('/admin/bot/tokens', async (req) => {
+    const { q } = parse(z.object({ q: z.string().max(40).default('') }), req.query);
+    return { accounts: tokenAccounts(db, q) };
+  });
+  app.post('/admin/bot/tokens/:userId', async (req) => {
+    const adminId = await requireUser(req);
+    const { userId } = parse(z.object({ userId: z.coerce.number().int().positive() }), req.params);
+    const b = parse(z.object({ delta: z.number().int().min(-1_000_000).max(1_000_000), note: z.string().trim().max(200).default('') }), req.body);
+    return adminAdjustTokens(db, adminId, userId, b.delta, b.note, req.ip);
   });
 
   // ---- admin: the bookmaker catalogue and the live feed ----

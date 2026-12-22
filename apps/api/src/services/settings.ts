@@ -11,6 +11,11 @@ export const settingsSchema = z.object({
   sportsbookEnabled: z.boolean(),
   /** Bet Bot: users' own multi-bookmaker bot (dashboard, Telegram, their agent). */
   botEnabled: z.boolean(),
+  /** Bet Bot is paid for with tokens: each real bet it places costs botTokensPerBet. Viewing, scans and dry
+   *  runs stay free. Packs are bought from the wallet. Admins' own accounts don't pay. */
+  botBillingEnabled: z.boolean(),
+  botTokensPerBet: z.number().int().min(0).max(10_000),
+  botTokenPacks: z.array(z.object({ kes: z.number().int().min(10).max(1_000_000), tokens: z.number().int().min(1).max(10_000_000) })).min(1).max(8),
   bettingEnabled: z.boolean(),
   crashEnabled: z.boolean(),
   registrationsEnabled: z.boolean(),
@@ -161,6 +166,9 @@ export type PlatformSettings = z.infer<typeof settingsSchema>;
 const defaults = (): PlatformSettings => ({
   sportsbookEnabled: false,
   botEnabled: true,
+  botBillingEnabled: true,
+  botTokensPerBet: 10,
+  botTokenPacks: [{ kes: 50, tokens: 150 }, { kes: 150, tokens: 500 }, { kes: 200, tokens: 1000 }],
   bettingEnabled: true,
   crashEnabled: true,
   registrationsEnabled: true,

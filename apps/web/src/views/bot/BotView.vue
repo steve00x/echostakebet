@@ -43,7 +43,9 @@ interface Agent { id: number; name: string; capabilities: { odds?: string[]; bet
 interface BotData {
   enabled: boolean; settings: Settings; books: Book[]; agents: Agent[];
   telegram: { available: boolean; linked: boolean; username: string | null }; server: { oddspapi: boolean; tournaments: number };
+  tokens: Tokens;
 }
+interface Tokens { enabled: boolean; balance: number; perBet: number; packs: { kes: number; tokens: number }[]; history: { delta: number; kind: string; note: string; at: number }[] }
 interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[] }
 interface Arb { arbId: string; home: string; away: string; startTime: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number }[] }
 interface ScanResult { scanId: number; mode: Mode; fixtures: number; result: { mode: Mode; picks?: Pick[]; arbs?: Arb[] }; used: Record<string, string>; errors: string[] }
@@ -61,6 +63,7 @@ const TABS = [
   { id: 'books', label: 'Bookmakers', icon: 'layers' },
   { id: 'scan', label: 'Scan', icon: 'target' },
   { id: 'batches', label: 'Batches', icon: 'history' },
+  { id: 'tokens', label: 'Tokens', icon: 'coin' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ] as const;
 const tab = computed(() => (TABS.some((x) => x.id === route.query.tab) ? String(route.query.tab) : 'surebets'));
@@ -169,10 +172,29 @@ async function goLive() {
     setTab('batches');
   } catch (e) {
     ui.toast(msg(e), 'error');
+    if (e instanceof ApiError && e.code === 'NO_TOKENS') { confirm.value = null; setTab('tokens'); }
   } finally {
     going.value = false;
   }
 }
+// ---- tokens: real bets cost tokens, bought in packs from the wallet ----
+const buying = ref<number | null>(null);
+const tokens = computed(() => data.value?.tokens ?? null);
+const lowTokens = computed(() => !!tokens.value?.enabled && !data.value?.settings.dryRun && tokens.value.balance < tokens.value.perBet * 2);
+async function buyPack(i: number) {
+  buying.value = i;
+  try {
+    const r = await post<{ tokens: Tokens }>('/bot/tokens/buy', { pack: i });
+    if (data.value) data.value.tokens = r.tokens;
+    ui.toast(t('Tokens added'), 'success');
+  } catch (e) {
+    ui.toast(msg(e), 'error');
+  } finally {
+    buying.value = null;
+  }
+}
+const KIND_LABEL: Record<string, string> = { purchase: 'Bought', hold: 'Bets started', refund: 'Back: bets not placed', grant: 'Bonus', remove: 'Removed' };
+
 const items = computed(() => (last.value ? (last.value.result.arbs ?? last.value.result.picks ?? []) : []));
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const bookName = (id: string) => data.value?.books.find((b) => b.id === id)?.name ?? id;
@@ -412,6 +434,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
         <span v-if="data.telegram.linked"><AppIcon name="chat" :size="14" /> {{ $t('Telegram linked') }}</span>
       </div>
 
+      <div v-if="lowTokens" class="token-low card card-pad">
+        <AppIcon name="coin" :size="18" />
+        <span>{{ tokens!.balance < tokens!.perBet ? $t('You are out of Bet Bot tokens: live bets and auto-bet are paused.') : $t('You are running low on Bet Bot tokens.') }}</span>
+        <button class="btn btn-sm btn-primary" @click="setTab('tokens')">{{ $t('Buy tokens') }}</button>
+      </div>
       <nav class="tabs" role="tablist">
         <button v-for="x in TABS" :key="x.id" role="tab" :aria-selected="tab === x.id" :class="{ on: tab === x.id }" @click="setTab(x.id)">
           <AppIcon :name="x.icon" :size="16" /> {{ $t(x.label) }}
@@ -605,6 +632,28 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
         </template>
       </section>
 
+      <!-- Tokens -->
+      <section v-else-if="tab === 'tokens' && tokens" class="tokens">
+        <div class="card card-pad">
+          <div class="tk-balance"><b>{{ tokens.balance.toLocaleString() }}</b> {{ $t('tokens') }}</div>
+          <p v-if="tokens.enabled" class="muted small">{{ $t('Each real bet the bot places costs {n} tokens. Tokens are set aside when a batch starts and come back for any bet that is not placed. Looking at surebets and EV picks, scans and dry runs are free.', { n: tokens.perBet }) }}</p>
+          <p v-else class="muted small">{{ $t('Bet Bot is free for your account right now.') }}</p>
+        </div>
+        <div class="packs">
+          <button v-for="(p, i) in tokens.packs" :key="i" class="pack card card-pad" :disabled="buying !== null" @click="buyPack(i)">
+            <span class="pack-tokens">{{ p.tokens.toLocaleString() }}</span>
+            <span class="muted small">{{ $t('tokens') }} · {{ $t('about {n} bets', { n: Math.floor(p.tokens / Math.max(1, tokens.perBet)) }) }}</span>
+            <span class="btn btn-sm btn-primary">{{ buying === i ? $t('Buying…') : `KES ${p.kes}` }}</span>
+          </button>
+        </div>
+        <p class="muted small">{{ $t('Paid from your EchoStake wallet. Top it up with M-Pesa on the Wallet page.') }}</p>
+        <h2 v-if="tokens.history.length">{{ $t('History') }}</h2>
+        <div v-for="(h, i) in tokens.history" :key="i" class="tk-row">
+          <span>{{ $t(KIND_LABEL[h.kind] ?? h.kind) }}<span class="muted small"> · {{ h.note }}</span></span>
+          <span :class="h.delta > 0 ? 'pos' : h.delta < 0 ? 'neg' : 'muted'">{{ h.delta > 0 ? '+' : '' }}{{ h.delta }}</span>
+        </div>
+      </section>
+
       <!-- Batches -->
       <section v-else-if="tab === 'batches'">
         <template v-if="!batches"><SkeletonBlock :height="120" /></template>
@@ -713,6 +762,17 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
 </template>
 
 <style scoped>
+.token-low { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; border-color: var(--warning, #d97706); }
+.token-low span { flex: 1; }
+.tokens { display: grid; gap: 12px; }
+.tk-balance { font-size: var(--fs-md); }
+.tk-balance b { font-size: 2rem; }
+.packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.pack { display: grid; gap: 6px; justify-items: center; text-align: center; cursor: pointer; font: inherit; color: inherit; }
+.pack:disabled { opacity: 0.6; cursor: default; }
+.pack-tokens { font-size: 1.6rem; font-weight: 700; }
+.tk-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.tk-row .pos { color: var(--success); } .tk-row .neg { color: var(--danger); }
 .bot { max-width: 1040px; }
 .page-title { flex-direction: column; align-items: flex-start; gap: 4px; }
 .page-title h1 { display: flex; align-items: center; gap: 8px; }

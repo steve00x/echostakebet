@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS mb_sure_auto (
 CREATE TABLE IF NOT EXISTS mb_logins (
   user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER NOT NULL,
   alerted INTEGER NOT NULL DEFAULT 0, login_requested_at INTEGER, PRIMARY KEY (user_id, book_id));
+CREATE TABLE IF NOT EXISTS mb_tokens (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mb_token_log (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), delta INTEGER NOT NULL, kind TEXT NOT NULL,
+  ref TEXT, note TEXT, admin_id INTEGER, bets INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS mb_token_log_user ON mb_token_log(user_id, id);
+CREATE INDEX IF NOT EXISTS mb_token_log_ref ON mb_token_log(ref);
 CREATE TABLE IF NOT EXISTS mb_link_codes (
   code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
 `);

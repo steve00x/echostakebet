@@ -203,7 +203,29 @@ placed.
 The agent never types passwords, and never tries to get past logins, CAPTCHAs or bot protection. If a site
 asks for any of those, the bet fails with a message. Respect each bookmaker's terms of use.
 
-### Staying logged in
+### Paying for Bet Bot: tokens
+
+Users pay for the bot with **tokens**, bought in packs from their EchoStake wallet (topped up with M-Pesa).
+
+| Pack | Tokens | Per shilling |
+|---|---|---|
+| KES 50 | 150 | 3.0 |
+| KES 150 | 500 | 3.3 |
+| KES 200 | 1,000 | 5.0 |
+
+- **Each real bet the bot places costs 10 tokens** (a 2-leg surebet: 20). Looking at surebets and EV picks,
+  scans and dry runs are free.
+- When a live batch starts, the tokens for all its bets are set aside. When it ends, the bets that weren't
+  placed (failed, skipped, cancelled) are refunded, so users only pay for bets that went through.
+- Not enough tokens: the batch doesn't start (`NO_TOKENS`) and the app opens the Tokens tab. Auto-bet only takes
+  surebets the tokens cover; when it has to stop, the user gets one notice a day.
+- Admin accounts never pay.
+- **Admin → Bet Bot → Bet Bot tokens:** turn billing off (free for everyone), change the price per bet and the
+  packs, find a user and **give** (bonus, free) or **take** tokens with a reason. A gift notifies the user;
+  every change is in the audit log and the user's token history.
+- Pack purchases are in the wallet ledger as `bot_tokens`.
+
+## Staying logged in
 
 Each bookmaker's login lives in the agent's browser profile (`profiles/<book>`), so it survives restarts.
 

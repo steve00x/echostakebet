@@ -7,7 +7,7 @@ import { filterFixtures, fromCanonical, isExcluded, mergeFixtures, type Canonica
 import { arb, banker, effectiveOdds, value } from '../src/services/multibook/strategy.ts';
 import { botEnv } from '../src/services/multibook/service.ts';
 import { BotTelegram, type TelegramApi } from '../src/services/multibook/telegram.ts';
-import { makeApp, registerUser } from './helpers.ts';
+import { giveBotTokens, makeApp, registerUser } from './helpers.ts';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 const KICKOFF = () => new Date(Date.now() + 5 * 3600e3).toISOString();
@@ -65,6 +65,7 @@ describe('strategies', () => {
 async function setup() {
   const t = await makeApp();
   const u = await registerUser(t, '0722000001');
+  giveBotTokens(t.db, u.userId);
   const h = auth(u.token);
   const api = (method: string, url: string, payload?: unknown, headers = h) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, payload: payload as object });
   const token = (await api('POST', '/bot/agents', { name: 'my laptop' })).json().token as string;
