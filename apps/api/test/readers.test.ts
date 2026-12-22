@@ -110,10 +110,10 @@ describe('readers in the live feed', () => {
     const t = await makeApp();
     ensureRoster(t.db);
     const src = () => JSON.parse(String(one(t.db, 'SELECT sources FROM mb_books WHERE id = ?', 'sportybet')!.sources));
-    const now = [{ type: 'reader', site: 'sportybet' }, { type: 'reader', site: 'sportybet-basketball' }, { type: 'agent' }];
+    const now = [{ type: 'reader', site: 'sportybet' }, { type: 'reader', site: 'sportybet-basketball' }, { type: 'reader', site: 'sportybet-tennis' }, { type: 'agent' }];
     expect(src()).toEqual(now);
-    // Before readers, and before basketball.
-    for (const old of [[{ type: 'agent' }], [{ type: 'reader', site: 'sportybet' }, { type: 'agent' }]]) {
+    // Before readers, before basketball and before tennis.
+    for (const old of [[{ type: 'agent' }], [{ type: 'reader', site: 'sportybet' }, { type: 'agent' }], now.filter((x) => x.site !== 'sportybet-tennis')]) {
       run(t.db, 'UPDATE mb_books SET sources = ? WHERE id = ?', JSON.stringify(old), 'sportybet');
       ensureRoster(t.db);
       expect(src()).toEqual(now);

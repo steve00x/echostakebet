@@ -54,8 +54,8 @@ interface BotData {
   tokens: Tokens;
 }
 interface Tokens { enabled: boolean; balance: number; perBet: number; packs: { kes: number; tokens: number }[]; history: { delta: number; kind: string; note: string; at: number }[] }
-interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[] }
-interface Arb { arbId: string; home: string; away: string; startTime: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number; via?: Via }[] }
+interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; sport?: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[] }
+interface Arb { arbId: string; home: string; away: string; startTime: string; sport?: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number; via?: Via }[] }
 interface ScanResult { scanId: number; mode: Mode; fixtures: number; result: { mode: Mode; picks?: Pick[]; arbs?: Arb[] }; used: Record<string, string>; errors: string[] }
 interface Batch {
   batchId: number; dryRun: boolean; status: string; requested: number; attempted: number; deferred: number; placed: number; errors: number;
@@ -343,15 +343,17 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short
 const bookName = (id: string) => data.value?.books.find((b) => b.id === id)?.name ?? id;
 // Basketball: 'fulltime' markets include overtime, 'regular' ones (1X2, plain totals) don't.
 const MARKET_SHORT: Record<string, string> = { '1x2': '1X2', totals: 'Over/under', ah: 'Handicap', btts: 'Both teams to score', dnb: 'Draw no bet', ml: 'Winner (with overtime)' };
-const market = (x: { marketType: string; line: number; period?: string }) =>
-  `${t(MARKET_SHORT[x.marketType] ?? x.marketType.toUpperCase())}${x.line ? ` ${x.marketType === 'ah' && x.line > 0 ? '+' : ''}${x.line}` : ''}`
+// Tennis: handicaps and totals are in games, and the winner has no overtime.
+const TENNIS_SHORT: Record<string, string> = { ml: 'Winner', ah: 'Game handicap', sh: 'Set handicap', totals: 'Total games' };
+const market = (x: { marketType: string; line: number; period?: string; sport?: string }) =>
+  `${t((x.sport === 'tennis' ? TENNIS_SHORT[x.marketType] : undefined) ?? MARKET_SHORT[x.marketType] ?? x.marketType.toUpperCase())}${x.line ? ` ${(x.marketType === 'ah' || x.marketType === 'sh') && x.line > 0 ? '+' : ''}${x.line}` : ''}`
   + (x.period === 'regular' ? ` ${t('(no overtime)')}` : x.period && x.period !== 'fulltime' ? ` (${x.period})` : '');
-const SPORT_ICONS: Record<string, string> = { basketball: '🏀 ' };
+const SPORT_ICONS: Record<string, string> = { basketball: '🏀 ', tennis: '🎾 ' };
 /** A surebet leg bet on an equivalent market: e.g. "bet as 1X2: Arsenal". */
 const viaName = (x: { home: string; away: string }, v: Via) =>
   t('bet as {m}: {o}', { m: t(MARKET_SHORT[v.marketType] ?? v.marketType.toUpperCase()), o: ({ '1': x.home, '2': x.away } as Record<string, string>)[v.outcome] ?? v.outcome });
 const sportIcon = (x: { home: string; sport?: string }) => SPORT_ICONS[x.sport ?? ''] ?? '';
-const SPORT_NAMES: Record<string, string> = { football: 'Football', basketball: 'Basketball' };
+const SPORT_NAMES: Record<string, string> = { football: 'Football', basketball: 'Basketball', tennis: 'Tennis' };
 
 // ---- batches ----
 const batches = ref<Batch[] | null>(null);

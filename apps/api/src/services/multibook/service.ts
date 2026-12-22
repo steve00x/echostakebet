@@ -19,10 +19,11 @@ import { holdForBatch, pays, settleBatch, tokenBalance } from './tokens.ts';
 import { balancesOf, saveBalances, shortOfMoney, BALANCE_FRESH_MS } from './money.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
-// The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
+// The Odds API leagues read by default: the top 10 soccer competitions, every basketball league and every tennis
+// tournament on (tennis keys are per tournament, so only those being played cost credits).
 export const TOA_DEFAULT_SPORTS = ['soccer_epl', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
   'soccer_france_ligue_one', 'soccer_uefa_champs_league', 'soccer_uefa_europa_league', 'soccer_efl_champ',
-  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'basketball_*'].join(',');
+  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'basketball_*', 'tennis_*'].join(',');
 
 export const botEnv = (env = process.env) => ({
   oddspapiKey: env.ODDSPAPI_API_KEY || null,
@@ -129,6 +130,8 @@ export function getBotSettings(db: DB, userId: number): BotSettings {
   // Settings saved before money-line markets existed listed every market type of the time: add the new one.
   const mt = (merged as BotSettings).surebets?.marketTypes;
   if (Array.isArray(mt) && !mt.includes('ml') && ['1x2', 'totals', 'ah', 'btts', 'dnb'].every((x) => mt.includes(x))) mt.push('ml');
+  // And before tennis's set handicap.
+  if (Array.isArray(mt) && !mt.includes('sh') && ['1x2', 'totals', 'ah', 'btts', 'dnb', 'ml'].every((x) => mt.includes(x))) mt.push('sh');
   // The default exclusion from before basketball: add eBasketball (simulated games) to it.
   const f = (merged as BotSettings).filters;
   if (f?.excludePattern === '\\b(srl|simulated|virtual|cyber|esports)\\b') f.excludePattern = DEFAULT_EXCLUDE;

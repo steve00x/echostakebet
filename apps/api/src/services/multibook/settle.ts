@@ -28,6 +28,8 @@ export interface FinalScore {
   sport?: string;
   /** Basketball: the score after regular time, when it is known for sure (what 1X2 and regular totals settle on). */
   regular?: [number, number];
+  /** Tennis: homeGoals/awayGoals are sets won; these are the games won (a match tie-break counts as one game). */
+  games?: [number, number];
 }
 
 /** Waiting this long after kick-off before looking for a result. */
@@ -92,6 +94,8 @@ export function toaScores(list: unknown): FinalScore[] {
     if (h === null || a === null) continue;
     // US-style scores include overtime; the regular-time score isn't given, so only full-time bets settle from them.
     const sk = String((e as { sport_key?: string }).sport_key ?? '');
+    // Tennis scores there don't say how the match ended (retirements): left to SportyBet's results.
+    if (sk.startsWith('tennis')) continue;
     out.push({ home: e.home_team, away: e.away_team, startTime: e.commence_time, homeGoals: h, awayGoals: a, source: 'the-odds-api',
       ...(sk.startsWith('basketball') ? { sport: 'basketball' } : {}) });
   }
@@ -107,7 +111,7 @@ export function toaScores(list: unknown): FinalScore[] {
 const SPORTY = 'https://www.sportybet.com/api/ke/factsCenter/eventResultList';
 const SPORTY_UA = 'EchoStakeOddsReader/1.0 (odds comparison; reads public results once an hour)';
 const SPORTY_EVERY_MS = 3600e3;
-const SPORTY_SPORTS = [{ id: 'sr:sport:1', football: true }, { id: 'sr:sport:2', football: false }];
+const SPORTY_SPORTS = [{ id: 'sr:sport:1', sport: 'football' }, { id: 'sr:sport:2', sport: 'basketball' }, { id: 'sr:sport:5', sport: 'tennis' }] as const;
 
 interface SportyEvent {
   estimateStartTime: number; status: number; matchStatus: string; homeTeamName: string; awayTeamName: string; setScore?: string; gameScore?: string[] | null;
@@ -141,11 +145,57 @@ function basketballScore(e: SportyEvent, set: [number, number]): Pick<FinalScore
   return {};
 }
 
+/**
+ * Tennis: the sets and games of a match played to the end, or null. Retirements, walkovers and anything that
+ * doesn't add up are left for manual settling, because bookmakers' rules for them differ.
+ * Each set must be finished: 6+ games with a 2-game lead, or 7-6 (tie-break), or a match tie-break
+ * (10+ points with a 2-point lead, counted as one game) as the last set. The winner must have won the match:
+ * 2 sets (best of 3), or 3 in men's Grand Slam singles (best of 5).
+ */
+export function tennisScore(e: Pick<SportyEvent, 'matchStatus' | 'setScore' | 'gameScore' | 'sport' | 'homeTeamName' | 'awayTeamName'>): { sets: [number, number]; games: [number, number] } | null {
+  if (e.matchStatus !== 'Ended') return null;
+  // A team tie (United Cup, Davis Cup: "Croatia v Kazakhstan") is scored in matches won, not sets. Players are
+  // listed as "Last, First" and doubles pairs with "/".
+  const team = (n: string | undefined) => !/[,/]/.test(n ?? '');
+  const teamCup = /united cup|davis cup|billie jean king|laver cup|hopman/i.test(`${e.sport?.category?.name ?? ''} ${e.sport?.category?.tournament?.name ?? ''}`);
+  if (teamCup && team(e.homeTeamName) && team(e.awayTeamName)) return null;
+  const sets = pair(e.setScore);
+  const list = (e.gameScore ?? []).map(pair);
+  if (!sets || !list.length || !list.every(Boolean)) return null;
+  const p = list as [number, number][];
+  const games: [number, number] = [0, 0];
+  const won: [number, number] = [0, 0];
+  for (const [i, [h, a]] of p.entries()) {
+    const hi = Math.max(h, a); const lo = Math.min(h, a);
+    // A match tie-break in place of the last set: shown as its points (10-8) or as 1-0.
+    const tiebreak = i === p.length - 1 && i >= 2 && ((hi >= 10 && hi - lo >= 2 && (hi === 10 || hi - lo === 2)) || (hi === 1 && lo === 0));
+    const normal = (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6)) || (hi > 7 && hi - lo === 2);
+    if (!tiebreak && !normal) return null;
+    won[h > a ? 0 : 1] += 1;
+    if (tiebreak) games[h > a ? 0 : 1] += 1; else { games[0] += h; games[1] += a; }
+  }
+  if (won[0] !== sets[0] || won[1] !== sets[1]) return null;
+  const where = `${e.sport?.category?.name ?? ''} ${e.sport?.category?.tournament?.name ?? ''}`;
+  const slam = /australian open|roland garros|french open|wimbledon|us open/i.test(where) && !/women|wta|doubles|mixed|junior|boys|girls|wheelchair|qualif/i.test(where);
+  const need = slam ? 3 : 2;
+  if (Math.max(...won) !== need || Math.min(...won) >= need) return null;
+  return { sets, games };
+}
+
 /** SportyBet's results list → final scores (football: the 90 minutes; cancelled matches left out). */
-export function sportyScores(body: unknown, football = true): FinalScore[] {
+export function sportyScores(body: unknown, sport: 'football' | 'basketball' | 'tennis' | boolean = 'football'): FinalScore[] {
+  const kind = sport === true ? 'football' : sport === false ? 'basketball' : sport;
+  const football = kind === 'football';
   const out: FinalScore[] = [];
   const tours = (body as { data?: { tournaments?: { events?: SportyEvent[] }[] } })?.data?.tournaments ?? [];
   for (const e of tours.flatMap((t) => t.events ?? [])) {
+    if (kind === 'tennis') {
+      const t = tennisScore(e);
+      if (!t || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
+      out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: t.sets[0], awayGoals: t.sets[1],
+        source: 'sportybet', sport: 'tennis', games: t.games, final: `${t.sets[0]}-${t.sets[1]} (${(e.gameScore ?? []).join(', ')})` });
+      continue;
+    }
     if (!/^(Ended|AET|AP|AOT)$/.test(e.matchStatus)) continue;
     if (!football) {
       const set = pair(e.setScore);
@@ -190,7 +240,7 @@ export async function fetchSportyScores(from: number, to: number, fetchImpl: typ
         const resp = await fetchImpl(url, { headers: { 'user-agent': SPORTY_UA, accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
         if (!resp.ok) throw new Error(`SportyBet results: HTTP ${resp.status}`);
         const body = await resp.json();
-        const list = sportyScores(body, sp.football);
+        const list = sportyScores(body, sp.sport);
         const n = ((body as { data?: { tournaments?: { events?: unknown[] }[] } })?.data?.tournaments ?? []).reduce((x, t) => x + (t.events?.length ?? 0), 0);
         out.push(...list);
         seen += n;
@@ -207,9 +257,13 @@ export interface SettleConfig {
   sportybet?: boolean;
   fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>;
 }
-interface State { fetched: Map<string, { at: number; scores: FinalScore[] }>; sporty: { at: number; scores: FinalScore[] } | null; day: string; credits: number }
+interface State {
+  fetched: Map<string, { at: number; scores: FinalScore[] }>; sporty: { at: number; scores: FinalScore[] } | null; day: string; credits: number;
+  /** The Odds API's active league keys (its sports list is free), for patterns such as basketball_*. */
+  leagues: { at: number; keys: string[] } | null;
+}
 const states = new WeakMap<DB, State>();
-const state = (db: DB): State => { let s = states.get(db); if (!s) { s = { fetched: new Map(), sporty: null, day: '', credits: 0 }; states.set(db, s); } return s; };
+const state = (db: DB): State => { let s = states.get(db); if (!s) { s = { fetched: new Map(), sporty: null, day: '', credits: 0, leagues: null }; states.set(db, s); } return s; };
 export const settleStatus = (db: DB) => { const s = state(db); return { creditsToday: s.credits, leaguesFetched: s.fetched.size }; };
 
 interface Open { id: number; user_id: number; match: string; kickoff: number; market: string; pick: string; odds: number; stake: number; sport: string }
@@ -227,7 +281,9 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
   if (st.sporty) known.push(...st.sporty.scores);
   // A basketball regular-time bet needs a result that has the score before overtime.
   const needsRegular = (b: Open) => (b.market ?? '').split('|')[1] === 'regular';
-  const find = (b: Open) => known.find((s) => sameFixture(teams(b), s) && (!needsRegular(b) || !!s.regular));
+  // Tennis game handicaps and total games need the games; the winner and set handicaps the sets.
+  const onGames = (b: Open) => b.sport === 'tennis' && /^(ah|totals)\|/.test(b.market ?? '');
+  const find = (b: Open) => known.find((s) => sameFixture(teams(b), s) && (!needsRegular(b) || !!s.regular) && (!onGames(b) || !!s.games));
   const unmatched = () => open.filter((b) => !find(b) && now - Number(b.kickoff) < TOA_WINDOW_MS);
   let waiting = unmatched();
 
@@ -250,7 +306,26 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
   if (st.day !== day) { st.day = day; st.credits = 0; }
   if (waiting.length && cfg.theOddsApiKey) {
     const api = new TheOddsApi(cfg.theOddsApiKey, cfg.fetchImpl ?? fetch);
-    for (const sport of cfg.sports) {
+    // Patterns (basketball_*) become the active leagues they cover. Tennis results come from SportyBet only,
+    // and leagues of a sport no waiting bet is in are skipped.
+    let leagues = cfg.sports.filter((k) => !k.endsWith('*'));
+    if (cfg.sports.some((k) => k.endsWith('*'))) {
+      if (!st.leagues || now - st.leagues.at >= 864e5) {
+        try {
+          const rows = await api.get<{ key: string; active?: boolean }[]>('/sports');
+          st.leagues = { at: now, keys: (Array.isArray(rows) ? rows : []).filter((r) => r.active !== false).map((r) => String(r.key)) };
+        } catch (e) {
+          st.leagues = { at: now, keys: st.leagues?.keys ?? [] };
+          console.error('[bot] The Odds API sports list failed:', (e as Error).message);
+        }
+      }
+      const pats = cfg.sports.filter((k) => k.endsWith('*')).map((k) => k.slice(0, -1));
+      leagues = [...new Set([...leagues, ...st.leagues.keys.filter((k) => pats.some((p) => k.startsWith(p)))])];
+    }
+    const sportOfKey = (k: string) => (k.startsWith('soccer_') ? 'football' : k.startsWith('basketball_') ? 'basketball' : k.split('_')[0]);
+    const need = () => new Set(waiting.map((b) => b.sport || 'football'));
+    for (const sport of leagues) {
+      if (sport.startsWith('tennis_') || !need().has(sportOfKey(sport)!)) continue;
       if (!waiting.length || st.credits + 2 > cfg.creditsPerDay) break;
       const last = st.fetched.get(sport);
       if (last && now - last.at < TOA_EVERY_MS) continue;
@@ -273,9 +348,10 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
     const s = find(b);
     if (!s) continue;
     // Basketball 1X2 and regular totals settle on the score before overtime, if it is known for sure.
-    const sc = needsRegular(b) ? s.regular : [s.homeGoals, s.awayGoals] as [number, number];
+    const sc = needsRegular(b) ? s.regular : onGames(b) ? s.games : [s.homeGoals, s.awayGoals] as [number, number];
     if (!sc) continue;
-    const r = grade(b.market, b.pick, sc[0], sc[1]);
+    // A set handicap is a handicap on sets.
+    const r = grade(b.sport === 'tennis' ? b.market.replace(/^sh\|/, 'ah|') : b.market, b.pick, sc[0], sc[1]);
     if (!r) continue;
     const returned = Math.round(returnedFor(r, Number(b.stake), Number(b.odds)) * 100) / 100;
     const changed = run(db, "UPDATE mb_journal SET result = ?, returned = ?, settled_at = ?, settled_by = 'auto', score = ?, final_score = ? WHERE id = ? AND result IS NULL",

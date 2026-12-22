@@ -138,13 +138,13 @@ describe('basketball results', () => {
     const t = await makeApp();
     const u = await registerUser(t, '0788000004');
     const api = (method: string, url: string, payload?: unknown) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${u.token}` }, payload: payload as object });
-    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball'], excludePattern: expect.stringContaining('ebasketball') });
+    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball', 'tennis'], excludePattern: expect.stringContaining('ebasketball') });
     expect((await api('PUT', '/bot/settings', { filters: { sports: ['basketball'] } })).json().settings.filters.sports).toEqual(['basketball']);
     expect((await api('PUT', '/bot/settings', { filters: { sports: [] } })).statusCode).toBe(400);
-    expect((await api('PUT', '/bot/settings', { filters: { sports: ['tennis'] } })).statusCode).toBe(400);
+    expect((await api('PUT', '/bot/settings', { filters: { sports: ['cricket'] } })).statusCode).toBe(400);
     // Settings saved before basketball keep working and get the new defaults.
     run(t.db, 'UPDATE mb_settings SET settings = json_remove(json_set(settings, \'$.filters.excludePattern\', ?), \'$.filters.sports\') WHERE user_id = ?', '\\b(srl|simulated|virtual|cyber|esports)\\b', u.userId);
-    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball'], excludePattern: expect.stringContaining('ebasketball') });
+    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball', 'tennis'], excludePattern: expect.stringContaining('ebasketball') });
   });
 });
 

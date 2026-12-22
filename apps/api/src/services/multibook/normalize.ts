@@ -23,7 +23,7 @@ export interface Fixture {
 
 /** Sports the bot handles. In basketball, 'fulltime' markets include overtime (money line, handicap, totals)
  *  and 'regular' ones don't (1X2, which can be a draw, and plain totals): never mixed, so never a false surebet. */
-export const SPORTS = ['football', 'basketball'] as const;
+export const SPORTS = ['football', 'basketball', 'tennis'] as const;
 export const sportOf = (x: { sport?: string }) => x.sport ?? 'football';
 
 export const DEFAULT_EXCLUDE = '\\b(srl|simulated|virtual|cyber|esports|ebasketball)\\b';

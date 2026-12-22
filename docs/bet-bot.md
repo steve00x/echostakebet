@@ -489,3 +489,27 @@ Football, full time (`services/multibook/asian.ts`).
 So a home win at one bookmaker pairs with "Chelsea +0.5" (draw or away) at another. Each leg keeps its
 real market (`via`): the agent bets the 1X2 leg on the 1X2 market, and the journal settles it there. A
 bookmaker's own handicap price is used instead when it is at least as good. Basketball is left alone.
+
+## Tennis
+
+- **Odds.**
+  - SportyBet's public list (`sportybet-tennis`, sr:sport:5): 186 winner (`ml`), 187 game handicap (`ah`,
+    in games), 188 set handicap (`sh`, in sets) and 189 total games (`totals`). For handicaps the line is
+    the home player's, as in "Home (−3.5)". Checked from a server abroad (Dec 2026): 92 matches, from ITF
+    to the United Cup.
+  - The Odds API: every active tennis tournament (`tennis_*`, part of the default leagues). Its winner
+    market (`h2h`) is read as `ml`, so Pinnacle's tennis prices are the reference for value bets.
+  - Betika and SportPesa tennis are not added yet: their tennis lists haven't been checked.
+- **Surebets** pair the winner, the game handicap and the set handicap across bookmakers. Matches are
+  never joined with another sport.
+- **Results** come from SportyBet's results list only. The Odds API's tennis scores don't say how a match
+  ended.
+  - Sets settle the winner and set handicaps. Games settle game handicaps and total games; a match
+    tie-break in place of the last set counts as one game.
+  - Only matches played to the end settle by themselves:
+    - every set finished (6–4, 7–5, 7–6, or a match tie-break as the last set);
+    - the winner reached 2 sets, or 3 in men's Grand Slam singles.
+  - Retirements, walkovers, team ties (United Cup, Davis Cup: country v country) and anything that doesn't
+    add up stay open for manual settling, because bookmakers' rules for them differ.
+- Users choose tennis under Settings → Sports. New users get all three sports. Users who had saved a
+  choice of sports keep it, so they turn tennis on themselves.
