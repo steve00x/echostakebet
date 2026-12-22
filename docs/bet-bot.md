@@ -220,11 +220,18 @@ asks for any of those, the bet fails with a message. Respect each bookmaker's te
 - **Settled by themselves:** every 10 minutes, bot bets that kicked off more than 2.5 hours ago are matched
   (team names and kick-off) to a final score and graded: full-time match result, draw no bet, money line,
   over/under and Asian handicap (quarter lines as two half bets) and both teams to score.
-  - Scores come first from the site's own finished real matches (free), then from The Odds API's scores for
-    the bot's leagues (`BOT_TOA_SPORTS`): 2 credits a league, only while bets wait, each league at most every
-    2 hours, the last 3 days, at most `BOT_SETTLE_CREDITS_PER_DAY` credits a day (default 40).
-  - The user gets one notice per pass ("3 Bet Bot bets settled: +KES 510"). Other markets, matches outside
-    those leagues and bets older than 3 days stay for the user to mark. A result the user set is never
+  - Scores come from, in order:
+    1. The site's own finished real matches (free): its odds feed's, and its Kenyan leagues once the admins
+       have confirmed the score. Never its simulated matches.
+    2. **SportyBet's public results list** (free): football and basketball worldwide, the Kenyan Premier
+       League and Super League included. Read under the bot's honest name, a page every 3 s, at most once an
+       hour while bets wait. Football full time is the two halves added up (SportyBet's own final score
+       includes extra time and penalties). Turn off with `BOT_SETTLE_SPORTYBET=false`.
+    3. The Odds API's scores for the bot's leagues (`BOT_TOA_SPORTS`): 2 credits a league, only for bets still
+       without a result, each league at most every 2 hours, the last 3 days, at most
+       `BOT_SETTLE_CREDITS_PER_DAY` credits a day (default 40).
+  - The user gets one notice per pass ("3 Bet Bot bets settled: +KES 510"). Other markets, matches none of
+    these list and bets older than 3 days (for The Odds API) stay for the user to mark. A result the user set is never
     changed, and users can change an automatic one.
 
 **Admin → Bet Bot → Bet Bot business** (CEO and Directors):

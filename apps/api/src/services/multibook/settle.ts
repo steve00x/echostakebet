@@ -1,8 +1,11 @@
 // Settling the bot's bets by themselves from final scores.
 //
 // Results come from, in order:
-//  1. the site's own real matches (from its odds feed) that have finished: free;
-//  2. The Odds API's scores for the bot's leagues (2 credits a league, the last 3 days), only while there are
+//  1. the site's own real matches that have finished: from its odds feed, and its Kenyan leagues once the
+//     admins have confirmed the score (never its simulated matches): free;
+//  2. SportyBet's public results list (football and basketball, Kenyan leagues included): free, read with the
+//     same honest name and pace as its odds, at most once an hour while bets wait;
+//  3. The Odds API's scores for the bot's leagues (2 credits a league, the last 3 days), only while there are
 //     bot bets waiting for a result, each league at most once every 2 hours, within a daily credit limit.
 // A bet is matched to a result by team names and kick-off (the same rule as matching bookmakers), then
 // graded from the score: full-time match result, draw no bet, money line, over/under, Asian handicap (with
@@ -58,9 +61,10 @@ export function grade(marketKey: string, outcome: string, h: number, a: number):
   }
 }
 
-/** Finished real matches on this site (from its odds feed, never its simulated ones). */
+/** Finished real matches on this site: from its odds feed, or its Kenyan leagues with a confirmed score. */
 export function siteScores(db: DB, from: number, to: number): FinalScore[] {
-  return all(db, "SELECT home, away, start_time, home_score, away_score FROM matches WHERE status = 'finished' AND external_id IS NOT NULL AND start_time BETWEEN ? AND ?", from, to)
+  return all(db, `SELECT home, away, start_time, home_score, away_score FROM matches WHERE status = 'finished' AND voided = 0
+    AND (external_id IS NOT NULL OR source = 'local') AND start_time BETWEEN ? AND ?`, from, to)
     .map((r) => ({ home: String(r.home), away: String(r.away), startTime: new Date(Number(r.start_time)).toISOString(), homeGoals: Number(r.home_score), awayGoals: Number(r.away_score), source: 'site' }));
 }
 
@@ -79,10 +83,75 @@ export function toaScores(list: unknown): FinalScore[] {
   return out;
 }
 
-export interface SettleConfig { theOddsApiKey: string | null; sports: string[]; creditsPerDay: number; fetchImpl?: typeof fetch }
-interface State { fetched: Map<string, { at: number; scores: FinalScore[] }>; day: string; credits: number }
+// ---- SportyBet's public results ----
+// GET https://www.sportybet.com/api/ke/factsCenter/eventResultList?sportId=sr:sport:1&startTime=<ms>&endTime=<ms>&pageNum=1&pageSize=100
+// → {data: {totalNum, tournaments: [{name, events: [{eventId, estimateStartTime, status, matchStatus, homeTeamName,
+//    awayTeamName, setScore "3:2", gameScore ["2:1","1:1"], sport: {category: {name, tournament: {name}}}}]}]}}
+// setScore includes extra time and penalties ("AP"); gameScore lists the periods, so football's full time is
+// its first two halves. Checked from a server abroad (Dec 2026): Kenyan Premier League and Super League listed.
+const SPORTY = 'https://www.sportybet.com/api/ke/factsCenter/eventResultList';
+const SPORTY_UA = 'EchoStakeOddsReader/1.0 (odds comparison; reads public results once an hour)';
+const SPORTY_EVERY_MS = 3600e3;
+const SPORTY_SPORTS = [{ id: 'sr:sport:1', football: true }, { id: 'sr:sport:2', football: false }];
+
+interface SportyEvent { estimateStartTime: number; status: number; matchStatus: string; homeTeamName: string; awayTeamName: string; setScore?: string; gameScore?: string[] | null }
+const pair = (x: string | undefined): [number, number] | null => {
+  const m = /^(\d+):(\d+)$/.exec(String(x ?? '').trim());
+  return m ? [Number(m[1]), Number(m[2])] : null;
+};
+
+/** SportyBet's results list → final scores (football: the 90 minutes; cancelled matches left out). */
+export function sportyScores(body: unknown, football = true): FinalScore[] {
+  const out: FinalScore[] = [];
+  const tours = (body as { data?: { tournaments?: { events?: SportyEvent[] }[] } })?.data?.tournaments ?? [];
+  for (const e of tours.flatMap((t) => t.events ?? [])) {
+    if (!/^(Ended|AET|AP)$/.test(e.matchStatus)) continue;
+    let score: [number, number] | null = null;
+    const periods = (e.gameScore ?? []).map(pair);
+    if (football && periods.length >= 2 && periods[0] && periods[1]) score = [periods[0][0] + periods[1][0], periods[0][1] + periods[1][1]];
+    else if (!football || (e.matchStatus === 'Ended' && periods.length <= 2)) score = pair(e.setScore);
+    if (!score || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
+    out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: score[0], awayGoals: score[1], source: 'sportybet' });
+  }
+  return out;
+}
+
+const pageTotal = (body: unknown) => Number((body as { data?: { totalNum?: number } })?.data?.totalNum ?? 0);
+
+/** Every finished match SportyBet lists between from and to, one day at a time, a page every 3 s. */
+export async function fetchSportyScores(from: number, to: number, fetchImpl: typeof fetch, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<FinalScore[]> {
+  const out: FinalScore[] = [];
+  let first = true;
+  for (const sp of SPORTY_SPORTS) {
+    for (let a = from; a < to; a += 864e5) {
+      const b = Math.min(to, a + 864e5);
+      for (let page = 1, seen = 0; page <= 15; page++) {
+        if (!first) await sleep(3000);
+        first = false;
+        const url = `${SPORTY}?sportId=${encodeURIComponent(sp.id)}&startTime=${a}&endTime=${b}&pageNum=${page}&pageSize=100`;
+        const resp = await fetchImpl(url, { headers: { 'user-agent': SPORTY_UA, accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+        if (!resp.ok) throw new Error(`SportyBet results: HTTP ${resp.status}`);
+        const body = await resp.json();
+        const list = sportyScores(body, sp.football);
+        const n = ((body as { data?: { tournaments?: { events?: unknown[] }[] } })?.data?.tournaments ?? []).reduce((x, t) => x + (t.events?.length ?? 0), 0);
+        out.push(...list);
+        seen += n;
+        if (!n || seen >= pageTotal(body)) break;
+      }
+    }
+  }
+  return out;
+}
+
+export interface SettleConfig {
+  theOddsApiKey: string | null; sports: string[]; creditsPerDay: number;
+  /** Read SportyBet's public results (default on). */
+  sportybet?: boolean;
+  fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>;
+}
+interface State { fetched: Map<string, { at: number; scores: FinalScore[] }>; sporty: { at: number; scores: FinalScore[] } | null; day: string; credits: number }
 const states = new WeakMap<DB, State>();
-const state = (db: DB): State => { let s = states.get(db); if (!s) { s = { fetched: new Map(), day: '', credits: 0 }; states.set(db, s); } return s; };
+const state = (db: DB): State => { let s = states.get(db); if (!s) { s = { fetched: new Map(), sporty: null, day: '', credits: 0 }; states.set(db, s); } return s; };
 export const settleStatus = (db: DB) => { const s = state(db); return { creditsToday: s.credits, leaguesFetched: s.fetched.size }; };
 
 interface Open { id: number; user_id: number; match: string; kickoff: number; market: string; pick: string; odds: number; stake: number }
@@ -97,8 +166,24 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
   const known: FinalScore[] = siteScores(db, oldest - 2 * 3600e3, now);
   const st = state(db);
   for (const v of st.fetched.values()) known.push(...v.scores);
+  if (st.sporty) known.push(...st.sporty.scores);
   const find = (b: Open) => known.find((s) => sameFixture(teams(b), s));
-  let waiting = open.filter((b) => !find(b) && now - Number(b.kickoff) < TOA_WINDOW_MS);
+  const unmatched = () => open.filter((b) => !find(b) && now - Number(b.kickoff) < TOA_WINDOW_MS);
+  let waiting = unmatched();
+
+  // SportyBet's results: free, at most once an hour.
+  if (waiting.length && cfg.sportybet !== false && (!st.sporty || now - st.sporty.at >= SPORTY_EVERY_MS)) {
+    try {
+      const fromMs = Math.min(...waiting.map((b) => Number(b.kickoff))) - 3600e3;
+      const scores = await fetchSportyScores(fromMs, now, cfg.fetchImpl ?? fetch, cfg.sleep);
+      st.sporty = { at: now, scores };
+      known.push(...scores);
+      waiting = unmatched();
+    } catch (e) {
+      st.sporty = { at: now, scores: st.sporty?.scores ?? [] };
+      console.error('[bot] SportyBet results failed:', (e as Error).message);
+    }
+  }
 
   // The Odds API, league by league, only while some bet still has no result.
   const day = new Date(now + 3 * 3600e3).toISOString().slice(0, 10);

@@ -215,7 +215,7 @@ if (botTelegram) console.log('[bot] Telegram bot started');
 // Bet Bot live odds feed (every bookmaker OddsPapi and the admin JSON feeds carry) and surebet auto-bet.
 const botCfg = botEnv();
 // Bet Bot bets settled from final scores every 10 minutes (only spends Odds API credits while bets wait).
-const settleCfg = { theOddsApiKey: botCfg.feed.theOddsApi.apiKey, sports: botCfg.feed.theOddsApi.sports, creditsPerDay: Number(process.env.BOT_SETTLE_CREDITS_PER_DAY ?? 40) };
+const settleCfg = { theOddsApiKey: botCfg.feed.theOddsApi.apiKey, sports: botCfg.feed.theOddsApi.sports, creditsPerDay: Number(process.env.BOT_SETTLE_CREDITS_PER_DAY ?? 40), sportybet: process.env.BOT_SETTLE_SPORTYBET !== 'false' };
 let settling = false;
 const settleBets = async () => {
   if (settling) return;
