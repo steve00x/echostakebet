@@ -7,9 +7,11 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.ts';
 import { notify } from '../notifications.ts';
 import { getSettings } from '../settings.ts';
 import { ensureRoster, licenseWarning, listBooks, type Book } from './roster.ts';
-import { filterFixtures, mergeFixtures } from './normalize.ts';
-import { collectOdds, type OddsDeps } from './sources.ts';
-import { MODES, runStrategy, toBets, type StrategyResult } from './strategy.ts';
+import { filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
+import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
+import { MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
+import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
+import type { FeedConfig, FeedStatus, LiveFeed } from './livefeed.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
 export const botEnv = (env = process.env) => ({
@@ -19,6 +21,16 @@ export const botEnv = (env = process.env) => ({
   staleClaimMs: Number(env.BOT_STALE_CLAIM_SECONDS ?? 300) * 1000,
   telegramToken: env.TELEGRAM_BOT_TOKEN || null,
   telegramUsername: env.TELEGRAM_BOT_USERNAME || null,
+  feed: {
+    enabled: (env.BOT_FEED ?? 'on') !== 'off',
+    apiKey: env.ODDSPAPI_API_KEY || null,
+    // Empty = spread what is left of the monthly OddsPapi quota until it resets.
+    requestsPerMinute: env.BOT_FEED_REQUESTS_PER_MINUTE ? Number(env.BOT_FEED_REQUESTS_PER_MINUTE) : null,
+    hours: Number(env.BOT_FEED_HOURS ?? 48),
+    maxFixtures: Number(env.BOT_FEED_MAX_FIXTURES ?? 500),
+    tournamentIds: (env.BOT_TOURNAMENT_IDS ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean),
+    urlEveryMs: Number(env.BOT_FEED_URL_SECONDS ?? 10) * 1000,
+  } satisfies FeedConfig & { enabled: boolean },
 });
 export type BotEnv = ReturnType<typeof botEnv>;
 
@@ -39,6 +51,19 @@ export const botSettingsSchema = z.object({
     value: z.object({ references: z.array(z.string().max(30)).min(1).max(3), referenceMode: z.enum(['primary', 'consensus', 'fallback']),
       minEvPct: pct, fallbackExtraEvPct: pct, maxEvPct: pct, applyTax: z.boolean() }),
   }),
+  surebets: z.object({
+    minEdgePct: z.number().min(0).max(50), maxEdgePct: z.number().min(0.1).max(100),
+    /** all: best prices across every bookmaker in the feed; mine: only the bookmakers turned on. */
+    scope: z.enum(['all', 'mine']),
+    maxLegAgeS: z.number().int().min(5).max(3600),
+    totalStakeKes: z.number().int().min(20).max(1_000_000),
+    countTax: z.boolean(),
+    marketTypes: z.array(z.enum(SUREBET_TYPES as [string, ...string[]])).min(1).max(SUREBET_TYPES.length),
+    auto: z.object({
+      enabled: z.boolean(), minEdgePct: pct,
+      maxPerHour: z.number().int().min(1).max(120), maxStakePerDayKes: z.number().int().min(0).max(10_000_000),
+    }),
+  }),
 });
 export type BotSettings = z.infer<typeof botSettingsSchema>;
 
@@ -50,6 +75,10 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
     banker: { minImpliedProb: 0.75, minOdds: 1.15, maxOdds: 1.33, marketTypes: ['1x2', 'totals', 'ah'], periods: ['fulltime'], minBooksAgreeing: 1 },
     arb: { minEdgePct: 1, totalStakeKes: 1000, applyTax: true, maxLegOdds: 10 },
     value: { references: ['pinnacle', 'bet365'], referenceMode: 'fallback', minEvPct: 3, fallbackExtraEvPct: 2, maxEvPct: 25, applyTax: true },
+  },
+  surebets: {
+    minEdgePct: 0.2, maxEdgePct: 15, scope: 'all', maxLegAgeS: 120, totalStakeKes: 1000, countTax: true,
+    marketTypes: [...SUREBET_TYPES], auto: { enabled: false, minEdgePct: 1, maxPerHour: 10, maxStakePerDayKes: 10_000 },
   },
 };
 
@@ -74,6 +103,7 @@ export function updateBotSettings(db: DB, userId: number, patch: unknown, now = 
   if (s.strategies.banker.minOdds > s.strategies.banker.maxOdds) throw badRequest('INVALID_SETTINGS', 'Banker minimum odds must not exceed the maximum');
   const books = new Map(listBooks(db).map((b) => [b.id, b]));
   if (s.strategies.value.references.some((r) => books.get(r)?.role !== 'reference')) throw badRequest('INVALID_SETTINGS', 'References must be reference bookmakers');
+  if (s.surebets.minEdgePct > s.surebets.maxEdgePct) throw badRequest('INVALID_SETTINGS', 'Surebet minimum edge must not exceed the maximum');
   run(db, `INSERT INTO mb_settings (user_id, settings, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at`, userId, JSON.stringify(s), now);
   return s;
@@ -169,8 +199,14 @@ export function goLive(db: DB, userId: number, scanId: number, env: BotEnv, now 
   const books = userBooks(db, userId, env);
   const bets = toBets(scanFor(db, userId, scanId, env, now), stakeFor(books, s));
   if (!bets.length) throw badRequest('NOTHING_TO_BET', 'That scan found nothing to bet.');
-  const byId = new Map(books.map((b) => [b.id, b]));
   run(db, 'UPDATE mb_scans SET executed_at = ? WHERE id = ?', now, scanId);
+  return startBatch(db, userId, books, s, bets, scanId, now, onDone);
+}
+
+/** A batch for the user's agent, with the same refusals for scans, picked surebets and auto-bet. */
+function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, bets: BetOrder[], scanId: number | null, now: number,
+  onDone: (batchId: number) => void): number {
+  const byId = new Map(books.map((b) => [b.id, b]));
   const batchId = createBatch(db, {
     userId, scanId, bets, dryRun: s.dryRun, maxBetsPerBatch: s.maxBetsPerBatch, maxConsecutiveErrors: s.maxConsecutiveErrors,
     refuse: (b) => {
@@ -184,6 +220,139 @@ export function goLive(db: DB, userId: number, scanId: number, env: BotEnv, now 
   const sum = batchSummary(db, userId, batchId)!;
   if (sum.status !== 'running') onDone(batchId);
   return batchId;
+}
+
+// ---- live surebets ---------------------------------------------------------------------
+export interface UserSurebet extends PricedSurebet { canBet: boolean; problems: string[]; bookNames: Record<string, string> }
+export interface SurebetList {
+  feed: Pick<FeedStatus, 'running' | 'oddspapi' | 'fixtures' | 'bookmakers' | 'avgAgeS' | 'avgRefreshS' | 'lastUpdateAt' | 'requestsPerMinute'>;
+  total: number; canBet: number; surebets: UserSurebet[]; generatedAt: number;
+}
+
+function agentLists(db: DB, userId: number, now: number): Fixture[][] {
+  return all(db, 'SELECT book_id, fixtures, received_at FROM mb_agent_odds WHERE user_id = ? AND received_at > ?', userId, now - AGENT_ODDS_MAX_AGE_MS)
+    .map((r) => fromCanonical(JSON.parse(String(r.fixtures)) as CanonicalFixture[], String(r.book_id), `agent:${r.book_id}`, Number(r.received_at)));
+}
+
+/** The surebets this user sees now: the shared feed plus odds from their own agent, filtered by their settings. */
+export function userSurebets(db: DB, userId: number, env: BotEnv, feed: LiveFeed, now = Date.now(), limit = 300): SurebetList {
+  const s = getBotSettings(db, userId);
+  const sb = s.surebets;
+  const books = userBooks(db, userId, env);
+  const byId = new Map(books.map((b) => [b.id, b]));
+  const refs = new Set(listBooks(db).filter((b) => b.role === 'reference' || !b.available).map((b) => b.id));
+  const mine = books.filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
+  const view = feed.view(now);
+  const agentStamp = Number(one(db, 'SELECT COALESCE(MAX(received_at), 0) AS n FROM mb_agent_odds WHERE user_id = ?', userId)!.n);
+  // Polled every few seconds: reuse the last result until the feed, the user's agent odds or their settings change.
+  const cacheKey = `${view.builtAt}|${agentStamp}|${Math.floor(now / 5000)}|${mine.join(',')}|${JSON.stringify(sb)}|${JSON.stringify(s.filters)}`;
+  const hit = sureCache.get(userId);
+  const found = hit?.key === cacheKey ? hit.found : findUserSurebets(db, userId, s, view, refs, mine, now);
+  if (hit?.key !== cacheKey) sureCache.set(userId, { key: cacheKey, found });
+  return priceForUser(found, s, byId, feed, now, limit);
+}
+
+const sureCache = new Map<number, { key: string; found: SurebetCandidate[] }>();
+
+function findUserSurebets(db: DB, userId: number, s: BotSettings, view: ReturnType<LiveFeed['view']>, refs: Set<string>, mine: string[], now: number): SurebetCandidate[] {
+  const sb = s.surebets;
+  const own = agentLists(db, userId, now);
+  const fixtures = filterFixtures(own.length ? mergeFixtures([view.fixtures, ...own]) : view.fixtures, s.filters, now);
+  const types = new Set(sb.marketTypes);
+  const opts = { exclude: refs, minEdgePct: sb.minEdgePct, maxEdgePct: sb.maxEdgePct, maxAgeMs: sb.maxLegAgeS * 1000, now };
+  const found: SurebetCandidate[] = [];
+  for (const fx of fixtures) {
+    const base = view.byKey.get(fx.key);
+    const changed = !base || Object.keys(base.books).length !== Object.keys(fx.books).length;
+    let list: SurebetCandidate[];
+    if (sb.scope === 'mine') list = findSurebets([fx], { ...opts, books: mine });
+    else if (changed) list = findSurebets([fx], opts);
+    else {
+      // Cached for the whole feed; drop legs that are now too old or at bookmakers no longer offered.
+      list = (view.sure.get(fx.key) ?? []).filter((c) => c.edgePct >= sb.minEdgePct && c.edgePct <= sb.maxEdgePct
+        && c.legs.every((l) => !refs.has(l.bookId) && (l.at === null || now - l.at <= sb.maxLegAgeS * 1000)));
+    }
+    for (const c of list) if (types.has(c.marketType)) found.push(c);
+  }
+  return found;
+}
+
+function priceForUser(found: SurebetCandidate[], s: BotSettings, byId: Map<string, UserBook>, feed: LiveFeed, now: number, limit: number): SurebetList {
+  const sb = s.surebets;
+  const priced = found.map((c) => {
+    const p = priceSurebet(c, { totalStakeKes: sb.totalStakeKes, tax: s.tax, countTax: sb.countTax, now });
+    const problems: string[] = [];
+    const bookNames: Record<string, string> = {};
+    for (const id of p.books) {
+      const b = byId.get(id);
+      bookNames[id] = b?.name ?? id;
+      if (!b || b.role !== 'betting') problems.push(`${bookNames[id]}: not offered here`);
+      else if (!b.enabled) problems.push(`${b.name}: not turned on`);
+      else if (!s.dryRun && !b.agentCanBet) problems.push(`${b.name}: your agent can't bet here`);
+    }
+    return { ...p, canBet: !problems.length, problems, bookNames };
+  }).sort((a, b) => b.edgePct - a.edgePct);
+  const st = feed.status(now);
+  return {
+    feed: { running: st.running, oddspapi: st.oddspapi, fixtures: st.fixtures, bookmakers: st.bookmakers, avgAgeS: st.avgAgeS,
+      avgRefreshS: st.avgRefreshS, lastUpdateAt: st.lastUpdateAt, requestsPerMinute: st.requestsPerMinute },
+    total: priced.length, canBet: priced.filter((p) => p.canBet).length, surebets: priced.slice(0, limit), generatedAt: now,
+  };
+}
+
+/** Bets the surebets the user picked, at today's best prices (each pick is a match and market). */
+export function betSurebets(db: DB, userId: number, env: BotEnv, feed: LiveFeed, keys: string[], now = Date.now(),
+  onDone: (batchId: number) => void = (b) => batchDone(db, b)) {
+  assertBotOn(db);
+  const s = getBotSettings(db, userId);
+  const current = new Map(userSurebets(db, userId, env, feed, now, 100_000).surebets.map((x) => [x.key, x]));
+  const chosen = [...new Set(keys)].map((k) => current.get(k)).filter((x): x is UserSurebet => !!x);
+  if (!chosen.length) throw badRequest('SUREBET_GONE', 'Those surebets are gone: prices moved. Pick again from the current list.');
+  const bets = toBets({ mode: 'arb', arbs: chosen.map((c) => surebetToArb(c, s.surebets.countTax)) }, () => 0);
+  const batchId = startBatch(db, userId, userBooks(db, userId, env), s, bets, null, now, onDone);
+  return { batchId, taken: chosen.length, gone: keys.length - chosen.length };
+}
+
+/** Auto-bet: for each user who turned it on, bets new surebets that every leg can take, within their limits.
+ *  One batch at a time per user; each match and market at most once. Returns the batches started. */
+export function autoSurebetPass(db: DB, env: BotEnv, feed: LiveFeed, now = Date.now(), onDone: (batchId: number) => void = (b) => batchDone(db, b)): number[] {
+  if (!getSettings(db).botEnabled) return [];
+  const started: number[] = [];
+  const users = all(db, "SELECT user_id FROM mb_settings WHERE json_extract(settings, '$.surebets.auto.enabled') = 1").map((r) => Number(r.user_id));
+  for (const userId of users) {
+    try {
+      if (one(db, "SELECT 1 AS x FROM mb_batches WHERE user_id = ? AND status = 'running'", userId)) continue;
+      const s = getBotSettings(db, userId);
+      const a = s.surebets.auto;
+      if (!a.enabled) continue;
+      if (!s.dryRun) {
+        const seen = agentCapabilities(db, userId).lastSeen;
+        if (!seen || now - seen > 120_000) continue; // no agent online to place them
+      }
+      const list = userSurebets(db, userId, env, feed, now, 100_000).surebets;
+      let hour = Number(one(db, 'SELECT COUNT(*) AS n FROM mb_sure_auto WHERE user_id = ? AND created_at > ?', userId, now - 3600e3)!.n);
+      let day = Number(one(db, 'SELECT COALESCE(SUM(stake), 0) AS n FROM mb_sure_auto WHERE user_id = ? AND created_at > ?', userId, now - 864e5)!.n);
+      const picked: UserSurebet[] = [];
+      let legs = 0;
+      for (const sb of list) {
+        if (hour >= a.maxPerHour) break;
+        if (!sb.canBet || (s.surebets.countTax ? sb.taxedEdgePct : sb.edgePct) < a.minEdgePct) continue;
+        if (day + sb.totalStakeKes > a.maxStakePerDayKes || legs + sb.legs.length > s.maxBetsPerBatch) continue;
+        if (one(db, 'SELECT 1 AS x FROM mb_sure_auto WHERE user_id = ? AND sure_key = ?', userId, sb.key)) continue;
+        picked.push(sb);
+        legs += sb.legs.length;
+        hour += 1;
+        day += sb.totalStakeKes;
+      }
+      if (!picked.length) continue;
+      for (const p of picked) run(db, 'INSERT INTO mb_sure_auto (user_id, sure_key, stake, created_at) VALUES (?, ?, ?, ?)', userId, p.key, p.totalStakeKes, now);
+      const bets = toBets({ mode: 'arb', arbs: picked.map((p) => surebetToArb(p, s.surebets.countTax)) }, () => 0);
+      started.push(startBatch(db, userId, userBooks(db, userId, env), s, bets, null, now, onDone));
+    } catch (e) {
+      console.error('[bot] auto-bet failed for user', userId, e);
+    }
+  }
+  return started;
 }
 
 export const listBatches = (db: DB, userId: number) =>

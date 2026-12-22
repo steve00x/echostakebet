@@ -7,8 +7,9 @@ import { betLabel } from './execution.ts';
 import { MODES, toBets } from './strategy.ts';
 import {
   batchSummary, chatForUser, formatSummary, getBotSettings, goLive, onBatchDone, previewGoLive, scan, setUserBook,
-  unlinkTelegram, updateBotSettings, useLinkCode, userBooks, userForChat, type BotEnv,
+  unlinkTelegram, updateBotSettings, useLinkCode, userBooks, userForChat, userSurebets, betSurebets, type BotEnv,
 } from './service.ts';
+import { liveFeedFor } from './livefeed.ts';
 
 export interface TelegramApi {
   sendMessage(chatId: string, text: string, extra?: Record<string, unknown>): Promise<unknown>;
@@ -36,6 +37,8 @@ export function telegramHttp(token: string, fetchImpl: typeof fetch = fetch) {
 }
 
 const HELP = `Bet Bot commands
+/surebets – live surebets across all bookmakers (bet the ones you can)
+/autobet on|off – bet new surebets by themselves, within your limits
 /scan – find bets with your bookmakers and mode
 /golive – run the last scan (asks to confirm)
 /books – turn your bookmakers on/off
@@ -47,6 +50,7 @@ const HELP = `Bet Bot commands
 
 export class BotTelegram {
   private lastScan = new Map<number, number>(); // userId -> scanId
+  private lastSure = new Map<number, string[]>(); // userId -> surebet keys shown with a Bet button
   private db: DB;
   private api: TelegramApi;
   private env: BotEnv;
@@ -100,6 +104,27 @@ export class BotTelegram {
       case '/status': {
         const on = userBooks(this.db, userId, this.env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.name);
         await this.send(chatId, `Mode: ${s.mode} · ${s.dryRun ? '🧪 DRY RUN' : '🚀 LIVE'}\nBooks: ${on.join(', ') || 'none'}\nStake KES ${s.defaultStakeKes} · max ${s.maxBetsPerBatch}/batch · stop after ${s.maxConsecutiveErrors} errors`);
+        return;
+      }
+      case '/surebets': {
+        const list = userSurebets(this.db, userId, this.env, liveFeedFor(this.db));
+        const f = list.feed;
+        const head = `${list.total} surebets (${list.canBet} you can bet) · ${f.bookmakers} bookmakers · ${f.fixtures} matches · prices ~${f.avgAgeS ?? '–'}s old`;
+        const top = list.surebets.slice(0, 8).map((x) => `${x.canBet ? '✅' : '▫️'} ${x.edgePct}% (after tax ${x.taxedEdgePct}%) ${x.home} v ${x.away} · ${x.marketType}${x.line ? ` ${x.line}` : ''}\n   `
+          + x.legs.map((l) => `${l.outcome} @ ${l.odds} ${x.bookNames[l.bookId] ?? l.bookId} KES ${l.stakeKes}`).join(' | '));
+        const bettable = list.surebets.filter((x) => x.canBet).slice(0, Math.max(1, Math.floor(s.maxBetsPerBatch / 2)));
+        this.lastSure.set(userId, bettable.map((x) => x.key));
+        await this.send(chatId, [head, ...top].join('\n\n'), bettable.length ? { reply_markup: { inline_keyboard: [[
+          { text: `${s.dryRun ? '🧪 Check' : '🚀 Bet'} top ${bettable.length} (KES ${bettable.reduce((t, x) => t + x.totalStakeKes, 0)})`, callback_data: 'sure:go' },
+          { text: 'Cancel', callback_data: 'sure:cancel' }]] } } : undefined);
+        return;
+      }
+      case '/autobet': {
+        const on = args[0] === 'on' ? true : args[0] === 'off' ? false : null;
+        if (on === null) { await this.send(chatId, `Auto-bet is ${s.surebets.auto.enabled ? 'ON' : 'OFF'}. Send /autobet on or /autobet off.`); return; }
+        const n = updateBotSettings(this.db, userId, { surebets: { auto: { enabled: on } } });
+        const a = n.surebets.auto;
+        await this.send(chatId, on ? `Auto-bet ON: surebets from ${a.minEdgePct}%${n.surebets.countTax ? ' after tax' : ''}, at most ${a.maxPerHour}/hour and KES ${a.maxStakePerDayKes}/day.${n.dryRun ? ' Dry run: nothing is sent.' : ''}` : 'Auto-bet OFF.');
         return;
       }
       case '/books': await this.send(chatId, 'Tap to turn a bookmaker on or off.', { reply_markup: this.booksKeyboard(userId) }); return;
@@ -170,6 +195,17 @@ export class BotTelegram {
         await this.api.answerCallbackQuery(q.id, `${cur?.name ?? arg}: ${r.enabled ? 'ON' : 'OFF'}`);
         if (q.message) await this.api.editMessageReplyMarkup(chatId, q.message.message_id, this.booksKeyboard(userId)).catch(() => {});
         if (r.warning) await this.send(chatId, `⚠️ ${r.warning}`);
+        return;
+      }
+      if (kind === 'sure') {
+        if (q.message) await this.api.editMessageReplyMarkup(chatId, q.message.message_id, { inline_keyboard: [] }).catch(() => {});
+        const keys = this.lastSure.get(userId) ?? [];
+        this.lastSure.delete(userId);
+        if (arg !== 'go' || !keys.length) { await this.api.answerCallbackQuery(q.id, 'Cancelled'); return; }
+        await this.api.answerCallbackQuery(q.id, 'Running…');
+        const r = betSurebets(this.db, userId, this.env, liveFeedFor(this.db), keys);
+        const sum = batchSummary(this.db, userId, r.batchId)!;
+        if (sum.status === 'running') await this.send(chatId, `Batch #${r.batchId}: ${sum.pending} bets sent to your agent${r.gone ? ` (${r.gone} surebets had gone)` : ''}. You'll get one summary when it's done.`);
         return;
       }
       if (kind === 'go') {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Bet Bot bookmaker catalogue: what users can choose from, licence status, links and odds sources.
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, get, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
@@ -10,6 +10,14 @@ interface Book { id: string; name: string; tier: number; role: 'betting' | 'refe
 const ui = useUi();
 const books = ref<Book[] | null>(null);
 const sourcesText = ref<Record<string, string>>({});
+interface Feed {
+  running: boolean; oddspapi: boolean; budget: 'auto' | 'fixed'; requestsPerMinute: number; quota: { limit: number; used: number; resetsAt: string } | null;
+  listed: number; fixtures: number; bookmakers: number; surebets: number; avgAgeS: number | null; avgRefreshS: number | null;
+  lastUpdateAt: number | null; requests: number; urlFeeds: { bookId: string; ageS: number | null; error: string | null }[]; lastError: string | null;
+}
+const feed = ref<Feed | null>(null);
+const loadFeed = async () => { try { feed.value = (await get<{ feed: Feed }>('/admin/bot/feed')).feed; } catch { /* shown as not loaded */ } };
+let feedTimer: ReturnType<typeof setInterval> | null = null;
 const describe = (s: Source) => (s.type === 'oddspapi' ? `oddspapi:${s.slug}` : s.type === 'feed' ? `feed:${s.url}` : 'agent');
 const parseSources = (text: string): Source[] => text.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
   if (x === 'agent') return { type: 'agent' };
@@ -41,10 +49,30 @@ function saveSources(b: Book) {
   }
 }
 
-onMounted(load);
+onMounted(() => { void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
+onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </script>
 
 <template>
+  <section v-if="feed" class="card card-pad feed">
+    <h2>Live odds feed <span class="badge" :class="feed.running ? 'badge-success' : ''">{{ feed.running ? 'running' : 'stopped' }}</span></h2>
+    <div class="stats">
+      <div><b>{{ feed.bookmakers }}</b><span>bookmakers</span></div>
+      <div><b>{{ feed.fixtures }}</b><span>matches with prices (of {{ feed.listed }} listed)</span></div>
+      <div><b>{{ feed.surebets }}</b><span>surebets, all bookmakers</span></div>
+      <div><b>{{ feed.avgAgeS ?? '–' }}s</b><span>average price age</span></div>
+      <div><b>{{ feed.avgRefreshS ?? '–' }}s</b><span>between refreshes of a match</span></div>
+      <div><b>{{ feed.requestsPerMinute }}</b><span>OddsPapi requests / min ({{ feed.budget }})</span></div>
+    </div>
+    <p class="muted small">
+      <template v-if="!feed.oddspapi">No ODDSPAPI_API_KEY on this server: only the JSON feeds below and users' own agents give prices.</template>
+      <template v-else-if="feed.quota">OddsPapi quota: {{ feed.quota.used.toLocaleString() }} of {{ feed.quota.limit.toLocaleString() }} used, resets {{ new Date(feed.quota.resetsAt).toLocaleDateString() }}.
+        <template v-if="feed.budget === 'auto'">The feed spreads what is left until then; set BOT_FEED_REQUESTS_PER_MINUTE to fix the rate (at most 240).</template></template>
+      {{ feed.requests }} requests since the server started.
+    </p>
+    <p v-for="u in feed.urlFeeds" :key="u.bookId" class="small">JSON feed {{ u.bookId }}: {{ u.error ? `error: ${u.error}` : `${u.ageS}s old` }}</p>
+    <div v-if="feed.lastError" class="alert alert-warn small">Last error: {{ feed.lastError }}</div>
+  </section>
   <section class="card card-pad">
     <p class="muted small">
       Users choose from these bookmakers on their Bet Bot page. Licence status starts as "unknown": check the current BCLB list and set it.
@@ -76,6 +104,12 @@ onMounted(load);
 </template>
 
 <style scoped>
+.feed { margin-bottom: 12px; }
+.feed h2 { display: flex; gap: 8px; align-items: center; font-size: var(--fs-md); margin: 0 0 10px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.stats div { display: flex; flex-direction: column; }
+.stats b { font-size: var(--fs-lg); }
+.stats span { color: var(--muted); font-size: var(--fs-xs); }
 .input { min-width: 140px; }
 td { vertical-align: middle; }
 </style>

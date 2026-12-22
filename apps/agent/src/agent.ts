@@ -1,6 +1,6 @@
 // Bet Bot agent. Runs on the user's own computer:
 //   1. tells the site which bookmakers it can read odds from and place bets at,
-//   2. sends the odds it reads every few minutes,
+//   2. sends the odds it reads every few seconds (AGENT_ODDS_EVERY_SECONDS, default 15),
 //   3. takes the user's approved bets one at a time, places them, and reports each result.
 // The site never gets bookmaker passwords; bets above AGENT_MAX_STAKE_KES are refused here.
 import { join } from 'node:path';
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
   const agent = new Agent({ url: env.ECHOSTAKE_URL, token: env.ECHOSTAKE_AGENT_TOKEN, adapters, maxStakeKes: Number(env.AGENT_MAX_STAKE_KES ?? 500) });
   const hi = await agent.hello();
   console.log(`[agent] connected. Bookmakers: ${adapters.map((a) => a.id).join(', ') || 'none'}. Turned on at the site: ${hi.books.join(', ') || 'none'}.`);
-  const oddsEvery = Number(env.AGENT_ODDS_EVERY_SECONDS ?? 120) * 1000;
+  const oddsEvery = Number(env.AGENT_ODDS_EVERY_SECONDS ?? 15) * 1000;
   let lastOdds = 0;
   let stop = false;
   process.once('SIGINT', () => { stop = true; });

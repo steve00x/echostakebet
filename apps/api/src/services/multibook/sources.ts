@@ -11,14 +11,19 @@ export const AGENT_ODDS_MAX_AGE_MS = 15 * 60e3;
 
 export class QuotaExceededError extends Error {}
 
-/** Minimal OddsPapi v4 client: key in the apiKey query parameter, 0.5 s between calls, retries on 429. */
+// Minimum gap between two calls to the same endpoint (OddsPapi's rate limits).
+const GAP_MS: Record<string, number> = { '/odds': 250, '/fixture': 250, '/historical-odds': 3000 };
+
+/** Minimal OddsPapi v4 client: key in the apiKey query parameter, the endpoint's gap between calls, retries on 429. */
 export class OddsPapi {
   private last = new Map<string, number>();
   private apiKey: string;
   private fetchImpl: typeof fetch;
   private baseUrl: string;
-  private minGapMs: number;
-  constructor(apiKey: string, fetchImpl: typeof fetch = fetch, baseUrl = 'https://api.oddspapi.io/v4', minGapMs = 500) {
+  private minGapMs: number | null;
+  /** Calls made, for the feed's statistics. */
+  calls = 0;
+  constructor(apiKey: string, fetchImpl: typeof fetch = fetch, baseUrl = 'https://api.oddspapi.io/v4', minGapMs: number | null = null) {
     this.apiKey = apiKey;
     this.fetchImpl = fetchImpl;
     this.baseUrl = baseUrl;
@@ -30,9 +35,10 @@ export class OddsPapi {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
     url.searchParams.set('apiKey', this.apiKey);
     for (let attempt = 1; ; attempt++) {
-      const wait = this.minGapMs - (Date.now() - (this.last.get(path) ?? 0));
+      const wait = (this.minGapMs ?? GAP_MS[path] ?? 500) - (Date.now() - (this.last.get(path) ?? 0));
       if (wait > 0) await sleep(wait);
       this.last.set(path, Date.now());
+      this.calls += 1;
       const resp = await this.fetchImpl(url, { signal: AbortSignal.timeout(20_000) });
       const text = await resp.text();
       if (resp.status === 200) return JSON.parse(text) as T;
@@ -45,8 +51,8 @@ export class OddsPapi {
   }
 }
 
-interface OpMarket { marketId: number; marketType: string; period: string; handicap: number; outcomes: { outcomeId: number; outcomeName: string }[] }
-interface OpReference { markets: Map<number, OpMarket>; names: Record<string, string>; leagues: Record<string, string> }
+export interface OpMarket { marketId: number; marketType: string; period: string; handicap: number; outcomes: { outcomeId: number; outcomeName: string }[] }
+export interface OpReference { markets: Map<number, OpMarket>; names: Record<string, string>; leagues: Record<string, string> }
 const TYPE: Record<string, string> = { spreads: 'ah' };
 
 /** OddsPapi /odds-by-tournaments → canonical fixtures for one bookmaker slug. */
@@ -92,7 +98,7 @@ const cache = new Map<string, { at: number; data: CanonicalFixture[] }>();
 let reference: { at: number; ref: OpReference } | null = null;
 export function clearOddsCache(): void { cache.clear(); reference = null; }
 
-async function opReference(api: OddsPapi, now: number): Promise<OpReference> {
+export async function opReference(api: OddsPapi, now: number): Promise<OpReference> {
   if (reference && now - reference.at < 864e5) return reference.ref;
   const markets = await api.get<OpMarket[]>('/markets', { language: 'en' });
   const parts = await api.get<Record<string, string> | { participantId: number; participantName: string }[]>('/participants', { sportId: 10, language: 'en' });

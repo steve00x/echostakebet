@@ -17,6 +17,72 @@ odds sources ─► normalize (one format, SRL/virtual removed, same match acros
    └── agent (user's PC) ◄── claim / report ──────────────┘ ─► one summary (site + Telegram)
 ```
 
+## Live surebets (Bet Bot → Surebets)
+
+The server runs one **live odds feed** for everyone. It holds the latest prices of every bookmaker it can read and
+finds surebets across all of them. In a surebet, the best price for each outcome of one market, taken from different
+bookmakers, adds up to less than 100%, so the right stakes return the same whatever happens.
+
+**Where prices come from:**
+
+- **OddsPapi** (`ODDSPAPI_API_KEY`): one `/v4/odds` call per match returns every bookmaker on your OddsPapi plan
+  (often 100+). The feed lists upcoming soccer matches (`BOT_FEED_HOURS`, at most `BOT_FEED_MAX_FIXTURES`) and
+  refreshes them one by one.
+  - First: matches it hasn't read yet, then the stalest.
+  - Matches with a surebet now count four times as stale, so they are re-checked first.
+  - Matches kicking off within 2 hours count twice.
+  - Bookmakers the site doesn't know yet are added to the catalogue (tier 4, "More bookmakers in the odds feed"), so
+    users can turn them on.
+  - Exchanges (Betfair Exchange, Polymarket, Kalshi…) are skipped: their commission makes the prices not comparable.
+- **Admin JSON feeds** (`feed:<url>` sources): fetched every `BOT_FEED_URL_SECONDS`.
+- **The user's own agent**: its odds count for that user only. It sends them every `AGENT_ODDS_EVERY_SECONDS`
+  (default 15).
+
+**How fresh it is:** every call uses one request of the monthly OddsPapi quota, so the quota decides how fast the feed
+can go.
+
+- By default the feed spreads what is left of the quota until it resets (read from the free `/v4/account` call),
+  keeping a tenth spare for scans.
+- Set `BOT_FEED_REQUESTS_PER_MINUTE` to fix the rate. At most 240 (one call every 0.25 s, OddsPapi's limit).
+- Each match is refreshed about every `matches ÷ (requests per minute ÷ 60)` seconds. For example, 200 matches at 240 a
+  minute are refreshed every ~50 s, and those with a surebet much more often.
+- On top of that, OddsPapi's own delay per bookmaker applies (seconds; Pinnacle is 30 s on self-serve plans).
+- The Surebets tab and the admin page show the average price age and the time between refreshes.
+- A fixed 240 a minute is about 10 million requests a month: check your plan.
+
+**Markets:** 1X2, totals, Asian handicap, both teams to score and draw no bet, full time and first half. Only full
+sets of outcomes count, and there must be at least two different bookmakers. Pinnacle and bet365 are never legs.
+
+**What each user sees:** every surebet, refreshed every 3 seconds, with:
+
+- the stake on each leg for their total stake;
+- the edge before and after Kenyan tax;
+- how old each price is;
+- whether they can bet it. Every leg must be at a bookmaker they turned on and their agent can bet at (in dry run,
+  turned on is enough). Otherwise the list says what is missing.
+
+Filters: all bookmakers or only theirs, edge range (above `maxEdgePct`, 15%, it's most likely a wrong price the
+bookmaker will void), and the oldest price allowed (`maxLegAgeS`, 120 s).
+
+**Betting them:**
+
+- **Bet selected**: pick surebets and confirm. They go to the agent as one batch at the current best prices. Both legs
+  of a surebet stay together, and the usual batch limits and circuit breaker apply.
+- **Auto-bet** (off by default): bets each new surebet on its own when every leg can be bet and the edge is at least
+  its minimum (after tax if "split stakes after tax" is on). Limits:
+  - one batch at a time;
+  - each match and market at most once;
+  - at most `maxPerHour` an hour and `maxStakePerDayKes` a day;
+  - live auto-bet needs an agent seen in the last 2 minutes.
+
+  In dry run it only records them.
+- **Telegram**: `/surebets` lists the best ones with a button to bet those you can; `/autobet on|off`.
+
+**The catch:** prices move, and a leg can fail or be refused after the other is placed. The agent checks each price
+before placing (never below the price shown), a failed leg cancels the rest of that surebet, and a half-placed one is
+flagged in red. Bookmakers also limit or close accounts that take many surebets. And with 20% WHT on winnings, most
+surebets lose money after tax at Kenyan bookmakers: look at the after-tax edge.
+
 ## Switches (Admin → Settings)
 
 | Switch | Off means |
@@ -123,4 +189,6 @@ The same match is recognised across bookmakers by kick-off time (within 90 minut
 - Real site files (selectors) for each bookmaker: they must be filled in from each site's current pages.
 - Reading odds from bookmaker sites in the agent. The adapter interface has `readOdds()`, but no site
   reader ships, so `agent` odds today come from a custom adapter or practice mode.
-- Team-name aliases for names that differ completely.
+- Team-name aliases for names that differ completely. OddsPapi matches share one id across all its bookmakers, so
+  this only matters when joining them with agent or JSON-feed odds.
+- Pushing surebets to the browser (WebSocket): the page asks every 3 seconds instead.

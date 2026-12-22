@@ -23,7 +23,7 @@ npm run build && npm start   # API serves the built SPA on http://127.0.0.1:4000
 
 EchoStake also runs **Bet Bot**: each user's own bot across Kenyan bookmakers. Users pick their
 bookmakers, scan with value, arb or banker strategies (Pinnacle and bet365 as read-only references), and
-approve batches. Bets are placed by the user's own agent on their own computer and accounts. It's
+approve batches, or bet live surebets found across every bookmaker in the shared odds feed (by hand or with auto-bet). Bets are placed by the user's own agent on their own computer and accounts. It's
 controlled from the website and Telegram. The sportsbook itself has a master switch in Admin → Settings,
 and is **off on a new site**. See [docs/bet-bot.md](docs/bet-bot.md).
 

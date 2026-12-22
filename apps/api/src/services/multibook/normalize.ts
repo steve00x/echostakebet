@@ -8,7 +8,8 @@ import { z } from 'zod';
 
 export interface Outcome { key: string; odds: number; active: boolean }
 export interface Market { key: string; type: string; period: string; line: number; outcomes: Record<string, Outcome> }
-export interface BookOdds { markets: Record<string, Market> }
+/** at: when these prices were read (ms), if known. */
+export interface BookOdds { markets: Record<string, Market>; at?: number }
 export interface Fixture {
   key: string; ids: string[]; league: string; home: string; away: string; startTime: string; statusId: number;
   books: Record<string, BookOdds>;
@@ -53,14 +54,27 @@ function similar(a: Set<string>, b: Set<string>): boolean {
   return same / (a.size + b.size - same) >= 0.5;
 }
 
+// Team tokens per fixture object, so matching hundreds of fixtures doesn't re-tokenize names.
+const tokenCache = new WeakMap<object, { home: string; away: string; h: Set<string>; a: Set<string> }>();
+function tokensOf(f: Pick<Fixture, 'home' | 'away'>) {
+  let t = tokenCache.get(f);
+  if (!t || t.home !== f.home || t.away !== f.away) {
+    t = { home: f.home, away: f.away, h: teamTokens(f.home), a: teamTokens(f.away) };
+    tokenCache.set(f, t);
+  }
+  return t;
+}
+
 /** Same match at two bookmakers: kick-off within 90 minutes and similar team names. */
 export function sameFixture(a: Pick<Fixture, 'home' | 'away' | 'startTime'>, b: Pick<Fixture, 'home' | 'away' | 'startTime'>): boolean {
   if (Math.abs(Date.parse(a.startTime) - Date.parse(b.startTime)) > 90 * 60e3) return false;
-  return similar(teamTokens(a.home), teamTokens(b.home)) && similar(teamTokens(a.away), teamTokens(b.away));
+  const x = tokensOf(a);
+  const y = tokensOf(b);
+  return similar(x.h, y.h) && similar(x.a, y.a);
 }
 
 /** Canonical fixtures from one bookmaker → internal fixtures holding that bookmaker's odds. */
-export function fromCanonical(list: CanonicalFixture[], bookId: string, source: string): Fixture[] {
+export function fromCanonical(list: CanonicalFixture[], bookId: string, source: string, at?: number): Fixture[] {
   return list.map((f) => {
     const markets: Record<string, Market> = {};
     for (const m of f.markets) {
@@ -73,23 +87,35 @@ export function fromCanonical(list: CanonicalFixture[], bookId: string, source: 
       key: `${source}:${f.fixtureId ?? `${f.home}|${f.away}|${f.startTime}`}`,
       ids: f.fixtureId ? [`${source}:${f.fixtureId}`] : [],
       league: f.league ?? '', home: f.home, away: f.away, startTime: new Date(f.startTime).toISOString(),
-      statusId: f.statusId ?? 0, books: { [bookId]: { markets } },
+      statusId: f.statusId ?? 0, books: { [bookId]: at === undefined ? { markets } : { markets, at } },
     };
   });
 }
 
-/** Joins the same match from several bookmakers and sources into one fixture. */
+/** Joins the same match from several bookmakers and sources into one fixture: the first earlier fixture
+ *  sharing an id, or with a kick-off within 90 minutes and similar names. Indexed by id and kick-off hour,
+ *  so thousands of fixtures merge quickly. */
 export function mergeFixtures(lists: Fixture[][]): Fixture[] {
   const out: Fixture[] = [];
+  const byId = new Map<string, number>();
+  const byHour = new Map<number, number[]>();
   for (const fx of lists.flat()) {
-    const hit = out.find((o) => o.ids.some((id) => fx.ids.includes(id)) || sameFixture(o, fx));
-    if (!hit) {
-      out.push({ ...fx, ids: [...fx.ids], books: { ...fx.books } });
+    const hour = Math.floor(Date.parse(fx.startTime) / 3600e3);
+    let hit = Infinity;
+    for (const id of fx.ids) { const i = byId.get(id); if (i !== undefined && i < hit) hit = i; }
+    for (let h = hour - 2; h <= hour + 2; h++) {
+      for (const i of byHour.get(h) ?? []) { if (i >= hit) break; if (sameFixture(out[i]!, fx)) { hit = i; break; } }
+    }
+    if (hit === Infinity) {
+      const i = out.push({ ...fx, ids: [...fx.ids], books: { ...fx.books } }) - 1;
+      for (const id of fx.ids) if (!byId.has(id)) byId.set(id, i);
+      (byHour.get(hour) ?? byHour.set(hour, []).get(hour)!).push(i);
       continue;
     }
-    for (const id of fx.ids) if (!hit.ids.includes(id)) hit.ids.push(id);
-    for (const [book, odds] of Object.entries(fx.books)) hit.books[book] ??= odds;
-    if (!hit.league) hit.league = fx.league;
+    const o = out[hit]!;
+    for (const id of fx.ids) if (!o.ids.includes(id)) { o.ids.push(id); if (!byId.has(id)) byId.set(id, hit); }
+    for (const [book, odds] of Object.entries(fx.books)) o.books[book] ??= odds;
+    if (!o.league) o.league = fx.league;
   }
   return out;
 }

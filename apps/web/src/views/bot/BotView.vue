@@ -22,6 +22,20 @@ interface Settings {
     arb: { minEdgePct: number; totalStakeKes: number; applyTax: boolean };
     value: { referenceMode: 'primary' | 'consensus' | 'fallback'; minEvPct: number; fallbackExtraEvPct: number; applyTax: boolean };
   };
+  surebets: {
+    minEdgePct: number; maxEdgePct: number; scope: 'all' | 'mine'; maxLegAgeS: number; totalStakeKes: number; countTax: boolean; marketTypes: string[];
+    auto: { enabled: boolean; minEdgePct: number; maxPerHour: number; maxStakePerDayKes: number };
+  };
+}
+interface SureLeg { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number; ageS: number | null }
+interface Surebet {
+  key: string; home: string; away: string; league: string; startTime: string; marketType: string; period: string; line: number; ways: number;
+  edgePct: number; taxedEdgePct: number; totalStakeKes: number; guaranteedReturnKes: number; profitKes: number;
+  legs: SureLeg[]; canBet: boolean; problems: string[]; bookNames: Record<string, string>;
+}
+interface SureList {
+  feed: { running: boolean; oddspapi: boolean; fixtures: number; bookmakers: number; avgAgeS: number | null; avgRefreshS: number | null; lastUpdateAt: number | null; requestsPerMinute: number };
+  total: number; canBet: number; surebets: Surebet[]; generatedAt: number;
 }
 interface Agent { id: number; name: string; capabilities: { odds?: string[]; bets?: string[]; version?: string }; lastSeen: number | null }
 interface BotData {
@@ -41,12 +55,13 @@ const ui = useUi();
 const route = useRoute();
 const router = useRouter();
 const TABS = [
+  { id: 'surebets', label: 'Surebets', icon: 'bolt' },
   { id: 'books', label: 'Bookmakers', icon: 'layers' },
   { id: 'scan', label: 'Scan', icon: 'target' },
   { id: 'batches', label: 'Batches', icon: 'history' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ] as const;
-const tab = computed(() => (TABS.some((x) => x.id === route.query.tab) ? String(route.query.tab) : 'books'));
+const tab = computed(() => (TABS.some((x) => x.id === route.query.tab) ? String(route.query.tab) : 'surebets'));
 const setTab = (id: string) => router.replace({ query: { ...route.query, tab: id } });
 
 const data = ref<BotData | null>(null);
@@ -65,9 +80,18 @@ async function load() {
 // ---- bookmakers ----
 const betting = computed(() => (data.value?.books ?? []).filter((b) => b.role === 'betting'));
 const references = computed(() => (data.value?.books ?? []).filter((b) => b.role === 'reference'));
-const tiers = computed(() => [1, 2, 3].map((tier) => ({ tier, books: betting.value.filter((b) => b.tier === tier) })).filter((g) => g.books.length));
+const tiers = computed(() => [1, 2, 3, 4].map((tier) => ({ tier, books: betting.value.filter((b) => b.tier === tier) })).filter((g) => g.books.length));
 const enabledCount = computed(() => betting.value.filter((b) => b.enabled).length);
-const TIER_NAMES: Record<number, string> = { 1: 'Main Kenyan bookmakers', 2: 'More Kenyan bookmakers', 3: 'International, used in Kenya' };
+const TIER_NAMES: Record<number, string> = { 1: 'Main Kenyan bookmakers', 2: 'More Kenyan bookmakers', 3: 'International, used in Kenya', 4: 'More bookmakers in the odds feed' };
+// The feed can add hundreds of bookmakers: that group is folded, with a search.
+const showAllFeedBooks = ref(false);
+const feedBookQuery = ref('');
+const shownBooks = (tier: number, books: Book[]) => {
+  if (tier !== 4) return books;
+  const q = feedBookQuery.value.trim().toLowerCase();
+  const list = q ? books.filter((b) => b.name.toLowerCase().includes(q) || b.id.includes(q)) : [...books].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  return showAllFeedBooks.value || q ? list : list.slice(0, 8);
+};
 const LICENCE: Record<string, string> = { listed: 'On licence list', not_listed: 'Not on latest list', unknown: 'Licence unknown' };
 
 async function toggleBook(b: Book) {
@@ -161,7 +185,88 @@ const STATUS: Record<string, string> = { running: 'Running', done: 'Done', halte
 let timer: ReturnType<typeof setInterval> | null = null;
 watch(tab, (v) => {
   if (v === 'batches') void loadBatches();
+  if (v === 'surebets') void loadSure();
 }, { immediate: true });
+
+// ---- live surebets ----
+const sure = ref<SureList | null>(null);
+const sureError = ref('');
+const onlyBettable = ref(false);
+const paused = ref(false);
+const picked = ref<Set<string>>(new Set());
+const betting2 = ref(false);
+let sureBusy = false;
+async function loadSure() {
+  if (sureBusy) return;
+  sureBusy = true;
+  try {
+    sure.value = await get<SureList>('/bot/surebets?limit=300');
+    sureError.value = '';
+    const keys = new Set(sure.value.surebets.filter((x) => x.canBet).map((x) => x.key));
+    picked.value = new Set([...picked.value].filter((k) => keys.has(k)));
+  } catch (e) {
+    sureError.value = msg(e);
+  } finally {
+    sureBusy = false;
+  }
+}
+const shownSure = computed(() => (sure.value?.surebets ?? []).filter((x) => !onlyBettable.value || x.canBet));
+const pickedTotal = computed(() => (sure.value?.surebets ?? []).filter((x) => picked.value.has(x.key)).reduce((t, x) => t + x.totalStakeKes, 0));
+function togglePick(x: Surebet) {
+  const next = new Set(picked.value);
+  if (next.has(x.key)) next.delete(x.key); else next.add(x.key);
+  picked.value = next;
+}
+const pickAll = () => { picked.value = new Set(shownSure.value.filter((x) => x.canBet).map((x) => x.key).slice(0, 50)); };
+async function betPicked() {
+  if (!data.value || !picked.value.size) return;
+  const dry = data.value.settings.dryRun;
+  const text = dry
+    ? t('Dry run: check {n} surebets (KES {kes}) without betting?', { n: picked.value.size, kes: pickedTotal.value })
+    : t('Send {n} surebets (KES {kes} in total) to your agent to bet now, at the current prices?', { n: picked.value.size, kes: pickedTotal.value });
+  if (!window.confirm(text)) return;
+  betting2.value = true;
+  try {
+    const r = await post<{ batchId: number; taken: number; gone: number }>('/bot/surebets/bet', { keys: [...picked.value].slice(0, 50), confirm: true });
+    ui.toast(r.gone ? t('Batch #{id} started. {n} had already gone.', { id: r.batchId, n: r.gone }) : t('Batch #{id} started', { id: r.batchId }), 'success');
+    picked.value = new Set();
+    setTab('batches');
+  } catch (e) {
+    ui.toast(msg(e), 'error');
+    void loadSure();
+  } finally {
+    betting2.value = false;
+  }
+}
+const sureForm = reactive({ scope: 'all' as 'all' | 'mine', minEdge: 0.2, maxEdge: 15, maxAge: 120, stake: 1000, countTax: true,
+  autoOn: false, autoEdge: 1, autoPerHour: 10, autoPerDay: 10000 });
+watch(data, (d) => {
+  const x = d?.settings.surebets;
+  if (!x) return;
+  Object.assign(sureForm, { scope: x.scope, minEdge: x.minEdgePct, maxEdge: x.maxEdgePct, maxAge: x.maxLegAgeS, stake: x.totalStakeKes, countTax: x.countTax,
+    autoOn: x.auto.enabled, autoEdge: x.auto.minEdgePct, autoPerHour: x.auto.maxPerHour, autoPerDay: x.auto.maxStakePerDayKes });
+});
+async function saveSure(extra: Record<string, unknown> = {}) {
+  const ok = await saveSettings({ surebets: { scope: sureForm.scope, minEdgePct: sureForm.minEdge, maxEdgePct: sureForm.maxEdge, maxLegAgeS: sureForm.maxAge,
+    totalStakeKes: sureForm.stake, countTax: sureForm.countTax,
+    auto: { enabled: sureForm.autoOn, minEdgePct: sureForm.autoEdge, maxPerHour: sureForm.autoPerHour, maxStakePerDayKes: sureForm.autoPerDay }, ...extra } });
+  if (ok) void loadSure();
+  return ok;
+}
+async function setScope(v: 'all' | 'mine') { sureForm.scope = v; await saveSure(); }
+async function setAuto(on: boolean) {
+  if (on) {
+    const dry = data.value?.settings.dryRun;
+    const text = dry
+      ? t('Turn on auto-bet? In dry run it only records each new surebet; nothing is sent.')
+      : t('Turn on auto-bet? New surebets at or above {edge}% will be sent to your agent and bet with your own accounts, up to {n} an hour and KES {kes} a day.', { edge: sureForm.autoEdge, n: sureForm.autoPerHour, kes: sureForm.autoPerDay });
+    if (!window.confirm(text)) { sureForm.autoOn = false; return; }
+  }
+  sureForm.autoOn = on;
+  if (await saveSure()) ui.toast(on ? t('Auto-bet is on') : t('Auto-bet is off'), 'success');
+}
+const age = (s: number | null) => (s === null ? '–' : s < 60 ? `${s}s` : `${Math.round(s / 60)}m`);
+const outcomeName = (x: Surebet, o: string) => ({ '1': x.home, x: t('Draw'), '2': x.away, home: x.home, away: x.away, over: t('Over'), under: t('Under'), yes: t('Yes'), no: t('No') } as Record<string, string>)[o] ?? o;
 
 // ---- settings ----
 const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3, whtPct: 20, excisePct: 0,
@@ -253,8 +358,12 @@ onMounted(() => {
   timer = setInterval(() => {
     if (tab.value === 'batches' && batches.value?.some((b) => b.status === 'running')) void loadBatches();
   }, 5000);
+  sureTimer = setInterval(() => {
+    if (tab.value === 'surebets' && !paused.value && document.visibilityState === 'visible') void loadSure();
+  }, 3000);
 });
-onBeforeUnmount(() => timer && clearInterval(timer));
+let sureTimer: ReturnType<typeof setInterval> | null = null;
+onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInterval(sureTimer); });
 </script>
 
 <template>
@@ -282,13 +391,99 @@ onBeforeUnmount(() => timer && clearInterval(timer));
         </button>
       </nav>
 
+      <!-- Live surebets -->
+      <section v-if="tab === 'surebets'" class="sure">
+        <div v-if="sureError" class="alert alert-error">{{ sureError }}</div>
+        <template v-else-if="!sure"><SkeletonBlock :height="56" /><SkeletonBlock :height="320" /></template>
+        <template v-else>
+          <div class="card card-pad feed">
+            <span class="live-dot" :class="{ on: sure.feed.running && !paused }" aria-hidden="true" />
+            <span><b>{{ sure.feed.bookmakers }}</b> {{ $t('bookmakers') }}</span>
+            <span><b>{{ sure.feed.fixtures }}</b> {{ $t('matches') }}</span>
+            <span>{{ $t('Prices on average') }} <b>{{ sure.feed.avgAgeS ?? '–' }}s</b> {{ $t('old') }}</span>
+            <span v-if="sure.feed.avgRefreshS !== null">{{ $t('Each match refreshed every') }} <b>~{{ sure.feed.avgRefreshS }}s</b></span>
+            <span class="muted small">{{ $t('Updated {when}', { when: new Date(sure.generatedAt).toLocaleTimeString() }) }}</span>
+            <button class="btn btn-sm btn-ghost" @click="paused = !paused">{{ paused ? $t('▶ Resume') : $t('⏸ Pause') }}</button>
+          </div>
+          <div v-if="!sure.feed.oddspapi" class="alert alert-warn small">{{ $t('This server has no OddsPapi key, so surebets only use the admin JSON feeds and your own agent\'s odds.') }}</div>
+
+          <div class="card card-pad controls">
+            <div class="seg" role="radiogroup" :aria-label="$t('Bookmakers')">
+              <button role="radio" :aria-checked="sureForm.scope === 'all'" :class="{ on: sureForm.scope === 'all' }" @click="setScope('all')">{{ $t('All bookmakers') }}</button>
+              <button role="radio" :aria-checked="sureForm.scope === 'mine'" :class="{ on: sureForm.scope === 'mine' }" @click="setScope('mine')">{{ $t('My bookmakers') }}</button>
+            </div>
+            <label>{{ $t('Edge from %') }}<input v-model.number="sureForm.minEdge" class="input" type="number" min="0" max="50" step="0.1" @change="saveSure()" /></label>
+            <label>{{ $t('to %') }}<input v-model.number="sureForm.maxEdge" class="input" type="number" min="0.1" max="100" step="0.5" @change="saveSure()" /></label>
+            <label>{{ $t('Total stake (KES)') }}<input v-model.number="sureForm.stake" class="input" type="number" min="20" step="50" @change="saveSure()" /></label>
+            <label>{{ $t('Prices at most (s) old') }}<input v-model.number="sureForm.maxAge" class="input" type="number" min="5" max="3600" @change="saveSure()" /></label>
+            <label class="check"><input v-model="sureForm.countTax" type="checkbox" @change="saveSure()" /> {{ $t('Split stakes after tax') }}</label>
+            <label class="check"><input v-model="onlyBettable" type="checkbox" /> {{ $t('Only ones I can bet') }}</label>
+          </div>
+
+          <div class="card card-pad auto" :class="{ on: sureForm.autoOn }">
+            <div class="row">
+              <div><b>{{ $t('Auto-bet') }}</b>
+                <div class="muted small">{{ $t('Bets each new surebet by itself when every leg is at a bookmaker you turned on and your agent can bet there. One batch at a time, each match and market once.') }}</div></div>
+              <label class="switch" :aria-label="$t('Auto-bet')"><input type="checkbox" :checked="sureForm.autoOn" @change="setAuto(($event.target as HTMLInputElement).checked)" /><span /></label>
+            </div>
+            <div class="grid">
+              <label>{{ $t('Only at edge from %') }}<input v-model.number="sureForm.autoEdge" class="input" type="number" min="0" max="50" step="0.1" @change="saveSure()" /></label>
+              <label>{{ $t('At most per hour') }}<input v-model.number="sureForm.autoPerHour" class="input" type="number" min="1" max="120" @change="saveSure()" /></label>
+              <label>{{ $t('At most KES per day') }}<input v-model.number="sureForm.autoPerDay" class="input" type="number" min="0" step="500" @change="saveSure()" /></label>
+            </div>
+            <p class="muted small">{{ sureForm.countTax ? $t('The edge is counted after tax.') : $t('The edge is counted before tax: 20% tax on winnings can turn it into a loss.') }} {{ data.settings.dryRun ? $t('Dry run is on: nothing is sent.') : '' }}</p>
+          </div>
+
+          <div class="row listhead">
+            <b>{{ $t('{n} surebets', { n: sure.total }) }}<span class="muted small"> · {{ $t('{n} you can bet', { n: sure.canBet }) }}</span></b>
+            <div class="row">
+              <button class="btn btn-sm btn-ghost" :disabled="!shownSure.some((x) => x.canBet)" @click="pickAll">{{ $t('Pick all I can bet') }}</button>
+              <button class="btn btn-primary" :disabled="!picked.size || betting2" @click="betPicked">
+                {{ picked.size ? $t('Bet {n} selected · KES {kes}', { n: picked.size, kes: pickedTotal }) : $t('Bet selected') }}</button>
+            </div>
+          </div>
+          <p v-if="!shownSure.length" class="muted">{{ $t('No surebets right now. The list updates every 3 seconds.') }}</p>
+          <div class="surelist">
+            <div v-for="x in shownSure" :key="x.key" class="sb card" :class="{ picked: picked.has(x.key), blocked: !x.canBet }">
+              <label class="pick" :title="x.canBet ? $t('Pick') : x.problems.join('\n')">
+                <input type="checkbox" :disabled="!x.canBet" :checked="picked.has(x.key)" @change="togglePick(x)" :aria-label="$t('Pick {m}', { m: `${x.home} v ${x.away}` })" />
+              </label>
+              <div class="match">
+                <div><b>{{ x.home }} v {{ x.away }}</b></div>
+                <div class="muted small">{{ when(x.startTime) }} · {{ x.league }} · {{ market(x) }}{{ x.period !== 'fulltime' ? ` (${x.period})` : '' }}</div>
+              </div>
+              <div class="legs small">
+                <div v-for="l in x.legs" :key="l.outcome" class="leg">
+                  <span class="o">{{ outcomeName(x, l.outcome) }}</span>
+                  <b class="num">{{ l.odds }}</b>
+                  <span class="bk">{{ x.bookNames[l.bookId] ?? l.bookId }}</span>
+                  <span class="num">KES {{ l.stakeKes }}</span>
+                  <span class="muted">{{ age(l.ageS) }}</span>
+                </div>
+              </div>
+              <div class="edge">
+                <b class="num">{{ x.edgePct }}%</b>
+                <span class="muted small">{{ $t('after tax {p}%', { p: x.taxedEdgePct }) }}</span>
+                <span class="small" :class="x.profitKes >= 0 ? 'pos' : 'neg'">{{ x.profitKes >= 0 ? '+' : '' }}KES {{ x.profitKes }}</span>
+              </div>
+              <div v-if="x.problems.length" class="problems muted small">{{ x.problems.join(' · ') }}</div>
+            </div>
+          </div>
+          <p v-if="sure.total > sure.surebets.length" class="muted small">{{ $t('Showing the best {n}.', { n: sure.surebets.length }) }}</p>
+        </template>
+      </section>
+
       <!-- Bookmakers -->
-      <section v-if="tab === 'books'">
+      <section v-else-if="tab === 'books'">
         <p class="muted small">{{ $t('Turn on the bookmakers you have accounts with. Each one needs odds (from the server feed or your agent) and, for real bets, your agent.') }}</p>
         <div v-for="g in tiers" :key="g.tier" class="group">
-          <h2>{{ $t(TIER_NAMES[g.tier] ?? '') }}</h2>
+          <h2>{{ $t(TIER_NAMES[g.tier] ?? '') }}<span v-if="g.tier === 4" class="muted small"> ({{ g.books.length }})</span></h2>
+          <div v-if="g.tier === 4" class="row feedbooks">
+            <p class="muted small">{{ $t('Found by the live odds feed. Their prices count in surebets; to bet there you need an account and an agent site file.') }}</p>
+            <input v-model="feedBookQuery" class="input" :placeholder="$t('Search bookmakers')" />
+          </div>
           <div class="books">
-            <div v-for="b in g.books" :key="b.id" class="book card" :class="{ on: b.enabled }">
+            <div v-for="b in shownBooks(g.tier, g.books)" :key="b.id" class="book card" :class="{ on: b.enabled }">
               <div class="top">
                 <div>
                   <div class="name">{{ b.name }}</div>
@@ -307,6 +502,8 @@ onBeforeUnmount(() => timer && clearInterval(timer));
               </label>
             </div>
           </div>
+          <button v-if="g.tier === 4 && g.books.length > 8 && !feedBookQuery" class="btn btn-sm btn-ghost more" @click="showAllFeedBooks = !showAllFeedBooks">
+            {{ showAllFeedBooks ? $t('Show fewer') : $t('Show all {n}', { n: g.books.length }) }}</button>
         </div>
         <div class="group">
           <h2>{{ $t('Reference prices (read-only)') }}</h2>
@@ -521,5 +718,41 @@ h2 { font-size: var(--fs-md); margin: 16px 0 8px; }
 .grid label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
 .grid label.check { flex-direction: row; align-items: center; gap: 8px; }
 .agent { padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+.sure { display: flex; flex-direction: column; gap: 10px; }
+.feed { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: var(--fs-sm); }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.live-dot.on { background: var(--success); box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent); animation: pulse 1.6s infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } }
+.controls .seg button { text-transform: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.controls label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+.controls label .input { width: 120px; }
+.controls label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 10px; }
+.auto { display: flex; flex-direction: column; gap: 8px; }
+.auto.on { border-color: var(--coral); }
+.listhead { margin-top: 4px; }
+.surelist { display: flex; flex-direction: column; gap: 8px; }
+.sb { display: grid; grid-template-columns: 28px minmax(160px, 1.2fr) minmax(260px, 2fr) 110px; gap: 10px; align-items: center; padding: 10px 12px; }
+.sb.picked { border-color: var(--coral); }
+.sb.blocked { opacity: 0.85; }
+.sb .pick input { width: 18px; height: 18px; }
+.legs { display: flex; flex-direction: column; gap: 2px; }
+.leg { display: grid; grid-template-columns: minmax(70px, 1fr) 48px minmax(80px, 1fr) 80px 34px; gap: 8px; align-items: baseline; }
+.leg .o { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leg .bk { color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edge { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.edge > b { font-size: var(--fs-lg); color: var(--success); }
+.pos { color: var(--success); }
+.neg { color: var(--danger); }
+.problems { grid-column: 2 / -1; }
+.feedbooks { align-items: flex-start; }
+.feedbooks .input { max-width: 240px; }
+.more { margin-top: 8px; }
+@media (max-width: 720px) {
+  .sb { grid-template-columns: 28px 1fr auto; }
+  .legs { grid-column: 1 / -1; }
+  .leg { grid-template-columns: minmax(60px, 1fr) 44px minmax(70px, 1fr) 72px 30px; }
+}
 .token { display: block; margin: 6px 0; padding: 8px; border-radius: var(--r-sm); background: var(--surface-2); word-break: break-all; font-size: var(--fs-xs); }
 </style>

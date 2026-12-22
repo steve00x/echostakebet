@@ -25,7 +25,8 @@ import { backupIfDue } from './services/backup.ts';
 import { awardTournamentIfDue } from './services/tournament.ts';
 import { ensurePaybillRegistered } from './services/paybill.ts';
 import { startTelegram } from './services/multibook/telegram.ts';
-import { botEnv } from './services/multibook/service.ts';
+import { autoSurebetPass, botEnv } from './services/multibook/service.ts';
+import { liveFeedFor } from './services/multibook/livefeed.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
 import { Feed, leaguesFor } from './services/feed.ts';
@@ -210,9 +211,19 @@ if (payments.accountBalance) backupTimers.push(setTimeout(checkBalance, 120_000)
 // Bet Bot over Telegram (optional: TELEGRAM_BOT_TOKEN). Each user links their own chat from the website.
 const botTelegram = startTelegram(db, botEnv(), config.publicBaseUrl || `http://localhost:${config.port}`);
 if (botTelegram) console.log('[bot] Telegram bot started');
+// Bet Bot live odds feed (every bookmaker OddsPapi and the admin JSON feeds carry) and surebet auto-bet.
+const botCfg = botEnv();
+const liveFeed = botCfg.feed.enabled ? liveFeedFor(db, botCfg.feed) : null;
+if (liveFeed) {
+  liveFeed.start();
+  console.log(`[bot] live odds feed started${botCfg.feed.apiKey ? ' (OddsPapi)' : ' (JSON feeds only: no ODDSPAPI_API_KEY)'}`);
+  const autoBet = () => { try { autoSurebetPass(db, botCfg, liveFeed); } catch (e) { console.error('[bot] auto-bet pass failed', e); } };
+  backupTimers.push(setInterval(autoBet, 2000));
+}
 
 const shutdown = async () => {
   botTelegram?.stop();
+  liveFeed?.stop();
   backupTimers.forEach((t) => clearTimeout(t));
   if (reconcileTimer) clearInterval(reconcileTimer);
   feed?.stop();

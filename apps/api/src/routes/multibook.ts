@@ -14,8 +14,9 @@ import { saveAgentOdds } from '../services/multibook/sources.ts';
 import {
   agentClaim, agentFromToken, agentReport, batchSummary, botEnv, cancelBatch, chatForUser, createAgentToken, createLinkCode,
   getBotSettings, goLive, batchDone, listAgents, listBatches, previewGoLive, revokeAgent, scan, setAgentCapabilities,
-  setUserBook, unlinkTelegram, updateBotSettings, userBooks, type BotEnv,
+  setUserBook, unlinkTelegram, updateBotSettings, userBooks, userSurebets, betSurebets, type BotEnv,
 } from '../services/multibook/service.ts';
+import { liveFeedFor } from '../services/multibook/livefeed.ts';
 
 const id = z.object({ id: z.coerce.number().int().positive() });
 const bookParam = z.object({ id: z.string().min(1).max(30) });
@@ -56,6 +57,18 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     parse(z.object({ confirm: z.literal(true) }), req.body);
     const batchId = goLive(db, userId, parse(id, req.params).id, env);
     return { batch: batchSummary(db, userId, batchId) };
+  });
+  // Live surebets across every bookmaker in the feed. Cheap to call every few seconds.
+  app.get('/bot/surebets', limited(120), async (req) => {
+    const userId = await requireUser(req);
+    const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(1000).default(300) }), req.query);
+    return userSurebets(db, userId, env, liveFeedFor(db), Date.now(), q.limit);
+  });
+  app.post('/bot/surebets/bet', limited(20), async (req) => {
+    const userId = await requireUser(req);
+    const body = parse(z.object({ keys: z.array(z.string().min(1).max(400)).min(1).max(50), confirm: z.literal(true) }), req.body);
+    const r = betSurebets(db, userId, env, liveFeedFor(db), body.keys);
+    return { ...r, batch: batchSummary(db, userId, r.batchId) };
   });
   app.get('/bot/batches', async (req) => ({ batches: listBatches(db, await requireUser(req)) }));
   app.get('/bot/batches/:id', async (req) => {
@@ -107,8 +120,9 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     return { ok: agentReport(db, a.userId, r.betId, { status: r.status, detail: r.detail }) };
   });
 
-  // ---- admin: the bookmaker catalogue ----
+  // ---- admin: the bookmaker catalogue and the live feed ----
   app.get('/admin/bot/books', async () => ({ books: listBooks(db) }));
+  app.get('/admin/bot/feed', async () => ({ feed: liveFeedFor(db).status() }));
   app.put('/admin/bot/books/:id', async (req) => {
     const bookId = parse(bookParam, req.params).id;
     const p = parse(z.object({

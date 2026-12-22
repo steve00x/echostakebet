@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS mb_bets (
 CREATE INDEX IF NOT EXISTS mb_bets_batch ON mb_bets(batch_id, seq);
 CREATE TABLE IF NOT EXISTS mb_telegram (
   user_id INTEGER PRIMARY KEY REFERENCES users(id), chat_id TEXT NOT NULL UNIQUE, linked_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mb_sure_auto (
+  user_id INTEGER NOT NULL REFERENCES users(id), sure_key TEXT NOT NULL, stake INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY (user_id, sure_key));
 CREATE TABLE IF NOT EXISTS mb_link_codes (
   code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
 `);
