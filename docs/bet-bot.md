@@ -63,6 +63,20 @@ bookmakers, adds up to less than 100%, so the right stakes return the same whate
   - Tested from a server outside Kenya (December 2026): SportyBet answers. Odibets sends readers an empty page, so
     it has no reader. Betika's odds list shows a Cloudflare check, SportPesa, Mozzart, Betway, betPawa, iLotBet and
     Betlion refuse or don't connect: probably because the server isn't in Kenya; to be tested from Kenya.
+- **Kenya readers in the agent:** sites that refuse servers abroad are read by the agent on a computer in Kenya,
+  with the same readers and rules.
+  - Readers: **Betika** (match result, totals, both teams to score) and **SportPesa** (match result).
+  - Set `AGENT_READERS=betika,sportpesa` in `apps/agent/.env`. Rounds go to the site about once a minute
+    (`AGENT_READER_SECONDS`, `AGENT_READER_GAP_SECONDS`).
+  - **An admin's agent feeds the shared live feed that every user sees.** Anyone else's agent only feeds their
+    own surebets, so no user can put prices in front of others. An admin agent's prices stop being used 5
+    minutes after its last round. The admin page lists them as "betika (admin agent)".
+  - **Check first:** `npm run reader:test` (in `apps/agent`) reads page 1 of each reader once and says ✅
+    works, ⚠️ answered but not understood, or ⛔ refused/bot check. It also checks whether the other Kenyan sites
+    answer at all (○ = answers, no reader yet). What each site answered is saved in `apps/agent/reader-samples/`
+    (public odds only), so a reader can be fixed or written from it.
+  - Not checked against the real sites yet: Betika's format, SportPesa's pages after the first. Run the test
+    from Kenya.
 - **Admin JSON feeds** (`feed:<url>` sources): fetched every `BOT_FEED_URL_SECONDS`.
 - **The user's own agent**: its odds count for that user only. It sends them every `AGENT_ODDS_EVERY_SECONDS`
   (default 15).

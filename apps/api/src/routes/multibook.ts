@@ -6,7 +6,7 @@ import type { AppContext } from '../context.ts';
 import { requireUser } from '../lib/http.ts';
 import { parse } from '../lib/validate.ts';
 import { notFound, unauthorized } from '../lib/errors.ts';
-import { run } from '../db.ts';
+import { one, run } from '../db.ts';
 import { getSettings } from '../services/settings.ts';
 import { ensureRoster, listBooks } from '../services/multibook/roster.ts';
 import { canonicalListSchema } from '../services/multibook/normalize.ts';
@@ -120,6 +120,20 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     if (!listBooks(db).some((b) => b.id === body.bookId && b.role === 'betting')) throw notFound('Unknown bookmaker');
     saveAgentOdds(db, a.userId, body.bookId, body.fixtures);
     return { ok: true, fixtures: body.fixtures.length };
+  });
+  // Prices read by the agent's readers (sites that only answer from Kenya). An admin's agent feeds the shared
+  // live feed that every user sees; anyone else's only feeds their own surebets, so no user can put prices
+  // in front of others.
+  app.post('/bot/agent/feed', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+    const a = agent(req);
+    const body = parse(z.object({ bookId: z.string().max(30), site: z.string().max(30), readAt: z.number().int(), fixtures: canonicalListSchema }), req.body);
+    if (!listBooks(db).some((b) => b.id === body.bookId && b.role === 'betting')) throw notFound('Unknown bookmaker');
+    const now = Date.now();
+    const readAt = Math.min(now, Math.max(now - 5 * 60_000, body.readAt));
+    const admin = one(db, 'SELECT role FROM users WHERE id = ?', a.userId)?.role === 'admin';
+    if (admin) return { ok: true, shared: true, matches: liveFeedFor(db).ingest(body.bookId, body.site, body.fixtures, readAt) };
+    saveAgentOdds(db, a.userId, body.bookId, body.fixtures, readAt);
+    return { ok: true, shared: false, matches: body.fixtures.length };
   });
   app.post('/bot/agent/claim', async (req) => {
     const a = agent(req);

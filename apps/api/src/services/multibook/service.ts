@@ -11,7 +11,7 @@ import { filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, ty
 import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
 import { MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
-import type { FeedConfig, FeedStatus, LiveFeed } from './livefeed.ts';
+import { liveFeedFor, type FeedConfig, type FeedStatus, type LiveFeed } from './livefeed.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
 // The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
@@ -164,10 +164,11 @@ export function userBooks(db: DB, userId: number, env: BotEnv, now = Date.now())
   const caps = agentCapabilities(db, userId);
   const online = caps.lastSeen !== null && now - caps.lastSeen < AGENT_ONLINE_MS;
   const logins = new Map(all(db, 'SELECT * FROM mb_logins WHERE user_id = ?', userId).map((r) => [String(r.book_id), r]));
+  const shared = liveFeedFor(db);
   return listBooks(db).filter((b) => b.available).map((b) => {
     const m = mine.get(b.id);
     const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey) || (s.type === 'reader' && env.feed.enabled)
-      || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id)));
+      || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id))) || shared.hasAgentPrices(b.id, now);
     const agentCanBet = b.role === 'betting' && caps.bets.includes(b.id);
     const l = logins.get(b.id);
     return { ...b, enabled: b.role === 'reference' ? true : !!m?.enabled, stakeOverrideKes: (m?.stake_override as number | null) ?? null,

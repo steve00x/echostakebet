@@ -20,7 +20,7 @@
 import type { DB } from '../../db.ts';
 import { run } from '../../db.ts';
 import { listBooks, type Book } from './roster.ts';
-import { canonicalListSchema, fromCanonical, isExcluded, mergeFixtures, type Fixture } from './normalize.ts';
+import { canonicalListSchema, fromCanonical, type CanonicalFixture, isExcluded, mergeFixtures, type Fixture } from './normalize.ts';
 import { OddsPapi, QuotaExceededError, oddspapiToCanonical, opReference } from './sources.ts';
 import { TheOddsApi, toaToCanonical, type ToaSport } from './theoddsapi.ts';
 import { findSurebets, type SurebetCandidate } from './surebets.ts';
@@ -67,6 +67,8 @@ const ACCOUNT_EVERY_MS = 5 * 60e3;
 const BOOKS_EVERY_MS = 24 * 3600e3;
 
 interface Entry { fx: Fixture; fetchedAt: number; prevAt: number | null; hot: boolean }
+/** An admin agent's round is dropped when the agent stops sending: prices older than this are not used. */
+const AGENT_ROUND_MAX_AGE_MS = 5 * 60_000;
 interface ReaderState {
   bookId: string; site: string; page: number; roundStart: number; seen: number; nextAt: number; blockedUntil: number;
   fixtures: Map<string, Fixture>; roundKeys: Set<string>; lastRoundAt: number | null; roundS: number | null; calls: number; error: string | null;
@@ -108,6 +110,23 @@ export class LiveFeed {
   private entries = new Map<string, Entry>();
   private urlLists = new Map<string, { at: number; list: Fixture[]; error: string | null; tried: number }>();
   private readerStates = new Map<string, ReaderState>();
+  /** Rounds read by an admin's agent in Kenya (readers that only answer from there), shared with everyone. */
+  private agentRounds = new Map<string, { bookId: string; site: string; at: number; list: Fixture[] }>();
+
+  /** An admin agent's full round of one site. `readAt` is when the round started (its oldest prices). */
+  ingest(bookId: string, site: string, fixtures: CanonicalFixture[], readAt: number): number {
+    const list = fromCanonical(fixtures, bookId, `agentreader:${bookId}`, readAt).filter((fx) => !isExcluded(fx));
+    this.agentRounds.set(bookId, { bookId, site, at: readAt, list });
+    this.lastUpdateAt = this.now();
+    this.dirty = true;
+    return list.length;
+  }
+
+  /** Whether the shared feed has recent prices of this bookmaker from an admin's agent. */
+  hasAgentPrices(bookId: string, now = this.now()): boolean {
+    const r = this.agentRounds.get(bookId);
+    return !!r && now - r.at < AGENT_ROUND_MAX_AGE_MS;
+  }
   private slugToBook = new Map<string, string | null>();
   private bookNames = new Map<string, string>();
   private booksAt = 0;
@@ -483,6 +502,7 @@ export class LiveFeed {
     const fromOp = [...this.entries.values()].map((e) => e.fx).filter((fx) => Date.parse(fx.startTime) > now);
     const fromToa = [...this.toaLists.values()].flat().filter((fx) => Date.parse(fx.startTime) > now);
     const fromReaders = [...this.readerStates.values()].map((st) => [...st.fixtures.values()].filter((fx) => Date.parse(fx.startTime) > now));
+    for (const r of this.agentRounds.values()) if (now - r.at < AGENT_ROUND_MAX_AGE_MS) fromReaders.push(r.list.filter((fx) => Date.parse(fx.startTime) > now));
     const fixtures = mergeFixtures([fromOp, fromToa, ...[...this.urlLists.values()].map((u) => u.list.filter((fx) => Date.parse(fx.startTime) > now)), ...fromReaders]);
     const sure = new Map<string, SurebetCandidate[]>();
     const cache = new Map<string, { sig: string; list: SurebetCandidate[] }>();
@@ -527,7 +547,10 @@ export class LiveFeed {
       readers: [...this.readerStates.values()].map((st) => ({
         bookId: st.bookId, site: st.site, matches: st.fixtures.size, ageS: st.lastRoundAt ? Math.round((now - st.lastRoundAt) / 1000) : null,
         roundS: st.roundS, calls: st.calls, blockedForS: st.blockedUntil > now ? Math.round((st.blockedUntil - now) / 1000) : null, error: st.error,
-      })),
+      })).concat([...this.agentRounds.values()].map((r) => ({
+        bookId: r.bookId, site: `${r.site} (admin agent)`, matches: r.list.length, ageS: Math.round((now - r.at) / 1000), roundS: null, calls: 0, blockedForS: null,
+        error: now - r.at >= AGENT_ROUND_MAX_AGE_MS ? 'no round from the agent for 5 minutes: not used' : null,
+      }))),
       theOddsApi: (() => {
         const read = this.toaSports.filter((x) => x.at);
         const gaps = read.filter((x) => x.prevAt).map((x) => x.at - x.prevAt!);

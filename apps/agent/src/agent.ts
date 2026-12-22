@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import type { Adapter, Bet } from './types.ts';
 import { mockAdapter } from './adapters/mock.ts';
 import { loadSiteConfig, login, siteAdapter } from './adapters/site.ts';
+import { readerTest, startReaders } from './readers.ts';
+import type { CanonicalFixture } from './types.ts';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 export const VERSION = '0.1.0';
@@ -78,6 +80,11 @@ export class Agent {
     })();
     this.pending.push(p);
     void p.finally(() => { this.pending = this.pending.filter((x) => x !== p); });
+  }
+
+  /** One reader round (see readers.ts): shared with every user when the agent belongs to an admin. */
+  sendRound(bookId: string, site: string, fixtures: CanonicalFixture[], readAt: number) {
+    return this.call<{ shared: boolean; matches: number }>('/feed', { bookId, site, readAt, fixtures });
   }
 
   /** Tests: waits for open login windows to finish. */
@@ -161,6 +168,13 @@ async function main(): Promise<void> {
     await login(id, cfg.url, profiles);
     return;
   }
+  if (process.argv[2] === 'reader-test') {
+    const dir = join(ROOT, 'reader-samples');
+    console.log('Reading page 1 of each Kenyan bookmaker once, from this computer...');
+    for (const line of await readerTest(dir, process.argv.slice(3))) console.log(line);
+    console.log(`What each site answered is in ${dir} (public odds only).`);
+    return;
+  }
   if (!env.ECHOSTAKE_URL || !env.ECHOSTAKE_AGENT_TOKEN) {
     console.error('Set ECHOSTAKE_URL and ECHOSTAKE_AGENT_TOKEN in apps/agent/.env (token: website → Bet Bot → Settings → Agents).');
     process.exit(1);
@@ -176,6 +190,12 @@ async function main(): Promise<void> {
   const hi = await agent.hello();
   console.log(`[agent] connected. Bookmakers: ${adapters.map((a) => a.id).join(', ') || 'none'}. Turned on at the site: ${hi.books.join(', ') || 'none'}.`);
   await agent.checkLogins(false).catch((e) => console.error('[agent] login check:', (e as Error).message));
+  const readerSites = (env.AGENT_READERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const readers = readerSites.length ? startReaders({
+    sites: readerSites, everyMs: Number(env.AGENT_READER_SECONDS || 60) * 1000, gapMs: Number(env.AGENT_READER_GAP_SECONDS || 6) * 1000,
+    send: (bookId, site, fixtures, readAt) => agent.sendRound(bookId, site, fixtures, readAt),
+  }) : null;
+  if (readers) console.log(`[agent] reading public odds lists: ${readerSites.join(', ')}`);
   const oddsEvery = Number(env.AGENT_ODDS_EVERY_SECONDS ?? 15) * 1000;
   let lastOdds = 0;
   let stop = false;
@@ -190,6 +210,7 @@ async function main(): Promise<void> {
       await new Promise((r) => setTimeout(r, 10_000));
     }
   }
+  readers?.stop();
   for (const a of adapters) await a.close?.();
 }
 

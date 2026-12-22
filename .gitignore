@@ -14,3 +14,4 @@ apps/agent/.env
 apps/agent/sites/*.json
 !apps/agent/sites/example.json
 apps/agent/mock-odds.json
+apps/agent/reader-samples/
