@@ -7,7 +7,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.ts';
 import { notify } from '../notifications.ts';
 import { getSettings } from '../settings.ts';
 import { ensureRoster, licenseWarning, listBooks, type Book } from './roster.ts';
-import { filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
+import { DEFAULT_EXCLUDE, SPORTS, filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
 import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
 import { capBets, MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
 import { DEFAULT_STAKING, fitToBalances, sizeScan, walletOf, type Skipped } from './sizing.ts';
@@ -61,7 +61,8 @@ export const botSettingsSchema = z.object({
   maxBetsPerBatch: z.number().int().min(1).max(50),
   maxConsecutiveErrors: z.number().int().min(1).max(10),
   tax: z.object({ whtRate: z.number().min(0).max(0.5), exciseRate: z.number().min(0).max(0.5) }),
-  filters: z.object({ excludePattern: z.string().min(1).max(200), minMinutesToKickoff: z.number().int().min(0).max(1440), maxHoursToKickoff: z.number().int().min(1).max(336) }),
+  filters: z.object({ excludePattern: z.string().min(1).max(200), minMinutesToKickoff: z.number().int().min(0).max(1440), maxHoursToKickoff: z.number().int().min(1).max(336),
+    sports: z.array(z.enum(SPORTS)).min(1, 'Choose at least one sport').max(SPORTS.length) }),
   strategies: z.object({
     banker: z.object({ minImpliedProb: z.number().min(0.5).max(0.99), minOdds: z.number().min(1.01).max(5), maxOdds: z.number().min(1.01).max(5),
       marketTypes: z.array(z.string().max(30)).max(20), periods: z.array(z.string().max(20)).max(5), minBooksAgreeing: z.number().int().min(1).max(10) }),
@@ -97,7 +98,7 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
   mode: 'value', dryRun: true, defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3,
   // No tax by default: a payout is stake × odds. Users who pay tax on winnings or stakes set it here.
   tax: { whtRate: 0, exciseRate: 0 },
-  filters: { excludePattern: '\\b(srl|simulated|virtual|cyber|esports)\\b', minMinutesToKickoff: 10, maxHoursToKickoff: 24 },
+  filters: { excludePattern: DEFAULT_EXCLUDE, minMinutesToKickoff: 10, maxHoursToKickoff: 24, sports: [...SPORTS] },
   strategies: {
     banker: { minImpliedProb: 0.75, minOdds: 1.15, maxOdds: 1.33, marketTypes: ['1x2', 'totals', 'ah'], periods: ['fulltime'], minBooksAgreeing: 1 },
     arb: { minEdgePct: 1, totalStakeKes: 1000, applyTax: true, maxLegOdds: 10 },
@@ -124,6 +125,9 @@ export function getBotSettings(db: DB, userId: number): BotSettings {
   // Settings saved before money-line markets existed listed every market type of the time: add the new one.
   const mt = (merged as BotSettings).surebets?.marketTypes;
   if (Array.isArray(mt) && !mt.includes('ml') && ['1x2', 'totals', 'ah', 'btts', 'dnb'].every((x) => mt.includes(x))) mt.push('ml');
+  // The default exclusion from before basketball: add eBasketball (simulated games) to it.
+  const f = (merged as BotSettings).filters;
+  if (f?.excludePattern === '\\b(srl|simulated|virtual|cyber|esports)\\b') f.excludePattern = DEFAULT_EXCLUDE;
   const parsed = botSettingsSchema.safeParse(merged);
   return parsed.success ? parsed.data : DEFAULT_BOT_SETTINGS;
 }

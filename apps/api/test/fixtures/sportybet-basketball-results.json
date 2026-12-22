@@ -1,0 +1,89 @@
+{
+ "bizCode": 10000,
+ "data": {
+  "totalNum": 3,
+  "tournaments": [
+   {
+    "events": [
+     {
+      "estimateStartTime": 1797847500000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Shinagawa City Club",
+      "awayTeamName": "Veertin Mie",
+      "setScore": "96:86",
+      "gameScore": [
+       "29:20",
+       "17:23",
+       "20:23",
+       "15:15",
+       "15:5"
+      ],
+      "sport": {
+       "id": "sr:sport:2",
+       "name": "Basketball",
+       "category": {
+        "id": "sr:category:483",
+        "name": "Japan",
+        "tournament": {
+         "id": "sr:simple_tournament:57972",
+         "name": "B.League Next"
+        }
+       }
+      }
+     },
+     {
+      "estimateStartTime": 1797910200000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "LA Clippers",
+      "awayTeamName": "Denver Nuggets",
+      "setScore": "88:126",
+      "gameScore": [
+       "20:32",
+       "26:29",
+       "16:33",
+       "26:32"
+      ],
+      "sport": {
+       "id": "sr:sport:2",
+       "name": "Basketball",
+       "category": {
+        "id": "sr:category:15",
+        "name": "USA",
+        "tournament": {
+         "id": "sr:tournament:132",
+         "name": "NBA"
+        }
+       }
+      }
+     },
+     {
+      "estimateStartTime": 1797904800000,
+      "status": 4,
+      "matchStatus": "Ended",
+      "homeTeamName": "Arizona Wildcats",
+      "awayTeamName": "Northern Illinois Huskies",
+      "setScore": "91:60",
+      "gameScore": [
+       "40:25",
+       "51:35"
+      ],
+      "sport": {
+       "id": "sr:sport:2",
+       "name": "Basketball",
+       "category": {
+        "id": "sr:category:15",
+        "name": "USA",
+        "tournament": {
+         "id": "sr:tournament:648",
+         "name": "NCAA, Regular Season"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

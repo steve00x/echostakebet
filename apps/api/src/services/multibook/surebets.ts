@@ -1,7 +1,7 @@
 // Surebets: in one market, the best price of each outcome across bookmakers adds up to under 100%
 // implied probability, so stakes split by 1/odds return the same whatever the result.
 // Only markets whose outcomes cover every result are used: a partial set would be a false surebet.
-import type { Fixture } from './normalize.ts';
+import { sportOf, type Fixture } from './normalize.ts';
 import { effectiveOdds, type Arb, type Tax } from './strategy.ts';
 
 /** Market types whose listed outcomes cover every result, and the outcome keys of that full set. */
@@ -19,7 +19,7 @@ export const SUREBET_TYPES = Object.keys(COMPLETE_SETS);
 export interface SurebetLeg { outcome: string; bookId: string; odds: number; at: number | null }
 export interface SurebetCandidate {
   /** One surebet per match and market: `${fixtureKey}#${marketKey}`. */
-  key: string; fixtureKey: string; league: string; home: string; away: string; startTime: string;
+  key: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport: string;
   marketKey: string; marketType: string; period: string; line: number; ways: number;
   /** Before tax. */
   edgePct: number; books: string[]; legs: SurebetLeg[];
@@ -71,7 +71,7 @@ export function findSurebets(fixtures: Fixture[], o: FindOptions = {}): SurebetC
         if (usedBooks.length < 2) continue; // one bookmaker's own prices: a mistake it will void, not a surebet
         const edge = (1 - legs.reduce((s, l) => s + 1 / l.odds, 0)) * 100;
         if (edge < minEdge || edge > maxEdge) continue;
-        out.push({ key: `${fx.key}#${mk}`, fixtureKey: fx.key, league: fx.league, home: fx.home, away: fx.away, startTime: fx.startTime,
+        out.push({ key: `${fx.key}#${mk}`, fixtureKey: fx.key, league: fx.league, home: fx.home, away: fx.away, startTime: fx.startTime, sport: sportOf(fx),
           marketKey: mk, marketType: m.type, period: m.period, line: m.line, ways: set.length, edgePct: r2(edge), books: usedBooks, legs });
       }
     }
@@ -102,7 +102,7 @@ export function priceSurebet(c: SurebetCandidate, o: { totalStakeKes: number; ta
 /** A priced surebet in the shape the batch code already takes (all legs share one group: never split). */
 export function surebetToArb(p: PricedSurebet, countTax: boolean): Arb {
   return {
-    arbId: p.key, fixtureKey: p.fixtureKey, league: p.league, home: p.home, away: p.away, startTime: p.startTime,
+    arbId: p.key, fixtureKey: p.fixtureKey, league: p.league, home: p.home, away: p.away, startTime: p.startTime, sport: p.sport,
     marketKey: p.marketKey, marketType: p.marketType, period: p.period, line: p.line,
     edgePct: countTax ? p.taxedEdgePct : p.edgePct, totalStakeKes: p.totalStakeKes, guaranteedReturnKes: p.guaranteedReturnKes,
     legs: p.legs.map((l) => ({ outcome: l.outcome, bookId: l.bookId, odds: l.odds, effectiveOdds: l.effectiveOdds, stakeKes: l.stakeKes })),

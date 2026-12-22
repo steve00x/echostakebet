@@ -106,14 +106,18 @@ describe('readers in the live feed', () => {
     expect(n).toBe(2);
   });
 
-  it('gives SportyBet its reader on sites set up before readers existed, unless an admin changed its sources', async () => {
+  it('gives SportyBet its readers on sites set up before them, unless an admin changed its sources', async () => {
     const t = await makeApp();
     ensureRoster(t.db);
     const src = () => JSON.parse(String(one(t.db, 'SELECT sources FROM mb_books WHERE id = ?', 'sportybet')!.sources));
-    expect(src()).toEqual([{ type: 'reader', site: 'sportybet' }, { type: 'agent' }]);
-    run(t.db, 'UPDATE mb_books SET sources = ? WHERE id = ?', JSON.stringify([{ type: 'agent' }]), 'sportybet');
-    ensureRoster(t.db);
-    expect(src()).toEqual([{ type: 'reader', site: 'sportybet' }, { type: 'agent' }]);
+    const now = [{ type: 'reader', site: 'sportybet' }, { type: 'reader', site: 'sportybet-basketball' }, { type: 'agent' }];
+    expect(src()).toEqual(now);
+    // Before readers, and before basketball.
+    for (const old of [[{ type: 'agent' }], [{ type: 'reader', site: 'sportybet' }, { type: 'agent' }]]) {
+      run(t.db, 'UPDATE mb_books SET sources = ? WHERE id = ?', JSON.stringify(old), 'sportybet');
+      ensureRoster(t.db);
+      expect(src()).toEqual(now);
+    }
     run(t.db, 'UPDATE mb_books SET sources = ? WHERE id = ?', JSON.stringify([{ type: 'feed', url: 'https://x.test/o.json' }]), 'sportybet');
     ensureRoster(t.db);
     expect(src()).toEqual([{ type: 'feed', url: 'https://x.test/o.json' }]);

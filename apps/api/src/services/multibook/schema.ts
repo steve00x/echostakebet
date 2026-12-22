@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS mb_link_codes (
   if (!cols.includes('settled_by')) db.exec('ALTER TABLE mb_journal ADD COLUMN settled_by TEXT');
   if (!cols.includes('score')) db.exec('ALTER TABLE mb_journal ADD COLUMN score TEXT');
   if (!cols.includes('final_score')) db.exec('ALTER TABLE mb_journal ADD COLUMN final_score TEXT');
+  if (!cols.includes('sport')) db.exec("ALTER TABLE mb_journal ADD COLUMN sport TEXT NOT NULL DEFAULT 'football'");
   // The betting platform a bookmaker runs on, once an admin has confirmed it (see platforms.ts).
   const bookCols = (db.prepare('PRAGMA table_info(mb_books)').all() as { name: string }[]).map((c) => c.name);
   if (!bookCols.includes('platform')) db.exec('ALTER TABLE mb_books ADD COLUMN platform TEXT');

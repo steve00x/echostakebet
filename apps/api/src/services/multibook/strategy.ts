@@ -14,13 +14,13 @@ export interface ValueCfg {
 }
 
 export interface Pick {
-  pickId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string;
+  pickId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport?: string;
   marketKey: string; marketType: string; period: string; line: number; outcome: string;
   bookId: string; odds: number; impliedProb: number;
   booksAgreeing?: number; evPct?: number; fairOdds?: number; references?: string[];
 }
 export interface Arb {
-  arbId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string;
+  arbId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport?: string;
   marketKey: string; marketType: string; period: string; line: number;
   edgePct: number; totalStakeKes: number; guaranteedReturnKes: number;
   legs: { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number }[];
@@ -68,7 +68,7 @@ function best(fx: Fixture, books: string[], mk: string, outcome: string, tax?: T
 
 const base = (fx: Fixture, m: Market) => ({
   fixtureKey: fx.key, league: fx.league, home: fx.home, away: fx.away, startTime: fx.startTime,
-  marketKey: m.key, marketType: m.type, period: m.period, line: m.line,
+  marketKey: m.key, marketType: m.type, period: m.period, line: m.line, ...(fx.sport ? { sport: fx.sport } : {}),
 });
 
 export function banker(fixtures: Fixture[], cfg: BankerCfg, books: string[]): Pick[] {
@@ -164,12 +164,13 @@ export function runStrategy(mode: Mode, fixtures: Fixture[], s: StrategySettings
 export interface BetOrder {
   pickId: string; groupId: string; bookId: string; stakeKes: number; minOdds: number;
   home: string; away: string; league: string; startTime: string; marketKey: string; marketType: string; period: string; line: number; outcome: string; odds: number;
+  sport?: string;
 }
 
 /** Turns a scan result into bets. Arb legs share a groupId so they are never split. */
 export function toBets(result: StrategyResult, stakeFor: (bookId: string) => number): BetOrder[] {
   const common = (x: Pick | Arb) => ({ home: x.home, away: x.away, league: x.league, startTime: x.startTime,
-    marketKey: x.marketKey, marketType: x.marketType, period: x.period, line: x.line });
+    marketKey: x.marketKey, marketType: x.marketType, period: x.period, line: x.line, ...(x.sport ? { sport: x.sport } : {}) });
   if (result.mode === 'arb') {
     return result.arbs.flatMap((a) => a.legs.map((l) => ({ pickId: `${a.arbId}:${l.outcome}`, groupId: a.arbId, bookId: l.bookId,
       stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a) })));

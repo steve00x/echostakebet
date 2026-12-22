@@ -88,7 +88,9 @@ export function toaToCanonical(events: unknown): Map<string, ToaBook> {
       }
       if (!markets.length) continue;
       const entry = out.get(key) ?? out.set(key, { title: String(bk.title ?? key), fixtures: [] }).get(key)!;
-      entry.fixtures.push({ fixtureId: String(ev.id), league: String(ev.sport_title ?? ''), home, away,
+      const sk = String(ev.sport_key ?? '');
+      const sport = sk.startsWith('basketball') ? { sport: 'basketball' } : sk && !sk.startsWith('soccer') ? { sport: sk.split('_')[0]!.replace(/[^a-z]/g, '').slice(0, 20) || 'other' } : {};
+      entry.fixtures.push({ ...sport, fixtureId: String(ev.id), league: String(ev.sport_title ?? ''), home, away,
         startTime: new Date(ev.commence_time).toISOString(), statusId: 0, markets });
     }
   }

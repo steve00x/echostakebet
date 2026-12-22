@@ -25,7 +25,7 @@ export const ROSTER = [
   b('betika', 'Betika', 1, 'https://www.betika.com/en-ke/', [op('betika'), agent]),
   b('sportpesa', 'SportPesa', 1, 'https://www.ke.sportpesa.com/', [agent]),
   b('odibets', 'OdiBets', 1, 'https://odibets.com/', [agent]),
-  b('sportybet', 'SportyBet', 1, 'https://www.sportybet.com/ke/', [reader('sportybet'), agent]),
+  b('sportybet', 'SportyBet', 1, 'https://www.sportybet.com/ke/', [reader('sportybet'), reader('sportybet-basketball'), agent]),
   b('mozzart', 'Mozzart Bet', 1, 'https://www.mozzartbet.co.ke/', [op('mozzartbet'), agent]),
   b('betway', 'Betway', 1, 'https://www.betway.co.ke/', [agent]),
   b('betpawa', 'betPawa', 2, 'https://www.betpawa.co.ke/', [agent]),
@@ -51,7 +51,7 @@ export const ROSTER = [
   b('bet365', 'bet365', 0, 'https://www.bet365.com/', [op('bet365')], 'reference'),
 ];
 
-const UPGRADES: [string, OddsSource[]][] = [['sportybet', [agent]]];
+const UPGRADES: [string, OddsSource[]][] = [['sportybet', [agent]], ['sportybet', [reader('sportybet'), agent]]];
 
 /** Adds roster books that are missing. Never overwrites an admin's edits. */
 export function ensureRoster(db: DB): void {
