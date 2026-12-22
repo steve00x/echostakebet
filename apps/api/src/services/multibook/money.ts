@@ -105,7 +105,7 @@ export function moneyView(db: DB, userId: number, now = Date.now()) {
     id: Number(r.id), source: String(r.source) as 'bot' | 'manual', bookId: String(r.book_id), match: String(r.match), league: r.league ? String(r.league) : '',
     kickoff: r.kickoff ? Number(r.kickoff) : null, market: String(r.market ?? ''), pick: String(r.pick), odds: Number(r.odds), stake: Number(r.stake),
     placedAt: Number(r.placed_at), result: (r.result as JournalResult | null) ?? null, returned: r.returned === null ? null : Number(r.returned),
-    settledBy: (r.settled_by as 'auto' | 'user' | null) ?? null, score: r.score ? String(r.score) : null,
+    settledBy: (r.settled_by as 'auto' | 'user' | null) ?? null, score: r.score ? String(r.score) : null, finalScore: r.final_score ? String(r.final_score) : null,
   }));
   const settled = rows.filter((r) => r.result !== null).map((r) => ({ ...r, returned: r.returned ?? 0 }));
   const open = rows.filter((r) => r.result === null);

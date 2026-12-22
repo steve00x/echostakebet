@@ -96,7 +96,12 @@ describe('SportyBet results', () => {
     expect(by('Leopards SC')).toMatchObject({ away: 'Mathare United FC', homeGoals: 1, awayGoals: 0, source: 'sportybet' });
     expect(by('Gucha Stars FC')).toMatchObject({ homeGoals: 1, awayGoals: 1 });
     // Lyon: 2:2 after 90 minutes; the 6:3 includes the shoot-out.
-    expect(by('Lyon')).toMatchObject({ homeGoals: 2, awayGoals: 2 });
+    expect(by('Lyon')).toMatchObject({ homeGoals: 2, awayGoals: 2, final: '6-3 (penalties 4-1)' });
+    expect(by('Leopards SC')!.final).toBeUndefined();
+    // Extra time, and extra time then penalties (period lists as SportyBet sends them).
+    const one = (gameScore: string[], setScore: string) => sportyScores({ data: { tournaments: [{ events: [{ estimateStartTime: 1, status: 4, matchStatus: 'Ended', homeTeamName: 'A', awayTeamName: 'B', setScore, gameScore }] }] } })[0];
+    expect(one(['0:1', '0:1', '0:0', '1:0'], '1:2')).toMatchObject({ homeGoals: 0, awayGoals: 2, final: '1-2 after extra time' });
+    expect(one(['1:0', '0:1', '0:0', '0:0', '4:3'], '5:4')).toMatchObject({ homeGoals: 1, awayGoals: 1, final: '5-4 (after extra time 1-1, penalties 4-3)' });
   });
 
   it('settles Kenyan league bets from SportyBet before spending Odds API credits', async () => {
@@ -109,6 +114,7 @@ describe('SportyBet results', () => {
       u.userId, match, kick, market, pick, kick).id);
     const leopards = bet('AFC Leopards v Mathare United', ev('Leopards SC').estimateStartTime, '1x2|fulltime|0', '1');
     const talanta = bet('FC Talanta v BB FC', ev('FC Talanta').estimateStartTime, 'btts|fulltime|0', 'yes');
+    const lyon = bet('Lyon v Nancy', ev('Lyon').estimateStartTime, '1x2|fulltime|0', 'x');
     const urls: string[] = [];
     const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
@@ -119,11 +125,13 @@ describe('SportyBet results', () => {
     }) as typeof fetch;
     const sleeps: number[] = [];
     const cfg = { theOddsApiKey: 'k', sports: ['soccer_epl'], creditsPerDay: 40, fetchImpl, sleep: async (ms: number) => { sleeps.push(ms); } };
-    expect(await settlePass(t.db, cfg, now)).toBe(2);
+    expect(await settlePass(t.db, cfg, now)).toBe(3);
     expect(urls.every((x) => x.startsWith('https://www.sportybet.com/api/ke/factsCenter/eventResultList?'))).toBe(true);
     expect(sleeps.every((ms) => ms === 3000)).toBe(true);
-    const rows = new Map(all(t.db, 'SELECT id, result, score FROM mb_journal').map((r) => [Number(r.id), r]));
-    expect(rows.get(leopards)).toMatchObject({ result: 'won', score: '1-0' });
+    const rows = new Map(all(t.db, 'SELECT id, result, score, final_score FROM mb_journal').map((r) => [Number(r.id), r]));
+    // A draw after 90 minutes wins the draw bet, whatever the shoot-out did; both scores are kept.
+    expect(rows.get(lyon)).toMatchObject({ result: 'won', score: '2-2', final_score: '6-3 (penalties 4-1)' });
+    expect(rows.get(leopards)).toMatchObject({ result: 'won', score: '1-0', final_score: null });
     expect(rows.get(talanta)).toMatchObject({ result: 'won', score: '1-2' });
     // Not asked again within the hour.
     const n = urls.length;

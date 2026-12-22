@@ -18,7 +18,13 @@ import { TheOddsApi } from './theoddsapi.ts';
 import { QuotaExceededError } from './sources.ts';
 import { returnedFor, type JournalResult } from './money.ts';
 
-export interface FinalScore { home: string; away: string; startTime: string; homeGoals: number; awayGoals: number; source: string }
+export interface FinalScore {
+  home: string; away: string; startTime: string;
+  /** After 90 minutes (football): what full-time markets are settled on. */
+  homeGoals: number; awayGoals: number; source: string;
+  /** The final score when the match went on, e.g. "3-2 after extra time" or "6-3 (penalties 4-1)". */
+  final?: string;
+}
 
 /** Waiting this long after kick-off before looking for a result. */
 export const RESULT_AFTER_MS = 2.5 * 3600e3;
@@ -107,11 +113,21 @@ export function sportyScores(body: unknown, football = true): FinalScore[] {
   for (const e of tours.flatMap((t) => t.events ?? [])) {
     if (!/^(Ended|AET|AP)$/.test(e.matchStatus)) continue;
     let score: [number, number] | null = null;
+    let final: string | undefined;
     const periods = (e.gameScore ?? []).map(pair);
-    if (football && periods.length >= 2 && periods[0] && periods[1]) score = [periods[0][0] + periods[1][0], periods[0][1] + periods[1][1]];
-    else if (!football || (e.matchStatus === 'Ended' && periods.length <= 2)) score = pair(e.setScore);
+    if (football && periods.length >= 2 && periods.every(Boolean)) {
+      const p = periods as [number, number][];
+      const add = (list: [number, number][]) => list.reduce((x, y) => [x[0] + y[0], x[1] + y[1]] as [number, number], [0, 0] as [number, number]);
+      const s = (x: [number, number]) => `${x[0]}-${x[1]}`;
+      score = add(p.slice(0, 2));
+      // Periods: 2 halves, then 2 halves of extra time and/or a shoot-out.
+      const set = pair(e.setScore);
+      if (p.length === 3) final = `${set ? s(set) : s(add(p))} (penalties ${s(p[2]!)})`;
+      else if (p.length === 4) final = `${s(add(p))} after extra time`;
+      else if (p.length >= 5) final = `${set ? s(set) : s(add(p))} (after extra time ${s(add(p.slice(0, 4)))}, penalties ${s(p[4]!)})`;
+    } else if (!football || (e.matchStatus === 'Ended' && periods.length <= 2)) score = pair(e.setScore);
     if (!score || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
-    out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: score[0], awayGoals: score[1], source: 'sportybet' });
+    out.push({ home: e.homeTeamName, away: e.awayTeamName, startTime: new Date(e.estimateStartTime).toISOString(), homeGoals: score[0], awayGoals: score[1], source: 'sportybet', ...(final ? { final } : {}) });
   }
   return out;
 }
@@ -215,8 +231,8 @@ export async function settlePass(db: DB, cfg: SettleConfig, now = Date.now()): P
     const r = grade(b.market, b.pick, s.homeGoals, s.awayGoals);
     if (!r) continue;
     const returned = Math.round(returnedFor(r, Number(b.stake), Number(b.odds)) * 100) / 100;
-    const changed = run(db, "UPDATE mb_journal SET result = ?, returned = ?, settled_at = ?, settled_by = 'auto', score = ? WHERE id = ? AND result IS NULL",
-      r, returned, now, `${s.homeGoals}-${s.awayGoals}`, b.id).changes;
+    const changed = run(db, "UPDATE mb_journal SET result = ?, returned = ?, settled_at = ?, settled_by = 'auto', score = ?, final_score = ? WHERE id = ? AND result IS NULL",
+      r, returned, now, `${s.homeGoals}-${s.awayGoals}`, s.final ?? null, b.id).changes;
     if (!changed) continue;
     const u = perUser.get(b.user_id) ?? { n: 0, profit: 0 };
     u.n += 1; u.profit += returned - Number(b.stake);

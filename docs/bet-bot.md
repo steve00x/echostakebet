@@ -226,7 +226,8 @@ asks for any of those, the bet fails with a message. Respect each bookmaker's te
     2. **SportyBet's public results list** (free): football and basketball worldwide, the Kenyan Premier
        League and Super League included. Read under the bot's honest name, a page every 3 s, at most once an
        hour while bets wait. Football full time is the two halves added up (SportyBet's own final score
-       includes extra time and penalties). Turn off with `BOT_SETTLE_SPORTYBET=false`.
+       includes extra time and penalties). The journal shows both: "90 minutes 2-2 · final 6-3 (penalties 4-1)".
+       Turn off with `BOT_SETTLE_SPORTYBET=false`.
     3. The Odds API's scores for the bot's leagues (`BOT_TOA_SPORTS`): 2 credits a league, only for bets still
        without a result, each league at most every 2 hours, the last 3 days, at most
        `BOT_SETTLE_CREDITS_PER_DAY` credits a day (default 40).
