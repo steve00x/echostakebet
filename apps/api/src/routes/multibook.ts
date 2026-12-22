@@ -24,6 +24,7 @@ const limited = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 m
 const slug = z.string().regex(/^[a-z0-9][a-z0-9+._-]{0,29}$/);
 const sourceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('oddspapi'), slug }),
+  z.object({ type: z.literal('theoddsapi'), key: z.string().regex(/^[a-z0-9_]{1,40}$/) }),
   z.object({ type: z.literal('agent') }),
   z.object({ type: z.literal('feed'), url: z.string().url().max(300).refine((u) => u.startsWith('https://'), 'Feed URL must use https') }),
 ]);

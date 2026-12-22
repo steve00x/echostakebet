@@ -34,7 +34,7 @@ interface Surebet {
   legs: SureLeg[]; canBet: boolean; problems: string[]; bookNames: Record<string, string>;
 }
 interface SureList {
-  feed: { running: boolean; oddspapi: boolean; fixtures: number; bookmakers: number; avgAgeS: number | null; avgRefreshS: number | null; lastUpdateAt: number | null; requestsPerMinute: number };
+  feed: { running: boolean; oddspapi: boolean; theOddsApi: boolean; fixtures: number; bookmakers: number; avgAgeS: number | null; avgRefreshS: number | null; lastUpdateAt: number | null; requestsPerMinute: number };
   total: number; canBet: number; surebets: Surebet[]; generatedAt: number;
 }
 interface Agent { id: number; name: string; capabilities: { odds?: string[]; bets?: string[]; version?: string }; lastSeen: number | null }
@@ -407,7 +407,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <span class="muted small">{{ $t('Updated {when}', { when: new Date(sure.generatedAt).toLocaleTimeString() }) }}</span>
             <button class="btn btn-sm btn-ghost" @click="paused = !paused">{{ paused ? $t('▶ Resume') : $t('⏸ Pause') }}</button>
           </div>
-          <div v-if="!sure.feed.oddspapi" class="alert alert-warn small">{{ $t('This server has no OddsPapi key, so surebets only use the admin JSON feeds and your own agent\'s odds.') }}</div>
+          <div v-if="!sure.feed.oddspapi && !sure.feed.theOddsApi" class="alert alert-warn small">{{ $t('This server has no odds provider key (OddsPapi or The Odds API), so surebets only use the admin JSON feeds and your own agent\'s odds.') }}</div>
 
           <div class="card card-pad controls">
             <div class="seg" role="radiogroup" :aria-label="$t('Bookmakers')">

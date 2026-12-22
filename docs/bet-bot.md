@@ -33,7 +33,20 @@ bookmakers, adds up to less than 100%, so the right stakes return the same whate
   - Matches kicking off within 2 hours count twice.
   - Bookmakers the site doesn't know yet are added to the catalogue (tier 4, "More bookmakers in the odds feed"), so
     users can turn them on.
+  - A provider's bookmaker is never filed under a Kenyan bookmaker with the same name. An international Betway gets
+    its own entry, `betway-intl`, because its prices are not Betway Kenya's. If they really are the same site, an
+    admin can add the provider key to that bookmaker's sources: `oddspapi:<slug>` or `theoddsapi:<key>`.
   - Exchanges (Betfair Exchange, Polymarket, Kalshi…) are skipped: their commission makes the prices not comparable.
+- **The Odds API** (`THE_ODDS_API_KEY`, optional): a second provider of international prices.
+  - One call per league returns every bookmaker of `BOT_TOA_REGIONS` (default `uk,eu`) for all its upcoming matches.
+  - Each call costs regions × markets credits (6 with the defaults).
+  - Leagues are refreshed stalest first; leagues with a surebet count four times as stale.
+  - Credits are spread over what is left of the month unless `BOT_TOA_CREDITS_PER_MINUTE` fixes the rate.
+  - Markets: match result, Asian handicap (`spreads`) and totals.
+  - Its matches are joined with OddsPapi's by kick-off time and team names. Where both providers carry the same
+    bookmaker, the OddsPapi price is used.
+  - It helps with international breadth, a second opinion and a backup. As far as we know it carries no Kenyan
+    bookmakers.
 - **Admin JSON feeds** (`feed:<url>` sources): fetched every `BOT_FEED_URL_SECONDS`.
 - **The user's own agent**: its odds count for that user only. It sends them every `AGENT_ODDS_EVERY_SECONDS`
   (default 15).

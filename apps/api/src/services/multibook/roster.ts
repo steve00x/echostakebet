@@ -3,12 +3,12 @@
 // licenseStatus: 'listed' (on the regulator's current list), 'not_listed' or 'unknown'. Everything starts
 // as 'unknown': check the current BCLB list and set it in the admin page.
 // sources, tried in order: 'oddspapi' (needs ODDSPAPI_API_KEY), 'agent' (odds read by the user's own
-// agent on their computer), 'feed' (a JSON URL set by an admin).
+// agent on their computer), 'feed' (a JSON URL set by an admin), 'theoddsapi' (The Odds API, live feed only).
 import { all, run, type DB } from '../../db.ts';
 
 export type BookRole = 'betting' | 'reference';
 export type LicenseStatus = 'listed' | 'not_listed' | 'unknown';
-export type OddsSource = { type: 'oddspapi'; slug: string } | { type: 'agent' } | { type: 'feed'; url: string };
+export type OddsSource = { type: 'oddspapi'; slug: string } | { type: 'theoddsapi'; key: string } | { type: 'agent' } | { type: 'feed'; url: string };
 export interface Book { id: string; name: string; tier: number; role: BookRole; url: string; licenseStatus: LicenseStatus; sources: OddsSource[]; available: boolean }
 
 const op = (slug: string): OddsSource => ({ type: 'oddspapi', slug });

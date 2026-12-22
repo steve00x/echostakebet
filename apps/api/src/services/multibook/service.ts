@@ -30,6 +30,13 @@ export const botEnv = (env = process.env) => ({
     maxFixtures: Number(env.BOT_FEED_MAX_FIXTURES ?? 500),
     tournamentIds: (env.BOT_TOURNAMENT_IDS ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean),
     urlEveryMs: Number(env.BOT_FEED_URL_SECONDS ?? 10) * 1000,
+    theOddsApi: {
+      apiKey: env.THE_ODDS_API_KEY || null,
+      regions: env.BOT_TOA_REGIONS || 'uk,eu',
+      markets: env.BOT_TOA_MARKETS || 'h2h,spreads,totals',
+      sports: (env.BOT_TOA_SPORTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      creditsPerMinute: env.BOT_TOA_CREDITS_PER_MINUTE ? Number(env.BOT_TOA_CREDITS_PER_MINUTE) : null,
+    },
   } satisfies FeedConfig & { enabled: boolean },
 });
 export type BotEnv = ReturnType<typeof botEnv>;
@@ -133,7 +140,8 @@ export function userBooks(db: DB, userId: number, env: BotEnv): UserBook[] {
   const caps = agentCapabilities(db, userId);
   return listBooks(db).filter((b) => b.available).map((b) => {
     const m = mine.get(b.id);
-    const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id)));
+    const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey)
+      || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id)));
     return { ...b, enabled: b.role === 'reference' ? true : !!m?.enabled, stakeOverrideKes: (m?.stake_override as number | null) ?? null,
       canOdds, agentCanBet: b.role === 'betting' && caps.bets.includes(b.id), warning: b.role === 'betting' ? licenseWarning(b) : null };
   });
@@ -226,7 +234,7 @@ function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, b
 // ---- live surebets ---------------------------------------------------------------------
 export interface UserSurebet extends PricedSurebet { canBet: boolean; problems: string[]; bookNames: Record<string, string> }
 export interface SurebetList {
-  feed: Pick<FeedStatus, 'running' | 'oddspapi' | 'fixtures' | 'bookmakers' | 'avgAgeS' | 'avgRefreshS' | 'lastUpdateAt' | 'requestsPerMinute'>;
+  feed: { theOddsApi: boolean } & Pick<FeedStatus, 'running' | 'oddspapi' | 'fixtures' | 'bookmakers' | 'avgAgeS' | 'avgRefreshS' | 'lastUpdateAt' | 'requestsPerMinute'>;
   total: number; canBet: number; surebets: UserSurebet[]; generatedAt: number;
 }
 
@@ -295,7 +303,7 @@ function priceForUser(found: SurebetCandidate[], s: BotSettings, byId: Map<strin
   }).sort((a, b) => b.edgePct - a.edgePct);
   const st = feed.status(now);
   return {
-    feed: { running: st.running, oddspapi: st.oddspapi, fixtures: st.fixtures, bookmakers: st.bookmakers, avgAgeS: st.avgAgeS,
+    feed: { running: st.running, oddspapi: st.oddspapi, theOddsApi: st.theOddsApi.enabled, fixtures: st.fixtures, bookmakers: st.bookmakers, avgAgeS: st.avgAgeS,
       avgRefreshS: st.avgRefreshS, lastUpdateAt: st.lastUpdateAt, requestsPerMinute: st.requestsPerMinute },
     total: priced.length, canBet: priced.filter((p) => p.canBet).length, surebets: priced.slice(0, limit), generatedAt: now,
   };

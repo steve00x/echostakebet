@@ -6,13 +6,20 @@
 //    every 0.25 s, OddsPapi's limit). Matches that have a surebet right now, and matches about to kick off,
 //    are refreshed first. The budget is spread over what is left of the monthly quota (read from the free
 //    /v4/account call) unless BOT_FEED_REQUESTS_PER_MINUTE fixes it.
+//  - The Odds API (THE_ODDS_API_KEY): one call per league returns every bookmaker of the chosen regions.
+//    Leagues are refreshed stalest first (those with a surebet count four times as stale), within its
+//    own credit budget, spread over what is left of the month unless BOT_TOA_CREDITS_PER_MINUTE fixes it.
 //  - Admin JSON feeds (a bookmaker source `feed:<url>`), fetched every BOT_FEED_URL_SECONDS.
-// Bookmakers new to the site are added to the catalogue (tier 4) so users can choose them too.
+// The same match from different providers is joined by kick-off time and team names.
+// Bookmakers new to the site are added to the catalogue (tier 4) so users can choose them too. A provider's
+// bookmaker is never filed under a Kenyan roster bookmaker of the same name (an international site has
+// other prices) unless an admin lists it as one of that bookmaker's sources.
 import type { DB } from '../../db.ts';
 import { run } from '../../db.ts';
 import { listBooks, type Book } from './roster.ts';
 import { canonicalListSchema, fromCanonical, isExcluded, mergeFixtures, type Fixture } from './normalize.ts';
 import { OddsPapi, QuotaExceededError, oddspapiToCanonical, opReference } from './sources.ts';
+import { TheOddsApi, toaToCanonical, type ToaSport } from './theoddsapi.ts';
 import { findSurebets, type SurebetCandidate } from './surebets.ts';
 
 export interface FeedConfig {
@@ -30,7 +37,20 @@ export interface FeedConfig {
   now?: () => number;
   /** Tests only: no wait between calls. */
   minGapMs?: number;
+  theOddsApi?: {
+    apiKey: string | null; regions: string; markets: string;
+    /** Only these league keys, e.g. soccer_epl (empty = every active soccer league). */
+    sports: string[];
+    /** null = spread what is left of the month's credits. */
+    creditsPerMinute: number | null;
+    baseUrl?: string;
+  };
 }
+
+type Provider = 'oddspapi' | 'theoddsapi';
+// Same bookmaker, different key at a provider.
+const ALIASES: Record<Provider, Record<string, string>> = { oddspapi: {}, theoddsapi: { pinnacle: 'pinnacle', onexbet: '1xbet' } };
+const TOA_SPORTS_EVERY_MS = 6 * 3600e3;
 
 export const MAX_RPM = 240; // one /v4/odds call every 0.25 s
 const LIST_EVERY_MS = 15 * 60e3;
@@ -49,6 +69,10 @@ export interface FeedStatus {
   avgAgeS: number | null; avgRefreshS: number | null;
   lastUpdateAt: number | null; requests: number; urlFeeds: { bookId: string; ageS: number | null; error: string | null }[];
   lastError: string | null;
+  theOddsApi: {
+    enabled: boolean; leagues: number; leaguesRead: number; creditsPerMinute: number; creditsPerCall: number;
+    remaining: number | null; used: number | null; avgRefreshS: number | null; calls: number; lastError: string | null;
+  };
 }
 
 const isExchange = (bo: Record<string, any>) => {
@@ -85,6 +109,16 @@ export class LiveFeed {
   private lastUpdateAt: number | null = null;
   private lastError: string | null = null;
   private backoffUntil = 0;
+  // The Odds API
+  private toa: TheOddsApi | null;
+  private toaSports: { key: string; title: string; at: number; prevAt: number | null; hot: boolean }[] = [];
+  private toaSportsAt = 0;
+  private toaLists = new Map<string, Fixture[]>();
+  private toaCredits = 0;
+  private toaCreditsAt = 0;
+  private toaRate = 0;
+  private toaBackoffUntil = 0;
+  private toaError: string | null = null;
   running = false;
 
   constructor(db: DB, cfg: FeedConfig) {
@@ -93,6 +127,16 @@ export class LiveFeed {
     this.now = cfg.now ?? Date.now;
     this.api = cfg.apiKey ? new OddsPapi(cfg.apiKey, cfg.fetchImpl ?? fetch, cfg.baseUrl, cfg.minGapMs ?? null) : null;
     this.rpm = Math.min(MAX_RPM, cfg.requestsPerMinute ?? 0);
+    const t = cfg.theOddsApi;
+    this.toa = t?.apiKey ? new TheOddsApi(t.apiKey, cfg.fetchImpl ?? fetch, t.baseUrl) : null;
+    this.toaRate = t?.creditsPerMinute ?? 0;
+    this.toaCredits = this.toaCost(); // enough for the first call, which tells us what is left
+  }
+
+  private toaCost(): number {
+    const t = this.cfg.theOddsApi;
+    if (!t) return 0;
+    return Math.max(1, t.regions.split(',').filter(Boolean).length) * Math.max(1, t.markets.split(',').filter(Boolean).length);
   }
 
   start(): void {
@@ -134,7 +178,77 @@ export class LiveFeed {
         this.backoffUntil = now + 5000;
       }
     }
+    if (this.toa && now >= this.toaBackoffUntil) {
+      try {
+        if (now - this.toaSportsAt > TOA_SPORTS_EVERY_MS) await this.refreshToaSports(now);
+        else if (this.takeToa(now)) await this.pollToa(now);
+      } catch (e) {
+        this.toaError = (e as Error).message;
+        if (e instanceof QuotaExceededError) { this.toaRate = 0; this.toaCredits = 0; }
+        this.toaBackoffUntil = now + 5000;
+      }
+    }
     await this.pollUrls(now);
+  }
+
+  private takeToa(now: number): boolean {
+    const cost = this.toaCost();
+    if (this.toaCreditsAt) this.toaCredits = Math.min(Math.max(cost, this.toaRate / 4), this.toaCredits + ((now - this.toaCreditsAt) * this.toaRate) / 60e3);
+    this.toaCreditsAt = now;
+    if (this.toaCredits < cost) return false;
+    this.toaCredits -= cost;
+    return true;
+  }
+
+  /** The leagues to read. The sports list is free. */
+  private async refreshToaSports(now: number): Promise<void> {
+    this.toaSportsAt = now;
+    const want = new Set(this.cfg.theOddsApi!.sports);
+    const rows = await this.toa!.get<ToaSport[]>('/sports');
+    const prev = new Map(this.toaSports.map((x) => [x.key, x]));
+    this.toaSports = (Array.isArray(rows) ? rows : [])
+      .filter((x) => x.active && !x.has_outrights && x.key.startsWith('soccer_') && (!want.size || want.has(x.key)) && !isExcluded({ league: x.title }))
+      .map((x) => ({ key: x.key, title: x.title, at: prev.get(x.key)?.at ?? 0, prevAt: prev.get(x.key)?.prevAt ?? null, hot: prev.get(x.key)?.hot ?? false }));
+    const keep = new Set(this.toaSports.map((x) => x.key));
+    for (const k of this.toaLists.keys()) if (!keep.has(k)) { this.toaLists.delete(k); this.dirty = true; }
+  }
+
+  private async pollToa(now: number): Promise<void> {
+    let sport: (typeof this.toaSports)[number] | null = null;
+    let best = -1;
+    for (const x of this.toaSports) {
+      const score = !x.at ? 1e15 : (now - x.at) * (x.hot ? 4 : 1);
+      if (score > best) { best = score; sport = x; }
+    }
+    if (!sport) return;
+    const t = this.cfg.theOddsApi!;
+    const events = await this.toa!.get<unknown>(`/sports/${sport.key}/odds`, { regions: t.regions, markets: t.markets, oddsFormat: 'decimal', dateFormat: 'iso' });
+    const at = this.now();
+    const until = now + Math.min(240, Math.max(1, this.cfg.hours)) * 3600e3;
+    const merged = new Map<string, Fixture>();
+    for (const [key, book] of toaToCanonical(events)) {
+      const bookId = this.bookFor('theoddsapi', key, book.title, now);
+      if (!bookId) continue;
+      const list = book.fixtures.filter((f) => { const st = Date.parse(f.startTime); return st > now && st <= until; });
+      for (const f of fromCanonical(list, bookId, 'toa', at)) {
+        const cur = merged.get(f.key);
+        if (!cur) merged.set(f.key, f);
+        else cur.books[bookId] ??= f.books[bookId]!;
+      }
+    }
+    this.toaLists.set(sport.key, [...merged.values()]);
+    sport.prevAt = sport.at || null;
+    sport.at = at;
+    this.lastUpdateAt = at;
+    this.dirty = true;
+    this.toaError = null;
+    // Spread what is left of the month's credits (a tenth kept spare), unless the rate is fixed.
+    if (t.creditsPerMinute === null && this.toa!.remaining !== null) {
+      const d = new Date(now);
+      const minutes = Math.max(1, (Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - now) / 60e3);
+      this.toaRate = (this.toa!.remaining * 0.9) / minutes;
+    }
+    if (this.toa!.remaining !== null && this.toa!.remaining < this.toaCost()) this.toaRate = 0;
   }
 
   private catalogue(now: number): Book[] {
@@ -214,20 +328,33 @@ export class LiveFeed {
     return best;
   }
 
-  private bookFor(slug: string, now: number): string | null {
+  /** The site's bookmaker for a provider's key, adding it to the catalogue (tier 4) if new. */
+  private bookFor(provider: Provider, key: string, name: string | null, now: number): string | null {
+    const cacheKey = `${provider}:${key}`;
+    if (this.slugToBook.has(cacheKey)) return this.slugToBook.get(cacheKey)!;
     const books = this.catalogue(now);
-    if (this.slugToBook.has(slug)) return this.slugToBook.get(slug)!;
-    let id = books.find((b) => b.sources.some((s) => s.type === 'oddspapi' && s.slug === slug))?.id
-      ?? books.find((b) => b.id === bookIdFromSlug(slug))?.id ?? null;
+    const listed = (b: Book) => b.sources.some((s) => (s.type === 'oddspapi' && provider === 'oddspapi' && s.slug === key)
+      || (s.type === 'theoddsapi' && provider === 'theoddsapi' && s.key === key));
+    let id = ALIASES[provider][key] ?? books.find(listed)?.id ?? null;
     if (!id) {
-      id = bookIdFromSlug(slug);
-      run(this.db, "INSERT OR IGNORE INTO mb_books (id, name, tier, role, url, sources) VALUES (?, ?, 4, 'betting', '', ?)",
-        id, (this.bookNames.get(slug) ?? slug).slice(0, 60), JSON.stringify([{ type: 'oddspapi', slug }]));
+      const base = bookIdFromSlug(key);
+      const same = books.find((b) => b.id === base);
+      // A bookmaker another provider already added (tier 4) is the same brand: use it. A roster bookmaker
+      // (a Kenyan site) is not: keep the international one apart.
+      id = !same || same.tier === 4 ? base : `${base.slice(0, 25)}-intl`;
+      const source = provider === 'oddspapi' ? { type: 'oddspapi', slug: key } : { type: 'theoddsapi', key };
+      const row = books.find((b) => b.id === id);
+      if (!row) {
+        run(this.db, "INSERT OR IGNORE INTO mb_books (id, name, tier, role, url, sources) VALUES (?, ?, 4, 'betting', '', ?)",
+          id, (name ?? this.bookNames.get(key) ?? key).slice(0, 60), JSON.stringify([source]));
+      } else if (!listed(row)) {
+        run(this.db, 'UPDATE mb_books SET sources = ? WHERE id = ?', JSON.stringify([...row.sources, source]), id);
+      }
       this.catalogueAt = 0;
     }
     const book = this.catalogue(now).find((b) => b.id === id);
     const use = book && book.available ? id : null;
-    this.slugToBook.set(slug, use);
+    this.slugToBook.set(cacheKey, use);
     return use;
   }
 
@@ -242,7 +369,7 @@ export class LiveFeed {
     let fx: Fixture | null = null;
     for (const [slug, bo] of Object.entries<Record<string, any>>(resp.bookmakerOdds ?? {})) {
       if (isExchange(bo)) continue; // exchanges charge commission: their prices aren't comparable
-      const bookId = this.bookFor(slug, now);
+      const bookId = this.bookFor('oddspapi', slug, null, now);
       if (!bookId) continue;
       const canon = oddspapiToCanonical([resp], slug, ref);
       if (!canon.length) continue;
@@ -286,7 +413,8 @@ export class LiveFeed {
     if (this.built && (!this.dirty || now - this.built.builtAt < 1000)) return this.built;
     const refs = new Set(this.catalogue(now).filter((b) => b.role === 'reference').map((b) => b.id));
     const fromOp = [...this.entries.values()].map((e) => e.fx).filter((fx) => Date.parse(fx.startTime) > now);
-    const fixtures = mergeFixtures([fromOp, ...[...this.urlLists.values()].map((u) => u.list.filter((fx) => Date.parse(fx.startTime) > now))]);
+    const fromToa = [...this.toaLists.values()].flat().filter((fx) => Date.parse(fx.startTime) > now);
+    const fixtures = mergeFixtures([fromOp, fromToa, ...[...this.urlLists.values()].map((u) => u.list.filter((fx) => Date.parse(fx.startTime) > now))]);
     const sure = new Map<string, SurebetCandidate[]>();
     const cache = new Map<string, { sig: string; list: SurebetCandidate[] }>();
     for (const fx of fixtures) {
@@ -298,6 +426,8 @@ export class LiveFeed {
     }
     this.sureCache = cache;
     for (const e of this.entries.values()) e.hot = sure.has(e.fx.key);
+    const hotIds = new Set(fixtures.filter((f) => sure.has(f.key)).flatMap((f) => f.ids));
+    for (const x of this.toaSports) x.hot = (this.toaLists.get(x.key) ?? []).some((f) => f.ids.some((id) => hotIds.has(id)));
     this.built = { fixtures, byKey: new Map(fixtures.map((f) => [f.key, f])), sure, builtAt: now };
     this.dirty = false;
     return this.built;
@@ -325,6 +455,16 @@ export class LiveFeed {
       lastUpdateAt: this.lastUpdateAt, requests: this.api?.calls ?? 0,
       urlFeeds: [...this.urlLists.entries()].map(([k, u]) => ({ bookId: k.split(' ')[0]!, ageS: u.at ? Math.round((now - u.at) / 1000) : null, error: u.error })),
       lastError: this.lastError,
+      theOddsApi: (() => {
+        const read = this.toaSports.filter((x) => x.at);
+        const gaps = read.filter((x) => x.prevAt).map((x) => x.at - x.prevAt!);
+        return {
+          enabled: !!this.toa, leagues: this.toaSports.length, leaguesRead: read.length, creditsPerMinute: Math.round(this.toaRate * 10) / 10,
+          creditsPerCall: this.toaCost(), remaining: this.toa?.remaining ?? null, used: this.toa?.used ?? null,
+          avgRefreshS: gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length / 100) / 10 : null,
+          calls: this.toa?.calls ?? 0, lastError: this.toaError,
+        };
+      })(),
     };
   }
 }

@@ -216,7 +216,8 @@ const botCfg = botEnv();
 const liveFeed = botCfg.feed.enabled ? liveFeedFor(db, botCfg.feed) : null;
 if (liveFeed) {
   liveFeed.start();
-  console.log(`[bot] live odds feed started${botCfg.feed.apiKey ? ' (OddsPapi)' : ' (JSON feeds only: no ODDSPAPI_API_KEY)'}`);
+  const providers = [botCfg.feed.apiKey && 'OddsPapi', botCfg.feed.theOddsApi.apiKey && 'The Odds API'].filter(Boolean).join(' + ');
+  console.log(`[bot] live odds feed started (${providers || 'JSON feeds only: no ODDSPAPI_API_KEY or THE_ODDS_API_KEY'})`);
   const autoBet = () => { try { autoSurebetPass(db, botCfg, liveFeed); } catch (e) { console.error('[bot] auto-bet pass failed', e); } };
   backupTimers.push(setInterval(autoBet, 2000));
 }
