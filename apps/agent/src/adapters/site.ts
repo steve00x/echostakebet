@@ -55,7 +55,7 @@ export async function siteAdapter(id: string, cfg: SiteConfig, profilesDir: stri
     async placeBet(bet) {
       await page.goto(cfg.url, { waitUntil: 'domcontentloaded' });
       if (!(await page.locator(cfg.loggedIn).first().isVisible({ timeout: 8000 }).catch(() => false))) {
-        throw new Error(`not logged in to ${id}: run "npm run login -- ${id}" and log in yourself`);
+        throw new Error(`not logged in to ${id}: press "Log in" for it in Bet Bot (or run "npm run login -- ${id}") and log in yourself`);
       }
       await page.locator(cfg.search).first().fill(bet.home);
       await page.locator(cfg.searchResult).first().click({ timeout: 10_000 });
@@ -70,6 +70,26 @@ export async function siteAdapter(id: string, cfg: SiteConfig, profilesDir: stri
       await ok.waitFor({ timeout: 20_000 }).catch(() => { throw new Error('no confirmation from the bookmaker: check your account before retrying'); });
       const reference = cfg.reference ? (await ok.locator(cfg.reference).first().innerText().catch(() => '')).trim() : '';
       return reference ? { reference } : {};
+    },
+    async isLoggedIn(refresh) {
+      if (refresh || !page.url().startsWith('http')) await page.goto(cfg.url, { waitUntil: 'domcontentloaded' });
+      return page.locator(cfg.loggedIn).first().isVisible({ timeout: 8000 }).catch(() => false);
+    },
+    async openLogin(timeoutMs) {
+      // A separate tab in the same profile: a login there counts for the whole profile.
+      const tab = await context.newPage();
+      try {
+        await tab.goto(cfg.url, { waitUntil: 'domcontentloaded' });
+        await tab.bringToFront();
+        const until = Date.now() + timeoutMs;
+        while (Date.now() < until && !tab.isClosed()) {
+          if (await tab.locator(cfg.loggedIn).first().isVisible({ timeout: 1000 }).catch(() => false)) return true;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+        return false;
+      } finally {
+        if (!tab.isClosed()) await tab.close().catch(() => {});
+      }
     },
     close: () => context.close(),
   };

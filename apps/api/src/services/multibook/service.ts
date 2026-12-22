@@ -78,6 +78,9 @@ export const botSettingsSchema = z.object({
       maxPerHour: z.number().int().min(1).max(120), maxStakePerDayKes: z.number().int().min(0).max(10_000_000),
     }),
   }),
+  /** Keeping the agent's bookmaker logins alive: it refreshes each site every `everyMinutes` and reports
+   *  whether the user is still logged in; `alert` sends a notice (and Telegram message) when a login is lost. */
+  session: z.object({ keepAlive: z.boolean(), everyMinutes: z.number().int().min(2).max(60), alert: z.boolean() }),
 });
 export type BotSettings = z.infer<typeof botSettingsSchema>;
 
@@ -95,6 +98,7 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
     minEdgePct: 0.2, maxEdgePct: 15, scope: 'all', maxLegAgeS: 120, totalStakeKes: 1000, countTax: true,
     marketTypes: [...SUREBET_TYPES], auto: { enabled: false, minEdgePct: 1, maxPerHour: 10, maxStakePerDayKes: 10_000 },
   },
+  session: { keepAlive: true, everyMinutes: 10, alert: true },
 };
 
 function deepMerge<T>(base: T, patch: unknown): T {
@@ -128,7 +132,13 @@ export function updateBotSettings(db: DB, userId: number, patch: unknown, now = 
 }
 
 // ---- bookmakers per user ---------------------------------------------------------------
-export interface UserBook extends Book { enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null }
+/** in: the agent saw the user logged in; out: logged out; offline: no agent online; unknown: not checked yet.
+ *  null: the user's agent cannot bet at this bookmaker, so there is no login to keep. */
+export type LoginState = 'in' | 'out' | 'offline' | 'unknown';
+export interface UserBook extends Book {
+  enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null;
+  login: LoginState | null; loginCheckedAt: number | null; loginRequested: boolean;
+}
 
 export function agentCapabilities(db: DB, userId: number): { odds: string[]; bets: string[]; lastSeen: number | null } {
   const rows = all(db, 'SELECT capabilities, last_seen FROM mb_agents WHERE user_id = ? AND revoked_at IS NULL', userId);
@@ -144,16 +154,26 @@ export function agentCapabilities(db: DB, userId: number): { odds: string[]; bet
   return { odds: [...odds], bets: [...bets], lastSeen };
 }
 
-export function userBooks(db: DB, userId: number, env: BotEnv): UserBook[] {
+const AGENT_ONLINE_MS = 120_000;
+/** How long a "log in" request from the app waits for the agent to open the login window and the user to log in. */
+const LOGIN_REQUEST_MS = 15 * 60_000;
+
+export function userBooks(db: DB, userId: number, env: BotEnv, now = Date.now()): UserBook[] {
   ensureRoster(db);
   const mine = new Map(all(db, 'SELECT * FROM mb_user_books WHERE user_id = ?', userId).map((r) => [String(r.book_id), r]));
   const caps = agentCapabilities(db, userId);
+  const online = caps.lastSeen !== null && now - caps.lastSeen < AGENT_ONLINE_MS;
+  const logins = new Map(all(db, 'SELECT * FROM mb_logins WHERE user_id = ?', userId).map((r) => [String(r.book_id), r]));
   return listBooks(db).filter((b) => b.available).map((b) => {
     const m = mine.get(b.id);
     const canOdds = b.sources.some((s) => (s.type === 'oddspapi' && !!env.oddspapiKey) || (s.type === 'theoddsapi' && !!env.feed.theOddsApi.apiKey) || (s.type === 'reader' && env.feed.enabled)
       || s.type === 'feed' || (s.type === 'agent' && caps.odds.includes(b.id)));
+    const agentCanBet = b.role === 'betting' && caps.bets.includes(b.id);
+    const l = logins.get(b.id);
     return { ...b, enabled: b.role === 'reference' ? true : !!m?.enabled, stakeOverrideKes: (m?.stake_override as number | null) ?? null,
-      canOdds, agentCanBet: b.role === 'betting' && caps.bets.includes(b.id), warning: b.role === 'betting' ? licenseWarning(b) : null };
+      canOdds, agentCanBet, warning: b.role === 'betting' ? licenseWarning(b) : null,
+      login: !agentCanBet ? null : !online ? 'offline' : ((l?.status as LoginState | undefined) ?? 'unknown'),
+      loginCheckedAt: l ? Number(l.checked_at) : null, loginRequested: !!l?.login_requested_at && now - Number(l.login_requested_at) < LOGIN_REQUEST_MS };
   });
 }
 
@@ -233,6 +253,7 @@ function startBatch(db: DB, userId: number, books: UserBook[], s: BotSettings, b
       if (!book || book.role !== 'betting') return 'not a betting bookmaker';
       if (!book.enabled) return 'bookmaker switched off';
       if (!s.dryRun && !book.agentCanBet) return 'your agent cannot place bets here yet';
+      if (!s.dryRun && book.login === 'out') return `logged out of ${book.name}: log in again (Bet Bot → Bookmakers → Log in)`;
       return null;
     },
   }, now);
@@ -435,6 +456,66 @@ export function agentClaim(db: DB, userId: number, env: BotEnv, now = Date.now()
 
 export function agentReport(db: DB, userId: number, betId: number, r: ReportInput, now = Date.now()): boolean {
   return report(db, userId, betId, r, now, (id) => batchDone(db, id));
+}
+
+// ---- keeping bookmaker logins alive ------------------------------------------------------------
+/** What the agent should do besides bets: refresh logins every N minutes (0 = only check now and then),
+ *  and open the login window for these bookmakers (asked from the app or Telegram). */
+export function agentWork(db: DB, userId: number, now = Date.now()) {
+  const s = getBotSettings(db, userId);
+  const asked = all(db, 'SELECT book_id FROM mb_logins WHERE user_id = ? AND login_requested_at > ?', userId, now - LOGIN_REQUEST_MS);
+  return { keepAliveMinutes: s.session.keepAlive ? s.session.everyMinutes : 0, loginRequests: asked.map((r) => String(r.book_id)) };
+}
+
+type LoginHook = (db: DB, userId: number, bookId: string, name: string, change: 'lost' | 'back') => void;
+const loginHooks: LoginHook[] = [];
+/** Called when a login is lost, and when the user is logged in again after that or after asking to log in (Telegram registers one). */
+export function onLoginChange(fn: LoginHook): void { loginHooks.push(fn); }
+const runLoginHooks = (...a: Parameters<LoginHook>) => {
+  for (const fn of loginHooks) {
+    try { fn(...a); } catch (e) { console.error('[bot] login hook failed', e); }
+  }
+};
+
+/** The agent's login check: true = logged in. Alerts once per lost login. */
+export function agentLogins(db: DB, userId: number, logins: Record<string, boolean>, now = Date.now()): void {
+  const books = new Map(listBooks(db).map((b) => [b.id, b]));
+  const s = getBotSettings(db, userId);
+  for (const [bookId, ok] of Object.entries(logins)) {
+    const book = books.get(bookId);
+    if (!book || book.role !== 'betting') continue;
+    const prev = one(db, 'SELECT status, alerted, login_requested_at FROM mb_logins WHERE user_id = ? AND book_id = ?', userId, bookId);
+    if (ok) {
+      run(db, `INSERT INTO mb_logins (user_id, book_id, status, checked_at, alerted, login_requested_at) VALUES (?, ?, 'in', ?, 0, NULL)
+        ON CONFLICT(user_id, book_id) DO UPDATE SET status = 'in', checked_at = excluded.checked_at, alerted = 0, login_requested_at = NULL`, userId, bookId, now);
+      if (prev?.status === 'out' || prev?.login_requested_at) {
+        notify(db, userId, { kind: 'system', title: `Logged in to ${book.name}`, body: 'Bet Bot can place bets there.', link: '/bot?tab=books', event: 'bot_login' });
+        runLoginHooks(db, userId, bookId, book.name, 'back');
+      }
+      continue;
+    }
+    run(db, `INSERT INTO mb_logins (user_id, book_id, status, checked_at) VALUES (?, ?, 'out', ?)
+      ON CONFLICT(user_id, book_id) DO UPDATE SET status = 'out', checked_at = excluded.checked_at`, userId, bookId, now);
+    if (prev?.alerted || !s.session.alert) continue;
+    run(db, 'UPDATE mb_logins SET alerted = 1 WHERE user_id = ? AND book_id = ?', userId, bookId);
+    notify(db, userId, {
+      kind: 'system', title: `Logged out of ${book.name}`,
+      body: `Bets at ${book.name} are paused. Open Bet Bot → Bookmakers and press "Log in": the login window opens on the computer running your agent.`,
+      link: '/bot?tab=books', event: 'bot_login',
+    });
+    runLoginHooks(db, userId, bookId, book.name, 'lost');
+  }
+}
+
+/** "Log in" from the app or Telegram: the user's agent opens the bookmaker's login window on its computer. */
+export function requestLogin(db: DB, userId: number, bookId: string, env: BotEnv, now = Date.now()): { name: string } {
+  const book = userBooks(db, userId, env, now).find((b) => b.id === bookId);
+  if (!book || book.role !== 'betting') throw notFound('Unknown bookmaker');
+  if (!book.agentCanBet) throw badRequest('NO_AGENT_BOOK', `Your agent is not set up for ${book.name}. Add it to AGENT_BOOKS on the agent's computer first.`);
+  if (book.login === 'offline') throw badRequest('AGENT_OFFLINE', 'Your agent is offline. Start it on your computer, then try again.');
+  run(db, `INSERT INTO mb_logins (user_id, book_id, status, checked_at, login_requested_at) VALUES (?, ?, 'unknown', ?, ?)
+    ON CONFLICT(user_id, book_id) DO UPDATE SET login_requested_at = excluded.login_requested_at`, userId, bookId, now, now);
+  return { name: book.name };
 }
 
 // ---- Telegram linking ------------------------------------------------------------------

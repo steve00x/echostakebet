@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import type { Adapter, Bet, CanonicalFixture } from '../types.ts';
 
-export function mockAdapter(id: string, oddsFile?: string, opts: { fail?: (b: Bet) => string | null } = {}): Adapter {
+export function mockAdapter(id: string, oddsFile?: string, opts: { fail?: (b: Bet) => string | null; loggedIn?: () => boolean } = {}): Adapter {
   return {
     id,
     readOdds: async () => {
@@ -16,5 +16,7 @@ export function mockAdapter(id: string, oddsFile?: string, opts: { fail?: (b: Be
       console.log(`[mock:${id}] would place KES ${bet.stake} on ${bet.home} v ${bet.away} ${bet.marketType} ${bet.outcome} @ ${bet.odds}`);
       return { reference: `mock-${bet.betId}` };
     },
+    isLoggedIn: async () => opts.loggedIn?.() ?? true,
+    openLogin: async () => true,
   };
 }

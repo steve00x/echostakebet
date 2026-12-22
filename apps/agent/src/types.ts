@@ -13,5 +13,10 @@ export interface Adapter {
   readOdds?(): Promise<CanonicalFixture[]>;
   /** Places one bet. Must refuse (throw) when the price is below bet.minOdds. Returns a reference if the site shows one. */
   placeBet?(bet: Bet): Promise<{ reference?: string }>;
+  /** Is the user still logged in? With refresh, the page is reloaded first, which also keeps the login alive. */
+  isLoggedIn?(refresh: boolean): Promise<boolean>;
+  /** Opens the bookmaker's site in a window on this computer for the user to log in by hand; resolves true
+   *  once they are logged in, false if they don't within timeoutMs. The agent never types passwords. */
+  openLogin?(timeoutMs: number): Promise<boolean>;
   close?(): Promise<void>;
 }

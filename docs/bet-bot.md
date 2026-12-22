@@ -189,6 +189,24 @@ placed.
 The agent never types passwords, and never tries to get past logins, CAPTCHAs or bot protection. If a site
 asks for any of those, the bet fails with a message. Respect each bookmaker's terms of use.
 
+### Staying logged in
+
+Each bookmaker's login lives in the agent's browser profile (`profiles/<book>`), so it survives restarts.
+
+- **Keep-alive** (Bet Bot → Settings → Stay logged in, on by default): every 10 minutes (2–60) the agent
+  reloads each bookmaker's page, which keeps the login from timing out. It also checks that the user is still
+  logged in and reports it. With keep-alive off, it only checks every 30 minutes.
+- **Status:** each bookmaker card shows 🟢 logged in, 🔴 logged out, ⚪ agent offline or "not checked yet".
+- **Logged out:**
+  - Live bets at that bookmaker are refused, and so is the rest of any surebet they belong to.
+  - The user gets one notice on the site and one Telegram message with an "Open login window" button.
+- **Logging in again from the app:** "Log in" on the bookmaker card, the banner at the top of Bet Bot, the
+  Telegram button or `/login <book>`. The agent opens that bookmaker in a new window on its computer within a
+  few seconds. The user logs in there, by hand, and the agent sees it, closes the window, reports 🟢, and betting
+  carries on. The window waits up to 10 minutes. `/logins` on Telegram lists every login.
+- `npm run login -- <book>` still works for the first login. Logging in needs someone at the agent's computer:
+  passwords and SMS codes are never sent to the site and never typed by the agent.
+
 ## Telegram
 
 Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`. Each user links their chat from Bet Bot → Settings →
@@ -196,6 +214,7 @@ Telegram (a 6-digit code, valid 10 minutes, sent as `/link <code>`). Commands:
 
 - `/scan`, `/golive` (confirm button)
 - `/books` (on/off buttons), `/mode`, `/stake <book> <KES|default>`
+- `/logins` (login status per bookmaker), `/login <book>` (opens its login window on the agent's computer)
 - `/dryrun on|off`, `/status`, `/unlink`
 
 Unlinked chats can only link.

@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import { betLabel } from './execution.ts';
 import { MODES, toBets } from './strategy.ts';
 import {
-  batchSummary, chatForUser, formatSummary, getBotSettings, goLive, onBatchDone, previewGoLive, scan, setUserBook,
+  batchSummary, chatForUser, formatSummary, getBotSettings, goLive, onBatchDone, onLoginChange, previewGoLive, requestLogin, scan, setUserBook,
   unlinkTelegram, updateBotSettings, useLinkCode, userBooks, userForChat, userSurebets, betSurebets, type BotEnv,
 } from './service.ts';
 import { liveFeedFor } from './livefeed.ts';
@@ -42,6 +42,8 @@ const HELP = `Bet Bot commands
 /scan – find bets with your bookmakers and mode
 /golive – run the last scan (asks to confirm)
 /books – turn your bookmakers on/off
+/logins – are you still logged in at each bookmaker?
+/login <book> – open that bookmaker's login window on your agent's computer
 /mode banker|arb|value
 /stake <book> <KES|default>
 /dryrun on|off – off places real bets through your agent
@@ -60,6 +62,22 @@ export class BotTelegram {
     this.api = api;
     this.env = env;
     this.site = site;
+  }
+
+  /** Tells the owner when their agent finds them logged out of a bookmaker, with a button to log in again. */
+  followLogins(): void {
+    onLoginChange((db, userId, bookId, name, change) => {
+      const chat = chatForUser(db, userId);
+      if (!chat) return;
+      if (change === 'back') { void this.api.sendMessage(chat, `🟢 Logged in to ${name}. Bets there can go ahead.`).catch(() => {}); return; }
+      void this.api.sendMessage(chat, `🔴 Logged out of ${name}. Bets there are paused until you log in again.`,
+        { reply_markup: { inline_keyboard: [[{ text: `🔑 Open ${name} login window`, callback_data: `login:${bookId}` }]] } }).catch(() => {});
+    });
+  }
+
+  private openLogin(userId: number, bookId: string): string {
+    const r = requestLogin(this.db, userId, bookId, this.env);
+    return `🔑 The ${r.name} login window is opening on the computer running your agent. Log in there; I'll confirm here when it's done.`;
   }
 
   /** Sends each finished batch's summary to the owner's linked chat. */
@@ -125,6 +143,19 @@ export class BotTelegram {
         const n = updateBotSettings(this.db, userId, { surebets: { auto: { enabled: on } } });
         const a = n.surebets.auto;
         await this.send(chatId, on ? `Auto-bet ON: surebets from ${a.minEdgePct}%${n.surebets.countTax && (n.tax.whtRate || n.tax.exciseRate) ? ' after tax' : ''}, at most ${a.maxPerHour}/hour and KES ${a.maxStakePerDayKes}/day.${n.dryRun ? ' Dry run: nothing is sent.' : ''}` : 'Auto-bet OFF.');
+        return;
+      }
+      case '/logins': {
+        const ICON: Record<string, string> = { in: '🟢 logged in', out: '🔴 logged out', offline: '⚪ agent offline', unknown: '… not checked yet' };
+        const rows = userBooks(this.db, userId, this.env).filter((b) => b.login !== null).map((b) => `${b.name}: ${ICON[b.login!]}`);
+        await this.send(chatId, rows.length ? rows.join('\n') : 'Your agent cannot bet anywhere yet, so there are no logins to keep.');
+        return;
+      }
+      case '/login': {
+        const want = (args[0] ?? '').toLowerCase();
+        const book = userBooks(this.db, userId, this.env).find((b) => b.id === want || b.name.toLowerCase() === want);
+        if (!book) { await this.send(chatId, 'Usage: /login <bookmaker>, e.g. /login betika'); return; }
+        await this.send(chatId, this.openLogin(userId, book.id));
         return;
       }
       case '/books': await this.send(chatId, 'Tap to turn a bookmaker on or off.', { reply_markup: this.booksKeyboard(userId) }); return;
@@ -197,6 +228,13 @@ export class BotTelegram {
         if (r.warning) await this.send(chatId, `⚠️ ${r.warning}`);
         return;
       }
+      if (kind === 'login') {
+        if (q.message) await this.api.editMessageReplyMarkup(chatId, q.message.message_id, { inline_keyboard: [] }).catch(() => {});
+        const text = this.openLogin(userId, arg);
+        await this.api.answerCallbackQuery(q.id, 'Opening…');
+        await this.send(chatId, text);
+        return;
+      }
       if (kind === 'sure') {
         if (q.message) await this.api.editMessageReplyMarkup(chatId, q.message.message_id, { inline_keyboard: [] }).catch(() => {});
         const keys = this.lastSure.get(userId) ?? [];
@@ -232,6 +270,7 @@ export function startTelegram(db: DB, env: BotEnv, site: string): { stop(): void
   const api = telegramHttp(env.telegramToken);
   const bot = new BotTelegram(db, api, env, site);
   bot.followBatches();
+  bot.followLogins();
   let stopped = false;
   let offset = 0;
   void (async () => {

@@ -13,8 +13,10 @@ type Mode = 'banker' | 'arb' | 'value';
 interface Book {
   id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string;
   enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null;
+  login: 'in' | 'out' | 'offline' | 'unknown' | null; loginCheckedAt: number | null; loginRequested: boolean;
 }
 interface Settings {
+  session: { keepAlive: boolean; everyMinutes: number; alert: boolean };
   mode: Mode; dryRun: boolean; defaultStakeKes: number; maxBetsPerBatch: number; maxConsecutiveErrors: number;
   tax: { whtRate: number; exciseRate: number };
   strategies: {
@@ -99,6 +101,19 @@ async function toggleBook(b: Book) {
     const r = await put<{ enabled: boolean; warning: string | null }>(`/bot/books/${b.id}`, { enabled: !b.enabled });
     b.enabled = r.enabled;
     if (r.warning) ui.toast(r.warning, 'info');
+  } catch (e) {
+    ui.toast(msg(e), 'error');
+  }
+}
+const LOGIN: Record<string, [string, string]> = {
+  in: ['ok', '🟢 Logged in'], out: ['warn', '🔴 Logged out'], offline: ['off', '⚪ Agent offline'], unknown: ['off', '… Login not checked yet'],
+};
+const loggedOut = computed(() => (data.value?.books ?? []).filter((b) => b.enabled && b.login === 'out'));
+async function logIn(b: Book) {
+  try {
+    const r = await post<{ message: string }>(`/bot/books/${b.id}/login`, {});
+    b.loginRequested = true;
+    ui.toast(r.message, 'info');
   } catch (e) {
     ui.toast(msg(e), 'error');
   }
@@ -273,7 +288,8 @@ const outcomeName = (x: Surebet, o: string) => ({ '1': x.home, x: t('Draw'), '2'
 // ---- settings ----
 const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3, whtPct: 20, excisePct: 0,
   bankerProb: 75, bankerMin: 1.15, bankerMax: 1.33, arbEdge: 1, arbStake: 1000, arbTax: true,
-  refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true });
+  refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true,
+  keepAlive: true, keepEvery: 10, loginAlert: true });
 watch(data, (d) => {
   if (!d) return;
   const s = d.settings;
@@ -281,7 +297,8 @@ watch(data, (d) => {
     whtPct: Math.round(s.tax.whtRate * 100), excisePct: Math.round(s.tax.exciseRate * 1000) / 10,
     bankerProb: Math.round(s.strategies.banker.minImpliedProb * 100), bankerMin: s.strategies.banker.minOdds, bankerMax: s.strategies.banker.maxOdds,
     arbEdge: s.strategies.arb.minEdgePct, arbStake: s.strategies.arb.totalStakeKes, arbTax: s.strategies.arb.applyTax,
-    refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax });
+    refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax,
+    keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert });
 });
 async function saveSettings(patch: Record<string, unknown>) {
   try {
@@ -302,6 +319,7 @@ async function saveForm() {
       arb: { minEdgePct: form.arbEdge, totalStakeKes: form.arbStake, applyTax: form.arbTax },
       value: { referenceMode: form.refMode, minEvPct: form.minEv, fallbackExtraEvPct: form.fallbackExtra, applyTax: form.valueTax },
     },
+    session: { keepAlive: form.keepAlive, everyMinutes: form.keepEvery, alert: form.loginAlert },
   });
   if (ok) ui.toast(t('Settings saved'), 'success');
 }
@@ -359,6 +377,8 @@ onMounted(() => {
   void load();
   timer = setInterval(() => {
     if (tab.value === 'batches' && batches.value?.some((b) => b.status === 'running')) void loadBatches();
+    // While a login window is open, or someone is logged out, keep the bookmakers' login status current.
+    if (document.visibilityState === 'visible' && (data.value?.books.some((b) => b.loginRequested) || loggedOut.value.length)) void load();
   }, 5000);
   sureTimer = setInterval(() => {
     if (tab.value === 'surebets' && !paused.value && document.visibilityState === 'visible') void loadSure();
@@ -379,6 +399,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
     <template v-else-if="!data"><SkeletonBlock :height="56" /><SkeletonBlock :height="320" /></template>
     <template v-else>
       <div v-if="!data.enabled" class="alert alert-warn">{{ $t('Bet Bot is switched off on this site right now.') }}</div>
+      <div v-for="b in loggedOut" :key="'lo' + b.id" class="alert alert-warn small login-alert">
+        <span>{{ b.loginRequested ? $t('Log in to {name} in the window that opened on your agent\'s computer.', { name: b.name })
+          : $t('Logged out of {name}: bets there are paused.', { name: b.name }) }}</span>
+        <button v-if="!b.loginRequested" class="btn btn-sm btn-gold" @click="logIn(b)">{{ $t('Log in') }}</button>
+      </div>
       <div class="status card card-pad">
         <span class="chip" :class="data.settings.dryRun ? 'dry' : 'live'">{{ data.settings.dryRun ? $t('🧪 Dry run') : $t('🚀 Live') }}</span>
         <span>{{ $t('Mode') }}: <b>{{ data.settings.mode }}</b></span>
@@ -497,6 +522,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
                 <span class="tag" :class="b.canOdds ? 'ok' : 'off'">{{ b.canOdds ? $t('Odds ✓') : $t('No odds yet') }}</span>
                 <span class="tag" :class="b.agentCanBet ? 'ok' : 'off'">{{ b.agentCanBet ? $t('Agent can bet') : $t('No bet adapter') }}</span>
                 <span class="tag" :class="b.licenseStatus === 'listed' ? 'ok' : 'warn'">{{ $t(LICENCE[b.licenseStatus] ?? b.licenseStatus) }}</span>
+                <span v-if="b.login" class="tag" :class="LOGIN[b.login]![0]" :title="b.loginCheckedAt ? $t('Checked {when}', { when: ago(b.loginCheckedAt) }) : ''">{{ $t(LOGIN[b.login]![1]) }}</span>
+              </div>
+              <div v-if="b.login && b.login !== 'offline'" class="login small">
+                <span v-if="b.loginRequested" class="muted">{{ $t('Login window open on your agent\'s computer…') }}</span>
+                <button v-else class="btn btn-sm" :class="b.login === 'out' ? 'btn-gold' : 'btn-ghost'" @click="logIn(b)">{{ b.login === 'out' ? $t('Log in') : $t('Open login window') }}</button>
               </div>
               <label v-if="b.enabled" class="stake small">
                 {{ $t('Stake KES') }}
@@ -611,6 +641,14 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('Tax on winnings % (0 = none)') }}<input v-model.number="form.whtPct" class="input" type="number" min="0" max="50" /></label>
             <label>{{ $t('Tax on stake % (0 = none)') }}<input v-model.number="form.excisePct" class="input" type="number" min="0" max="50" step="0.5" /></label>
           </div>
+          <h2>{{ $t('Stay logged in') }}</h2>
+          <div class="row"><div><b>{{ $t('Keep my bookmaker logins alive') }}</b><div class="muted small">{{ $t('Your agent refreshes each bookmaker\'s page now and then so you stay logged in, and checks that you are.') }}</div></div>
+            <label class="switch"><input v-model="form.keepAlive" type="checkbox" /><span /></label></div>
+          <div class="grid">
+            <label>{{ $t('Refresh every (minutes)') }}<input v-model.number="form.keepEvery" class="input" type="number" min="2" max="60" :disabled="!form.keepAlive" /></label>
+            <label class="check"><input v-model="form.loginAlert" type="checkbox" /> {{ $t('Tell me when I\'m logged out (here and on Telegram)') }}</label>
+          </div>
+          <p class="muted small">{{ $t('If a bookmaker logs you out, bets there pause. Press "Log in" on the Bookmakers tab: the login window opens on the computer running your agent, you log in there, and betting carries on. Your password is never sent to this site.') }}</p>
           <h2>{{ $t('Value') }}</h2>
           <div class="grid">
             <label>{{ $t('References') }}
@@ -697,6 +735,8 @@ h2 { font-size: var(--fs-md); margin: 16px 0 8px; }
 .tag.ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
 .tag.off { color: var(--faint); }
 .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.login { margin-top: 8px; }
+.login-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stake { display: flex; align-items: center; gap: 8px; }
 .stake .input { width: 110px; }
 .modes { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; margin-bottom: 12px; }

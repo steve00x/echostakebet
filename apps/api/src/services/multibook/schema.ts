@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS mb_telegram (
 CREATE TABLE IF NOT EXISTS mb_sure_auto (
   user_id INTEGER NOT NULL REFERENCES users(id), sure_key TEXT NOT NULL, stake INTEGER NOT NULL,
   created_at INTEGER NOT NULL, PRIMARY KEY (user_id, sure_key));
+CREATE TABLE IF NOT EXISTS mb_logins (
+  user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER NOT NULL,
+  alerted INTEGER NOT NULL DEFAULT 0, login_requested_at INTEGER, PRIMARY KEY (user_id, book_id));
 CREATE TABLE IF NOT EXISTS mb_link_codes (
   code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
 `);

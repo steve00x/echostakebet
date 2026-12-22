@@ -12,7 +12,7 @@ import { ensureRoster, listBooks } from '../services/multibook/roster.ts';
 import { canonicalListSchema } from '../services/multibook/normalize.ts';
 import { saveAgentOdds } from '../services/multibook/sources.ts';
 import {
-  agentClaim, agentFromToken, agentReport, batchSummary, botEnv, cancelBatch, chatForUser, createAgentToken, createLinkCode,
+  agentClaim, agentFromToken, agentLogins, agentWork, requestLogin, agentReport, batchSummary, botEnv, cancelBatch, chatForUser, createAgentToken, createLinkCode,
   getBotSettings, goLive, batchDone, listAgents, listBatches, previewGoLive, revokeAgent, scan, setAgentCapabilities,
   setUserBook, unlinkTelegram, updateBotSettings, userBooks, userSurebets, betSurebets, type BotEnv,
 } from '../services/multibook/service.ts';
@@ -52,6 +52,11 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const userId = await requireUser(req);
     const body = parse(z.object({ enabled: z.boolean().optional(), stakeOverrideKes: z.number().int().nullable().optional() }), req.body);
     return setUserBook(db, userId, parse(bookParam, req.params).id, body);
+  });
+  app.post('/bot/books/:id/login', limited(10), async (req) => {
+    const userId = await requireUser(req);
+    const r = requestLogin(db, userId, parse(bookParam, req.params).id, env);
+    return { ok: true, message: `The ${r.name} login window is opening on the computer running your agent. Log in there; this page updates when it's done.` };
   });
   app.post('/bot/scan', limited(6), async (req) => scan(db, await requireUser(req), env));
   app.get('/bot/scans/:id/preview', async (req) => ({ preview: previewGoLive(db, await requireUser(req), parse(id, req.params).id, env) }));
@@ -107,7 +112,7 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const caps = parse(z.object({ odds: bookIds, bets: bookIds, version: z.string().max(20).optional() }), req.body);
     const known = new Set(listBooks(db).filter((b) => b.role === 'betting').map((b) => b.id));
     setAgentCapabilities(db, a.agentId, { odds: caps.odds.filter((b) => known.has(b)), bets: caps.bets.filter((b) => known.has(b)), version: caps.version });
-    return { ok: true, enabled: getSettings(db).botEnabled, books: userBooks(db, a.userId, env).filter((b) => b.enabled && b.role === 'betting').map((b) => b.id) };
+    return { ok: true, work: agentWork(db, a.userId), enabled: getSettings(db).botEnabled, books: userBooks(db, a.userId, env).filter((b) => b.enabled && b.role === 'betting').map((b) => b.id) };
   });
   app.post('/bot/agent/odds', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
     const a = agent(req);
@@ -116,7 +121,16 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     saveAgentOdds(db, a.userId, body.bookId, body.fixtures);
     return { ok: true, fixtures: body.fixtures.length };
   });
-  app.post('/bot/agent/claim', async (req) => ({ bet: agentClaim(db, agent(req).userId, env) }));
+  app.post('/bot/agent/claim', async (req) => {
+    const a = agent(req);
+    return { bet: agentClaim(db, a.userId, env), work: agentWork(db, a.userId) };
+  });
+  app.post('/bot/agent/logins', async (req) => {
+    const a = agent(req);
+    const body = parse(z.object({ logins: z.record(z.string().max(30), z.boolean()) }), req.body);
+    agentLogins(db, a.userId, body.logins);
+    return { ok: true, work: agentWork(db, a.userId) };
+  });
   app.post('/bot/agent/report', async (req) => {
     const a = agent(req);
     const r = parse(z.object({ betId: z.number().int().positive(), status: z.enum(['placed', 'error']), detail: z.string().max(300).optional() }), req.body);
