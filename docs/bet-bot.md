@@ -39,10 +39,11 @@ bookmakers, adds up to less than 100%, so the right stakes return the same whate
   - Exchanges (Betfair Exchange, Polymarket, Kalshi…) are skipped: their commission makes the prices not comparable.
 - **The Odds API** (`THE_ODDS_API_KEY`, optional): a second provider of international prices.
   - One call per league returns every bookmaker of `BOT_TOA_REGIONS` (default `uk,eu`) for all its upcoming matches.
-  - Each call costs regions × markets credits (6 with the defaults).
+  - Each call costs regions × markets credits (2 with the defaults: `uk,eu` and match result only).
   - Leagues are refreshed stalest first; leagues with a surebet count four times as stale.
   - Credits are spread over what is left of the month unless `BOT_TOA_CREDITS_PER_MINUTE` fixes the rate.
-  - Markets: match result, Asian handicap (`spreads`) and totals.
+  - Markets: match result by default. Asian handicap (`spreads`) and totals can be added in `BOT_TOA_MARKETS`, but
+    its docs say those are mainly for US sports, so for soccer they mostly cost credits for nothing.
   - Its matches are joined with OddsPapi's by kick-off time and team names. Where both providers carry the same
     bookmaker, the OddsPapi price is used.
   - It helps with international breadth, a second opinion and a backup. As far as we know it carries no Kenyan

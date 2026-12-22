@@ -33,7 +33,7 @@ export const botEnv = (env = process.env) => ({
     theOddsApi: {
       apiKey: env.THE_ODDS_API_KEY || null,
       regions: env.BOT_TOA_REGIONS || 'uk,eu',
-      markets: env.BOT_TOA_MARKETS || 'h2h,spreads,totals',
+      markets: env.BOT_TOA_MARKETS || 'h2h',
       sports: (env.BOT_TOA_SPORTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
       creditsPerMinute: env.BOT_TOA_CREDITS_PER_MINUTE ? Number(env.BOT_TOA_CREDITS_PER_MINUTE) : null,
     },

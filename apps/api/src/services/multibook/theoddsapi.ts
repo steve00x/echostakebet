@@ -1,6 +1,7 @@
 // The Odds API (the-odds-api.com, v4): a second source of international prices for the live feed.
 // One call returns every bookmaker of the chosen regions for every upcoming match of one league, and
-// costs (markets × regions) credits of the monthly quota. The sports list is free.
+// costs (markets × regions) credits of the monthly quota. The sports list is free. For soccer, handicap and
+// totals are rarely offered ("mainly available for US sports"), so only match result is asked for by default.
 //   GET /v4/sports                                  → [{ key, group, title, active, has_outrights }]
 //   GET /v4/sports/{sport}/odds?regions&markets&oddsFormat=decimal&dateFormat=iso
 //     → [{ id, sport_key, sport_title, commence_time, home_team, away_team,
@@ -40,7 +41,8 @@ export class TheOddsApi {
       if (used !== null && used !== '') this.used = Number(used);
       const text = await resp.text();
       if (resp.ok) return JSON.parse(text) as T;
-      if (/OUT_OF_USAGE_CREDITS|quota/i.test(text)) throw new QuotaExceededError('The Odds API usage quota used up');
+      // 401 means a bad key or a used-up quota; the body says which.
+      if (/OUT_OF_USAGE_CREDITS|quota|usage limit/i.test(text)) throw new QuotaExceededError('The Odds API usage quota used up');
       if ((resp.status === 429 || resp.status >= 500) && attempt < 4) { await sleep(1000 * attempt); continue; }
       throw new Error(`The Odds API ${path}: HTTP ${resp.status}${resp.status === 401 ? ' (key refused)' : ''}`);
     }
