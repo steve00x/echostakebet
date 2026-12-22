@@ -63,6 +63,8 @@ const TABS = [
   { id: 'books', label: 'Bookmakers', icon: 'layers' },
   { id: 'scan', label: 'Scan', icon: 'target' },
   { id: 'batches', label: 'Batches', icon: 'history' },
+  { id: 'predict', label: 'Predictions', icon: 'sparkle' },
+  { id: 'backtest', label: 'Backtest', icon: 'chart' },
   { id: 'tokens', label: 'Tokens', icon: 'coin' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ] as const;
@@ -177,6 +179,61 @@ async function goLive() {
     going.value = false;
   }
 }
+// ---- backtest: the value rule replayed on past matches (free) ----
+interface Grp { name: string; bets: number; staked: number; profit: number; wins: number; roiPct: number }
+interface BtData { matches: number; ready: number; from: number | null; to: number | null; leagues: { name: string; matches: number }[]; books: { id: string; matches: number }[] }
+interface BtResult {
+  matches: number;
+  summary: { bets: number; staked: number; profit: number; wins: number; roiPct: number; avgOdds: number; avgEvPct: number; avgClvPct: number | null; beatClosingPct: number | null; maxDropKes: number; longestLosingRun: number; endBankrollKes: number | null };
+  halves: Grp[]; curve: { at: number; profit: number }[]; byBook: Grp[]; byLeague: Grp[]; byMarket: Grp[]; byEv: Grp[];
+  surebets: { count: number; avgEdgePct: number; examples: { match: string; market: string; edgePct: number; legs: { outcome: string; book: string; odds: number }[] }[] };
+  books: { avgSpreadPct: number; each: { id: string; quotes: number; bestPricePct: number; payoutVsFairPct: number }[] };
+  accuracy: { outcomes: number; brierReference: number | null; brierBookmakers: number | null; buckets: { from: number; n: number; predictedPct: number; actualPct: number }[] };
+  bets: { at: number; match: string; market: string; outcome: string; book: string; odds: number; fair: number; evPct: number; clvPct: number | null; stake: number; result: string; profit: number }[];
+}
+const bt = ref<BtData | null>(null);
+const btRes = ref<BtResult | null>(null);
+const btBusy = ref(false);
+const btForm = reactive({ books: [] as string[], leagues: [] as string[], markets: ['1x2', 'totals', 'btts'], reference: 'pinnacle', hoursBefore: 2, minEvPct: 3, maxOdds: 6, staking: 'flat', stakeKes: 100, bankrollKes: 10000, kellyFraction: 0.25, from: '', to: '' });
+async function loadBacktest() {
+  try {
+    bt.value = (await get<{ data: BtData }>('/bot/backtest')).data;
+    if (!btForm.books.length) btForm.books = bt.value.books.map((b) => b.id).filter((id) => id !== 'pinnacle' && id !== 'bet365');
+  } catch (e) { ui.toast(msg(e), 'error'); }
+}
+async function runBt() {
+  btBusy.value = true;
+  try {
+    const { from, to, ...rest } = btForm;
+    btRes.value = (await post<{ result: BtResult }>('/bot/backtest/run', { ...rest, ...(from ? { from } : {}), ...(to ? { to } : {}) })).result;
+  } catch (e) { ui.toast(msg(e), 'error'); } finally { btBusy.value = false; }
+}
+const curveRange = computed(() => { const ys = (btRes.value?.curve ?? []).map((p) => p.profit); const lo = Math.min(0, ...ys); const hi = Math.max(0, ...ys); return { lo, span: hi - lo || 1 }; });
+const curvePath = computed(() => {
+  const c = btRes.value?.curve ?? [];
+  if (c.length < 2) return '';
+  const { lo, span } = curveRange.value;
+  return c.map((p, i) => `${i ? 'L' : 'M'}${((i / (c.length - 1)) * 300).toFixed(1)},${(100 - ((p.profit - lo) / span) * 100).toFixed(1)}`).join(' ');
+});
+const zeroY = computed(() => 100 - ((0 - curveRange.value.lo) / curveRange.value.span) * 100);
+const day = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+const kes = (n: number) => `${n < 0 ? '−' : ''}KES ${Math.abs(n).toLocaleString()}`;
+const MARKET_NAMES: Record<string, string> = { '1x2': 'Match result', totals: 'Over/under', btts: 'Both teams to score' };
+const OUTCOME_NAMES: Record<string, string> = { '1': 'Home', x: 'Draw', '2': 'Away', over: 'Over', under: 'Under', yes: 'Yes', no: 'No' };
+const marketLabel = (mk: string) => { const [type, , line] = mk.split('|'); return `${t(MARKET_NAMES[type!] ?? type!)}${type === 'totals' ? ` ${line}` : ''}`; };
+const GROUPS = [['By bookmaker', 'byBook'], ['By market', 'byMarket'], ['By EV', 'byEv'], ['By league', 'byLeague']] as const;
+const groupName = (kind: string, name: string) => (kind === 'byBook' ? bookName(name) : kind === 'byMarket' ? t(MARKET_NAMES[name] ?? name) : name);
+
+// ---- predictions: chances for upcoming matches ----
+interface Prediction { key: string; league: string; home: string; away: string; startTime: string;
+  markets: { type: string; line: number; likely: string; value: string[]; picks: { outcome: string; chancePct: number; fairOdds: number; best: { book: string; odds: number } | null; evPct: number | null }[] }[] }
+const preds = ref<{ learnedFrom: number; predictions: Prediction[] } | null>(null);
+const predValueOnly = ref(false);
+async function loadPredictions() {
+  try { preds.value = await get('/bot/predictions'); } catch (e) { ui.toast(msg(e), 'error'); }
+}
+const shownPreds = computed(() => (preds.value?.predictions ?? []).filter((p) => !predValueOnly.value || p.markets.some((m) => m.value.length)));
+
 // ---- tokens: real bets cost tokens, bought in packs from the wallet ----
 const buying = ref<number | null>(null);
 const tokens = computed(() => data.value?.tokens ?? null);
@@ -222,6 +279,8 @@ const STATUS: Record<string, string> = { running: 'Running', done: 'Done', halte
 let timer: ReturnType<typeof setInterval> | null = null;
 watch(tab, (v) => {
   if (v === 'batches') void loadBatches();
+  if (v === 'backtest') void loadBacktest();
+  if (v === 'predict') void loadPredictions();
   if (v === 'surebets') void loadSure();
 }, { immediate: true });
 
@@ -632,6 +691,110 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
         </template>
       </section>
 
+      <!-- Predictions -->
+      <section v-else-if="tab === 'predict'" class="preds">
+        <p class="muted small">{{ $t('Chances come from the sharpest bookmaker\'s prices (Pinnacle) with its margin taken out, then corrected by how accurate those chances were on past matches. They are chances, not certainties: a 60% favourite still loses 4 times in 10.') }}
+          <template v-if="preds"> {{ preds.learnedFrom ? $t('Corrected using {n} past results.', { n: preds.learnedFrom.toLocaleString() }) : $t('No past results collected yet, so no correction.') }}</template></p>
+        <label class="check"><input v-model="predValueOnly" type="checkbox" /> {{ $t('Only matches with value at my bookmakers') }}</label>
+        <template v-if="!preds"><SkeletonBlock :height="120" /></template>
+        <p v-else-if="!shownPreds.length" class="muted">{{ $t('No upcoming matches with Pinnacle prices right now.') }}</p>
+        <div v-for="p in shownPreds" :key="p.key" class="card card-pad pred">
+          <div class="pred-head"><b>{{ p.home }} v {{ p.away }}</b><span class="muted small">{{ p.league }} · {{ when(p.startTime) }}</span></div>
+          <div v-for="m in p.markets" :key="m.type + m.line" class="pred-mkt">
+            <span class="muted small">{{ $t(MARKET_NAMES[m.type] ?? m.type) }}{{ m.type === 'totals' ? ` ${m.line}` : '' }}</span>
+            <div class="pred-picks">
+              <div v-for="x in m.picks" :key="x.outcome" class="pred-pick" :class="{ likely: x.outcome === m.likely, value: m.value.includes(x.outcome) }">
+                <span>{{ $t(OUTCOME_NAMES[x.outcome] ?? x.outcome) }}</span>
+                <b>{{ x.chancePct.toFixed(0) }}%</b>
+                <span class="muted small">{{ $t('fair') }} {{ x.fairOdds.toFixed(2) }}</span>
+                <span v-if="x.best" class="small">{{ bookName(x.best.book) }} {{ x.best.odds.toFixed(2) }}<template v-if="x.evPct !== null"> · <span :class="x.evPct > 0 ? 'pos' : 'neg'">{{ x.evPct > 0 ? '+' : '' }}{{ x.evPct.toFixed(1) }}%</span></template></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Backtest -->
+      <section v-else-if="tab === 'backtest'" class="bt">
+        <template v-if="!bt"><SkeletonBlock :height="120" /></template>
+        <p v-else-if="!bt.ready" class="muted">{{ $t('No past matches collected yet. An admin collects them from OddsPapi (Admin → Bet Bot → Backtest data).') }}</p>
+        <template v-else>
+          <p class="muted small">{{ $t('{n} past matches from {a} to {b}. The bot\'s value rule is replayed at the time you choose before kick-off: Pinnacle\'s prices give the fair chance, and the best price at your bookmakers is a bet when it beats it by your minimum EV. Each bet is settled with the real result. Free: no tokens.', { n: bt.ready.toLocaleString(), a: day(bt.from), b: day(bt.to) }) }}</p>
+          <div class="card card-pad bt-form">
+            <div class="chips">
+              <span class="muted small">{{ $t('Bookmakers') }}</span>
+              <label v-for="b in bt.books.filter((x) => x.id !== 'pinnacle' && x.id !== 'bet365')" :key="b.id" class="check"><input v-model="btForm.books" type="checkbox" :value="b.id" /> {{ bookName(b.id) }}</label>
+            </div>
+            <div class="chips">
+              <span class="muted small">{{ $t('Markets') }}</span>
+              <label v-for="(name, id) in MARKET_NAMES" :key="id" class="check"><input v-model="btForm.markets" type="checkbox" :value="id" /> {{ $t(name) }}</label>
+            </div>
+            <div v-if="bt.leagues.length > 1" class="chips">
+              <span class="muted small">{{ $t('Leagues (none ticked: all)') }}</span>
+              <label v-for="l in bt.leagues" :key="l.name" class="check"><input v-model="btForm.leagues" type="checkbox" :value="l.name" /> {{ l.name }} <span class="muted small">({{ l.matches }})</span></label>
+            </div>
+            <div class="grid">
+              <label>{{ $t('Hours before kick-off') }}<input v-model.number="btForm.hoursBefore" class="input" type="number" min="0" max="72" step="0.5" /></label>
+              <label>{{ $t('Minimum EV %') }}<input v-model.number="btForm.minEvPct" class="input" type="number" min="0" max="50" step="0.5" /></label>
+              <label>{{ $t('Highest odds') }}<input v-model.number="btForm.maxOdds" class="input" type="number" min="1.1" max="50" step="0.5" /></label>
+              <label>{{ $t('Stakes') }}<select v-model="btForm.staking" class="input"><option value="flat">{{ $t('Same stake each bet') }}</option><option value="kelly">{{ $t('Kelly (share of bankroll)') }}</option></select></label>
+              <label v-if="btForm.staking === 'flat'">{{ $t('Stake (KES)') }}<input v-model.number="btForm.stakeKes" class="input" type="number" min="10" /></label>
+              <template v-else>
+                <label>{{ $t('Bankroll (KES)') }}<input v-model.number="btForm.bankrollKes" class="input" type="number" min="100" /></label>
+                <label>{{ $t('Kelly fraction') }}<input v-model.number="btForm.kellyFraction" class="input" type="number" min="0.05" max="1" step="0.05" /></label>
+              </template>
+              <label>{{ $t('From') }}<input v-model="btForm.from" class="input" type="date" /></label>
+              <label>{{ $t('To') }}<input v-model="btForm.to" class="input" type="date" /></label>
+            </div>
+            <button class="btn btn-primary" :disabled="btBusy || !btForm.books.length || !btForm.markets.length" @click="runBt">{{ btBusy ? $t('Running…') : $t('Run backtest') }}</button>
+          </div>
+
+          <template v-if="btRes">
+            <div class="stats">
+              <div class="card card-pad"><span class="muted small">{{ $t('Bets') }}</span><b>{{ btRes.summary.bets }}</b><span class="muted small">{{ $t('{n} won', { n: btRes.summary.wins }) }}</span></div>
+              <div class="card card-pad"><span class="muted small">{{ $t('Profit') }}</span><b :class="btRes.summary.profit >= 0 ? 'pos' : 'neg'">{{ kes(btRes.summary.profit) }}</b><span class="muted small">{{ $t('on {s} staked', { s: kes(btRes.summary.staked) }) }}</span></div>
+              <div class="card card-pad"><span class="muted small">{{ $t('Return') }}</span><b :class="btRes.summary.roiPct >= 0 ? 'pos' : 'neg'">{{ btRes.summary.roiPct }}%</b><span class="muted small">{{ $t('expected {e}%', { e: btRes.summary.avgEvPct }) }}</span></div>
+              <div class="card card-pad"><span class="muted small">{{ $t('Beat the closing price') }}</span><b>{{ btRes.summary.beatClosingPct ?? '–' }}%</b><span class="muted small">{{ $t('average {c}%', { c: btRes.summary.avgClvPct ?? '–' }) }}</span></div>
+              <div class="card card-pad"><span class="muted small">{{ $t('Deepest drop') }}</span><b>{{ kes(btRes.summary.maxDropKes) }}</b><span class="muted small">{{ $t('longest losing run {n}', { n: btRes.summary.longestLosingRun }) }}</span></div>
+            </div>
+            <p v-if="!btRes.summary.bets" class="muted small">{{ $t('No bets: none of your bookmakers beat the fair price by your minimum EV at that time. Try a lower minimum EV or an earlier time.') }}</p>
+            <p v-else-if="btRes.summary.bets < 200" class="muted small warn">{{ $t('Fewer than 200 bets: luck can still swing this a lot. Beating the closing price is the better sign of a real edge.') }}</p>
+            <div v-if="curvePath" class="card card-pad">
+              <span class="muted small">{{ $t('Profit over time') }}</span>
+              <svg viewBox="0 0 300 100" preserveAspectRatio="none" class="curve"><line x1="0" x2="300" :y1="zeroY" :y2="zeroY" class="zero" /><path :d="curvePath" /></svg>
+              <span class="muted small">{{ $t('First half: {a}% return on {n} bets. Second half: {b}% on {m}. A real edge shows in both.', { a: btRes.halves[0]!.roiPct, n: btRes.halves[0]!.bets, b: btRes.halves[1]!.roiPct, m: btRes.halves[1]!.bets }) }}</span>
+            </div>
+            <div v-if="btRes.summary.bets" class="groups">
+              <div v-for="[title, kind] in GROUPS" :key="kind" class="card card-pad">
+                <b class="small">{{ $t(title) }}</b>
+                <div v-for="g in btRes[kind]" :key="g.name" class="tk-row small"><span>{{ groupName(kind, g.name) }} <span class="muted">· {{ g.bets }}</span></span><span :class="g.roiPct >= 0 ? 'pos' : 'neg'">{{ g.roiPct }}%</span></div>
+              </div>
+            </div>
+            <div class="card card-pad">
+              <b class="small">{{ $t('How the bookmakers compare') }}</b>
+              <p class="muted small">{{ $t('Prices for the same pick differ by {p}% on average between your bookmakers. "Pays" is what each pays against the fair price: under 100% is their margin.', { p: btRes.books.avgSpreadPct }) }}</p>
+              <div v-for="b in btRes.books.each" :key="b.id" class="tk-row small"><span>{{ bookName(b.id) }}</span><span>{{ $t('pays {p}% · best price {b}% of the time', { p: b.payoutVsFairPct, b: b.bestPricePct }) }}</span></div>
+            </div>
+            <div class="card card-pad">
+              <b class="small">{{ $t('Surebets found: {n}', { n: btRes.surebets.count }) }}<template v-if="btRes.surebets.count"> · {{ $t('average +{e}%', { e: btRes.surebets.avgEdgePct }) }}</template></b>
+              <div v-for="(x, i) in btRes.surebets.examples" :key="i" class="small">{{ x.match }} · {{ marketLabel(x.market) }} · +{{ x.edgePct }}%: <span v-for="l in x.legs" :key="l.outcome">{{ $t(OUTCOME_NAMES[l.outcome] ?? l.outcome) }} {{ l.odds }} ({{ bookName(l.book) }}) </span></div>
+            </div>
+            <div v-if="btRes.accuracy.buckets.length" class="card card-pad">
+              <b class="small">{{ $t('How accurate were the chances?') }}</b>
+              <p class="muted small">{{ $t('Pinnacle\'s closing chances against what happened, over {n} outcomes. Error score (lower is better): Pinnacle {r}, your bookmakers {k}.', { n: btRes.accuracy.outcomes, r: btRes.accuracy.brierReference ?? '–', k: btRes.accuracy.brierBookmakers ?? '–' }) }}</p>
+              <div v-for="c in btRes.accuracy.buckets" :key="c.from" class="tk-row small"><span>{{ $t('Said {p}%', { p: c.predictedPct.toFixed(0) }) }} <span class="muted">· {{ c.n }}</span></span><span>{{ $t('happened {a}%', { a: c.actualPct.toFixed(0) }) }}</span></div>
+            </div>
+            <div v-if="btRes.bets.length" class="card card-pad">
+              <b class="small">{{ $t('Latest bets') }}</b>
+              <div v-for="(b, i) in btRes.bets.slice(0, 50)" :key="i" class="tk-row small">
+                <span>{{ day(b.at) }} · {{ b.match }} · {{ marketLabel(b.market) }} {{ $t(OUTCOME_NAMES[b.outcome] ?? b.outcome) }} @ {{ b.odds }} ({{ bookName(b.book) }}) <span class="muted">EV {{ b.evPct }}%</span></span>
+                <span :class="b.profit > 0 ? 'pos' : b.profit < 0 ? 'neg' : 'muted'">{{ b.profit > 0 ? '+' : '' }}{{ b.profit }}</span>
+              </div>
+            </div>
+          </template>
+        </template>
+      </section>
+
       <!-- Tokens -->
       <section v-else-if="tab === 'tokens' && tokens" class="tokens">
         <div class="card card-pad">
@@ -762,6 +925,24 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
 </template>
 
 <style scoped>
+.bt, .preds { display: grid; gap: 12px; }
+.bt-form { display: grid; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stats > div { display: grid; gap: 2px; }
+.stats b { font-size: 1.3rem; }
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.curve { width: 100%; height: 120px; display: block; margin: 6px 0; }
+.curve path { fill: none; stroke: var(--primary); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.curve .zero { stroke: var(--border); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.warn { color: var(--warning, #d97706); }
+.pos { color: var(--success); } .neg { color: var(--danger); }
+.pred { display: grid; gap: 8px; }
+.pred-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pred-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-top: 4px; }
+.pred-pick { display: grid; gap: 1px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.pred-pick.likely { border-color: var(--primary); }
+.pred-pick.value { background: color-mix(in srgb, var(--success) 12%, transparent); }
 .token-low { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; border-color: var(--warning, #d97706); }
 .token-low span { flex: 1; }
 .tokens { display: grid; gap: 12px; }

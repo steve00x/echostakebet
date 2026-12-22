@@ -203,7 +203,34 @@ placed.
 The agent never types passwords, and never tries to get past logins, CAPTCHAs or bot protection. If a site
 asks for any of those, the bet fails with a message. Respect each bookmaker's terms of use.
 
-### Paying for Bet Bot: tokens
+### Backtest and predictions
+
+**Backtest (Bet Bot → Backtest, free):** replays the bot's value rule on past matches.
+- At the time chosen before kick-off (default 2 hours), Pinnacle's prices are devigged into fair chances. The
+  best price at the chosen bookmakers is a bet when it beats the fair price by the minimum EV. Each bet is
+  settled with the real result.
+- Shows bets, profit, return against the expected EV, **beat the closing price** (the strongest sign of a real
+  edge), deepest drop, longest losing run, first half against second half, and results by bookmaker, market,
+  EV and league.
+- Also shows how far the bookmakers' prices differ, what each pays against the fair price (its margin) and how
+  often it has the best price, the surebets there were, and how accurate Pinnacle's chances were.
+- Markets: match result, over/under 1.5 / 2.5 / 3.5, both teams to score.
+
+**Predictions (Bet Bot → Predictions):** each upcoming match's chances from Pinnacle's current prices, corrected
+by how accurate the same chances were on past matches (only once a range has 30+ results, and more with more
+data). Each outcome shows its fair price, the best price at the user's bookmakers and the EV there. They are
+chances, not certainties.
+
+**Collecting past matches (Admin → Bet Bot → Backtest data):** needs `ODDSPAPI_API_KEY`.
+- Give the OddsPapi tournament ids, dates and bookmakers (Pinnacle is always added).
+- Past odds are free on OddsPapi and don't use the request quota: one match every 3 s, at most 3 bookmakers a
+  call, finished matches only, data since January 2026.
+- The match list (1 request per league) and each match's results (1 request per match) do use requests, up to
+  "Most requests this run". Run again to carry on; matches already collected are not fetched again.
+- Not checked against OddsPapi's real answers yet (written from its documentation): check the first run's
+  messages on the admin page.
+
+## Paying for Bet Bot: tokens
 
 Users pay for the bot with **tokens**, bought in packs from their EchoStake wallet (topped up with M-Pesa).
 

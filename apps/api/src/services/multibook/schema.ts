@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS mb_sure_auto (
 CREATE TABLE IF NOT EXISTS mb_logins (
   user_id INTEGER NOT NULL REFERENCES users(id), book_id TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER NOT NULL,
   alerted INTEGER NOT NULL DEFAULT 0, login_requested_at INTEGER, PRIMARY KEY (user_id, book_id));
+CREATE TABLE IF NOT EXISTS bt_fixtures (
+  fixture_id TEXT PRIMARY KEY, tournament_id INTEGER, league TEXT NOT NULL, home TEXT NOT NULL, away TEXT NOT NULL,
+  start_time INTEGER NOT NULL, odds_at INTEGER, settled_at INTEGER);
+CREATE INDEX IF NOT EXISTS bt_fixtures_start ON bt_fixtures(start_time);
+CREATE TABLE IF NOT EXISTS bt_odds (
+  fixture_id TEXT NOT NULL, book TEXT NOT NULL, market TEXT NOT NULL, outcome TEXT NOT NULL, history TEXT NOT NULL,
+  PRIMARY KEY (fixture_id, book, market, outcome));
+CREATE TABLE IF NOT EXISTS bt_results (
+  fixture_id TEXT NOT NULL, market TEXT NOT NULL, outcome TEXT NOT NULL, result TEXT NOT NULL,
+  PRIMARY KEY (fixture_id, market, outcome));
 CREATE TABLE IF NOT EXISTS mb_tokens (
   user_id INTEGER PRIMARY KEY REFERENCES users(id), balance INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mb_token_log (

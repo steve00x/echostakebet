@@ -5,12 +5,13 @@ import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { requireUser } from '../lib/http.ts';
 import { parse } from '../lib/validate.ts';
-import { notFound, unauthorized } from '../lib/errors.ts';
+import { badRequest, conflict, notFound, unauthorized } from '../lib/errors.ts';
 import { one, run } from '../db.ts';
 import { getSettings } from '../services/settings.ts';
 import { ensureRoster, listBooks } from '../services/multibook/roster.ts';
 import { canonicalListSchema } from '../services/multibook/normalize.ts';
-import { saveAgentOdds } from '../services/multibook/sources.ts';
+import { OddsPapi, saveAgentOdds } from '../services/multibook/sources.ts';
+import { backtestSchema, collectHistory, collectSchema, collectStatus, dataSummary, predictions, runBacktest } from '../services/multibook/backtest.ts';
 import {
   agentClaim, agentFromToken, agentLogins, agentWork, requestLogin, agentReport, batchSummary, botEnv, cancelBatch, chatForUser, createAgentToken, createLinkCode,
   getBotSettings, goLive, batchDone, listAgents, listBatches, previewGoLive, revokeAgent, scan, setAgentCapabilities,
@@ -48,6 +49,19 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
       server: { oddspapi: !!env.oddspapiKey, tournaments: env.tournamentIds.length },
       tokens: tokenInfo(db, userId),
     };
+  });
+  // ---- backtest and predictions (free) ----
+  app.get('/bot/backtest', async (req) => { await requireUser(req); return { data: dataSummary(db) }; });
+  app.post('/bot/backtest/run', limited(20), async (req) => {
+    await requireUser(req);
+    const p = parse(backtestSchema, req.body);
+    return { result: runBacktest(db, p) };
+  });
+  app.get('/bot/predictions', async (req) => {
+    const userId = await requireUser(req);
+    const q = parse(z.object({ reference: z.enum(['pinnacle', 'bet365']).default('pinnacle'), minEv: z.coerce.number().min(0).max(50).default(3) }), req.query);
+    const books = userBooks(db, userId, env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
+    return predictions(db, liveFeedFor(db).view().fixtures, { reference: q.reference, books, minEvPct: q.minEv });
   });
   app.get('/bot/tokens', async (req) => ({ tokens: tokenInfo(db, await requireUser(req)) }));
   app.post('/bot/tokens/buy', limited(10), async (req) => {
@@ -170,6 +184,17 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const { userId } = parse(z.object({ userId: z.coerce.number().int().positive() }), req.params);
     const b = parse(z.object({ delta: z.number().int().min(-1_000_000).max(1_000_000), note: z.string().trim().max(200).default('') }), req.body);
     return adminAdjustTokens(db, adminId, userId, b.delta, b.note, req.ip);
+  });
+
+  // ---- admin: collecting past matches for the backtest ----
+  app.get('/admin/bot/backtest', async () => ({ status: collectStatus(db), data: dataSummary(db), oddspapi: !!env.oddspapiKey, tournamentIds: env.tournamentIds }));
+  app.post('/admin/bot/backtest/collect', async (req) => {
+    const o = parse(collectSchema, req.body);
+    if (!env.oddspapiKey) throw badRequest('NO_ODDSPAPI', 'Set ODDSPAPI_API_KEY on the server first.');
+    if (o.from > o.to) throw badRequest('BAD_DATES', 'The start date is after the end date.');
+    if (collectStatus(db).running) throw conflict('RUNNING', 'A collection is already running.');
+    void collectHistory(db, new OddsPapi(env.oddspapiKey), o).catch((e) => console.error('[backtest] collect failed', e));
+    return { status: collectStatus(db) };
   });
 
   // ---- admin: the bookmaker catalogue and the live feed ----

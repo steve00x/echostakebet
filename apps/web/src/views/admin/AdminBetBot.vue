@@ -91,11 +91,63 @@ async function giveTokens(a: Account, sign: 1 | -1) {
   }
 }
 
-onMounted(() => { void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
+// ---- backtest data: past matches collected from OddsPapi ----
+interface BtStatus { running: boolean; startedAt: number | null; finishedAt: number | null; step: string; matches: number; oddsDone: number; resultsDone: number; quotaUsed: number; errors: string[] }
+interface BtAdmin { status: BtStatus; data: { matches: number; ready: number; from: number | null; to: number | null; leagues: { name: string; matches: number }[]; books: { id: string; matches: number }[] }; oddspapi: boolean; tournamentIds: number[] }
+const btA = ref<BtAdmin | null>(null);
+const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+const btCollect = ref({ tournaments: '', from: monthAgo, to: yesterday, books: 'betika, mozzart, 1xbet', maxQuota: 100 });
+let btTimer: ReturnType<typeof setInterval> | undefined;
+async function loadBt() {
+  try {
+    btA.value = await get<BtAdmin>('/admin/bot/backtest');
+    if (!btCollect.value.tournaments) btCollect.value.tournaments = btA.value.tournamentIds.join(', ');
+    if (!btA.value.status.running && btTimer) { clearInterval(btTimer); btTimer = undefined; }
+  } catch { /* shown as not loaded */ }
+}
+async function startCollect() {
+  const c = btCollect.value;
+  try {
+    await post('/admin/bot/backtest/collect', {
+      tournamentIds: c.tournaments.split(',').map((x) => Number(x.trim())).filter((x) => x > 0),
+      from: c.from, to: c.to, books: c.books.split(',').map((x) => x.trim()).filter(Boolean), maxQuota: c.maxQuota,
+    });
+    ui.toast('Collecting past matches', 'success');
+    await loadBt();
+    btTimer ??= setInterval(loadBt, 3000);
+  } catch (e) {
+    ui.toast(e instanceof ApiError ? e.message : (e as Error).message, 'error');
+  }
+}
+onBeforeUnmount(() => btTimer && clearInterval(btTimer));
+
+onMounted(() => { void loadBt(); void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
 onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 </script>
 
 <template>
+  <section v-if="btA" class="card card-pad tokens">
+    <h2>Backtest data</h2>
+    <p class="muted small">Collects finished matches from OddsPapi for the users' Backtest and to correct Predictions. Past odds are free (one match every 3 s, at most 3 bookmakers a call, since January 2026). The match list (1 request per league) and each match's results (1 request per match) use your OddsPapi requests, up to the limit below. Run it again to carry on where it stopped.</p>
+    <p v-if="!btA.oddspapi" class="muted small">Set ODDSPAPI_API_KEY on the server first.</p>
+    <p class="small"><b>{{ btA.data.ready.toLocaleString() }}</b> matches ready ({{ btA.data.matches.toLocaleString() }} listed)<template v-if="btA.data.from"> · {{ new Date(btA.data.from).toLocaleDateString() }} – {{ new Date(btA.data.to!).toLocaleDateString() }}</template><template v-if="btA.data.books.length"> · {{ btA.data.books.map((b) => `${b.id} ${b.matches}`).join(', ') }}</template></p>
+    <div class="pack">
+      <label>Leagues (OddsPapi tournament ids) <input v-model="btCollect.tournaments" class="input" placeholder="17, 8, 23" /></label>
+      <label>From <input v-model="btCollect.from" class="input" type="date" /></label>
+      <label>To <input v-model="btCollect.to" class="input" type="date" /></label>
+    </div>
+    <div class="pack">
+      <label>Bookmakers (Pinnacle is always added) <input v-model="btCollect.books" class="input" /></label>
+      <label>Most requests this run <input v-model.number="btCollect.maxQuota" class="input num" type="number" min="1" max="5000" /></label>
+      <button class="btn btn-primary btn-sm" :disabled="btA.status.running || !btA.oddspapi" @click="startCollect">{{ btA.status.running ? 'Collecting…' : 'Collect' }}</button>
+    </div>
+    <p v-if="btA.status.startedAt" class="small">
+      <span class="badge" :class="btA.status.running ? 'badge-success' : ''">{{ btA.status.running ? 'running' : 'last run' }}</span>
+      {{ btA.status.step }} · {{ btA.status.matches }} matches listed, {{ btA.status.oddsDone }} with odds, {{ btA.status.resultsDone }} with results · {{ btA.status.quotaUsed }} requests used
+    </p>
+    <p v-for="(e, i) in btA.status.errors" :key="i" class="small" style="color: var(--danger)">{{ e }}</p>
+  </section>
   <section v-if="billing" class="card card-pad tokens">
     <h2>Bet Bot tokens</h2>
     <label class="check"><input v-model="billing.botBillingEnabled" type="checkbox" /> Users pay tokens for real bets (off: Bet Bot is free for everyone). Admin accounts never pay.</label>
