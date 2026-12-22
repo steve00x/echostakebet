@@ -31,10 +31,11 @@ export class TheOddsApi {
   async get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    url.searchParams.set('apiKey', this.apiKey);
+
     for (let attempt = 1; ; attempt++) {
       this.calls += 1;
-      const resp = await this.fetchImpl(url, { signal: AbortSignal.timeout(20_000) });
+      // The key goes in a header, not the URL, so it never ends up in logs.
+      const resp = await this.fetchImpl(url, { headers: { 'x-api-key': this.apiKey }, signal: AbortSignal.timeout(20_000) });
       const rem = resp.headers.get('x-requests-remaining');
       const used = resp.headers.get('x-requests-used');
       if (rem !== null && rem !== '') this.remaining = Number(rem);
