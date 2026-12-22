@@ -39,7 +39,7 @@ export interface FeedConfig {
   minGapMs?: number;
   theOddsApi?: {
     apiKey: string | null; regions: string; markets: string;
-    /** Only these league keys, e.g. soccer_epl (empty = every active soccer league). */
+    /** League keys, e.g. soccer_epl, or a group such as basketball_* (empty = every active soccer league). */
     sports: string[];
     /** null = spread what is left of the month's credits. */
     creditsPerMinute: number | null;
@@ -203,11 +203,12 @@ export class LiveFeed {
   /** The leagues to read. The sports list is free. */
   private async refreshToaSports(now: number): Promise<void> {
     this.toaSportsAt = now;
-    const want = new Set(this.cfg.theOddsApi!.sports);
+    const want = this.cfg.theOddsApi!.sports;
+    const wanted = (key: string) => (want.length ? want.some((w) => (w.endsWith('*') ? key.startsWith(w.slice(0, -1)) : key === w)) : key.startsWith('soccer_'));
     const rows = await this.toa!.get<ToaSport[]>('/sports');
     const prev = new Map(this.toaSports.map((x) => [x.key, x]));
     this.toaSports = (Array.isArray(rows) ? rows : [])
-      .filter((x) => x.active && !x.has_outrights && x.key.startsWith('soccer_') && (!want.size || want.has(x.key)) && !isExcluded({ league: x.title }))
+      .filter((x) => x.active && !x.has_outrights && wanted(x.key) && !isExcluded({ league: x.title }))
       .map((x) => ({ key: x.key, title: x.title, at: prev.get(x.key)?.at ?? 0, prevAt: prev.get(x.key)?.prevAt ?? null, hot: prev.get(x.key)?.hot ?? false }));
     const keep = new Set(this.toaSports.map((x) => x.key));
     for (const k of this.toaLists.keys()) if (!keep.has(k)) { this.toaLists.delete(k); this.dirty = true; }

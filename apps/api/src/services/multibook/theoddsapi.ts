@@ -71,6 +71,9 @@ export function toaToCanonical(events: unknown): Map<string, ToaBook> {
         if (m.key === 'h2h') {
           const h = by(home); const a = by(away); const d = by('Draw');
           if (h && a && d) markets.push({ type: '1x2', outcomes: [{ key: '1', odds: h.price }, { key: 'x', odds: d.price }, { key: '2', odds: a.price }] });
+          // No draw offered (basketball: overtime decides it): a two-way money line. Only when the market has
+          // exactly the two teams listed, so a soccer market whose draw price is unusable is never taken for one.
+          else if (h && a && (m.outcomes ?? []).length === 2 && !(m.outcomes as { name: string }[]).some((o) => o.name === 'Draw')) markets.push({ type: 'ml', outcomes: [{ key: '1', odds: h.price }, { key: '2', odds: a.price }] });
         } else if (m.key === 'spreads') {
           const h = by(home); const a = by(away);
           if (h && a && typeof h.point === 'number' && a.point === -h.point) {

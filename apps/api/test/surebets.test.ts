@@ -99,19 +99,24 @@ function fakeTheOddsApi(start: number) {
   const event = { id: 'e1', sport_key: 'soccer_epl', sport_title: 'EPL', commence_time: new Date(start + 3 * 3600e3).toISOString(), home_team: 'Home f1', away_team: 'Away f1',
     bookmakers: [toaBook('williamhill', 'William Hill', 2.0, 4.2, 3.4), toaBook('betway', 'Betway', 2.05, 3.5, 3.9), toaBook('onexbet', '1xBet', 1.9, 3.3, 3.4),
       toaBook('pinnacle', 'Pinnacle', 2.1, 3.6, 4.0), toaBook('betfair_ex_uk', 'Betfair', 3, 5, 6)] };
+  const ml = (key: string, title: string, h: number, a: number) => ({ key, title, markets: [{ key: 'h2h', outcomes: [{ name: 'Lakers', price: h }, { name: 'Celtics', price: a }] }] });
+  const nba = { id: 'n1', sport_key: 'basketball_nba', sport_title: 'NBA', commence_time: new Date(start + 5 * 3600e3).toISOString(), home_team: 'Lakers', away_team: 'Celtics',
+    bookmakers: [ml('williamhill', 'William Hill', 2.1, 1.8), ml('skybet', 'Sky Bet', 1.85, 2.05)] };
   const fetchImpl = (async (input: URL | string) => {
     const url = new URL(String(input));
     calls.push(url.pathname.replace('/v4', ''));
     const body = url.pathname === '/v4/sports'
       ? [{ key: 'soccer_epl', title: 'EPL', active: true, has_outrights: false }, { key: 'soccer_fifa_world_cup_winner', title: 'World Cup Winner', active: true, has_outrights: true },
-        { key: 'basketball_nba', title: 'NBA', active: true, has_outrights: false }]
-      : url.pathname === '/v4/sports/soccer_epl/odds' ? [event] : [];
+        { key: 'basketball_nba', title: 'NBA', active: true, has_outrights: false },
+        { key: 'basketball_nba_championship_winner', title: 'NBA Championship Winner', active: true, has_outrights: true }]
+      : url.pathname === '/v4/sports/soccer_epl/odds' ? [event]
+      : url.pathname === '/v4/sports/basketball_nba/odds' ? [nba] : [];
     return new Response(JSON.stringify(body), { status: 200, headers: { 'x-requests-remaining': '20000', 'x-requests-used': '6' } });
   }) as typeof fetch;
   return { fetchImpl, calls };
 }
 
-function makeFeed(db: Parameters<typeof liveFeedFor>[0], requestsPerMinute: number | null, which: { op?: boolean; toa?: boolean } = { op: true }) {
+function makeFeed(db: Parameters<typeof liveFeedFor>[0], requestsPerMinute: number | null, which: { op?: boolean; toa?: boolean; sports?: string[] } = { op: true }) {
   let clock = Date.now();
   const op = fakeOddsPapi(clock);
   const toa = fakeTheOddsApi(clock);
@@ -119,7 +124,7 @@ function makeFeed(db: Parameters<typeof liveFeedFor>[0], requestsPerMinute: numb
     (new URL(String(input)).hostname === 'api.the-odds-api.com' ? toa.fetchImpl : op.fetchImpl)(input, init)) as typeof fetch;
   const feed = liveFeedFor(db, { apiKey: which.op ? 'test-key' : null, requestsPerMinute, hours: 48, maxFixtures: 100, tournamentIds: [], urlEveryMs: 10_000,
     fetchImpl, minGapMs: 0, now: () => clock,
-    theOddsApi: { apiKey: which.toa ? 'toa-key' : null, regions: 'uk,eu', markets: 'h2h,spreads,totals', sports: [], creditsPerMinute: null } });
+    theOddsApi: { apiKey: which.toa ? 'toa-key' : null, regions: 'uk,eu', markets: 'h2h,spreads,totals', sports: which.sports ?? [], creditsPerMinute: null } });
   return { feed, calls: op.calls, toaCalls: toa.calls, advance: (ms: number) => { clock += ms; } };
 }
 const ticks = async (f: { feed: LiveFeed; advance: (ms: number) => void }, n: number, ms = 1000) => {
@@ -283,5 +288,37 @@ describe('The Odds API', () => {
     // OddsPapi read first, so its 1xBet and Pinnacle prices are kept; the best draw is now William Hill's 4.2.
     const sb = f.feed.view().sure.get(fx.key)!.find((x) => x.marketType === '1x2')!;
     expect(sb.legs.map((l) => `${l.outcome}@${l.bookId}@${l.odds}`)).toEqual(['1@betika@2.2', 'x@williamhill@4.2', '2@newbook@4.3']);
+  });
+});
+
+describe('basketball on The Odds API', () => {
+  beforeEach(() => clearOddsCache());
+
+  it('reads basketball leagues as a two-way money line and finds surebets on them', async () => {
+    const t = await makeApp();
+    const f = makeFeed(t.db, null, { toa: true, sports: ['soccer_epl', 'basketball_*'] });
+    // The credit budget allows the next league call a few minutes later.
+    await ticks(f, 10, 60_000);
+    // The championship-winner market is outrights only: left out.
+    expect(f.toaCalls.slice(0, 3)).toEqual(['/sports', '/sports/soccer_epl/odds', '/sports/basketball_nba/odds']);
+    const game = f.feed.view().fixtures.find((x) => x.home === 'Lakers')!;
+    expect(Object.values(game.books).map((b) => Object.keys(b.markets))).toEqual([['ml|fulltime|0'], ['ml|fulltime|0']]);
+    const sb = f.feed.view().sure.get(game.key)![0]!;
+    expect(sb.legs.map((l) => `${l.outcome}@${l.bookId}@${l.odds}`)).toEqual(['1@williamhill@2.1', '2@skybet@2.05']);
+    // A soccer match result with its draw missing is never taken for a money line.
+    const half = toaToCanonical([{ id: 'x', commence_time: '2027-01-01T15:00:00Z', home_team: 'A', away_team: 'B',
+      bookmakers: [{ key: 'k', title: 'K', markets: [{ key: 'h2h', outcomes: [{ name: 'A', price: 2 }, { name: 'B', price: 3 }, { name: 'Draw', price: 0 }] }] }] }]);
+    expect(half.size).toBe(0);
+  });
+
+  it('gives users money-line surebets, also with settings saved before money lines existed', async () => {
+    const t = await makeApp();
+    const f = makeFeed(t.db, null, { toa: true, sports: ['basketball_*'] });
+    await ticks(f, 2, 60_000);
+    const u = await registerUser(t);
+    t.db.prepare('INSERT INTO mb_settings (user_id, settings, updated_at) VALUES (?, ?, ?)').run(u.userId,
+      JSON.stringify({ surebets: { marketTypes: ['1x2', 'totals', 'ah', 'btts', 'dnb'] } }), Date.now());
+    const r = await t.app.inject({ method: 'GET', url: '/api/v1/bot/surebets', headers: { authorization: `Bearer ${u.token}` } });
+    expect(r.json().surebets.map((x: { marketType: string; home: string }) => `${x.marketType} ${x.home}`)).toEqual(['ml Lakers']);
   });
 });

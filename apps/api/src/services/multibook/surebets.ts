@@ -11,6 +11,8 @@ export const COMPLETE_SETS: Record<string, string[]> = {
   ah: ['home', 'away'],
   btts: ['yes', 'no'],
   dnb: ['1', '2'],
+  // Money line: two-way match result with overtime included and no draw (basketball).
+  ml: ['1', '2'],
 };
 export const SUREBET_TYPES = Object.keys(COMPLETE_SETS);
 

@@ -14,6 +14,11 @@ import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSur
 import type { FeedConfig, FeedStatus, LiveFeed } from './livefeed.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
+// The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
+export const TOA_DEFAULT_SPORTS = ['soccer_epl', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
+  'soccer_france_ligue_one', 'soccer_uefa_champs_league', 'soccer_uefa_europa_league', 'soccer_efl_champ',
+  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'basketball_*'].join(',');
+
 export const botEnv = (env = process.env) => ({
   oddspapiKey: env.ODDSPAPI_API_KEY || null,
   tournamentIds: (env.BOT_TOURNAMENT_IDS ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean),
@@ -34,7 +39,7 @@ export const botEnv = (env = process.env) => ({
       apiKey: env.THE_ODDS_API_KEY || null,
       regions: env.BOT_TOA_REGIONS || 'uk,eu',
       markets: env.BOT_TOA_MARKETS || 'h2h',
-      sports: (env.BOT_TOA_SPORTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      sports: (env.BOT_TOA_SPORTS ?? TOA_DEFAULT_SPORTS).split(',').map((s) => s.trim()).filter(Boolean),
       creditsPerMinute: env.BOT_TOA_CREDITS_PER_MINUTE ? Number(env.BOT_TOA_CREDITS_PER_MINUTE) : null,
     },
   } satisfies FeedConfig & { enabled: boolean },
@@ -100,6 +105,9 @@ function deepMerge<T>(base: T, patch: unknown): T {
 export function getBotSettings(db: DB, userId: number): BotSettings {
   const row = one(db, 'SELECT settings FROM mb_settings WHERE user_id = ?', userId);
   const merged = deepMerge(DEFAULT_BOT_SETTINGS, row ? JSON.parse(String(row.settings)) : {});
+  // Settings saved before money-line markets existed listed every market type of the time: add the new one.
+  const mt = (merged as BotSettings).surebets?.marketTypes;
+  if (Array.isArray(mt) && !mt.includes('ml') && ['1x2', 'totals', 'ah', 'btts', 'dnb'].every((x) => mt.includes(x))) mt.push('ml');
   const parsed = botSettingsSchema.safeParse(merged);
   return parsed.success ? parsed.data : DEFAULT_BOT_SETTINGS;
 }

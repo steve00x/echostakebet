@@ -42,6 +42,10 @@ bookmakers, adds up to less than 100%, so the right stakes return the same whate
   - Each call costs regions × markets credits (2 with the defaults: `uk,eu` and match result only).
   - Leagues are refreshed stalest first; leagues with a surebet count four times as stale.
   - Credits are spread over what is left of the month unless `BOT_TOA_CREDITS_PER_MINUTE` fixes the rate.
+  - Leagues: by default the top 10 soccer competitions and every basketball league (`basketball_*`). These are the
+    EPL, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, Europa League, EFL Championship, Eredivisie and
+    Primeira Liga, plus NBA, EuroLeague, NBL and US college. Set `BOT_TOA_SPORTS` to change them.
+  - Basketball's match result has no draw (overtime decides it), so it is a two-way **money line** (`ml`).
   - Markets: match result by default. Asian handicap (`spreads`) and totals can be added in `BOT_TOA_MARKETS`, but
     its docs say those are mainly for US sports, so for soccer they mostly cost credits for nothing.
   - Its matches are joined with OddsPapi's by kick-off time and team names. Where both providers carry the same
