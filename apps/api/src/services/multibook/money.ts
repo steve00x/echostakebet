@@ -85,7 +85,7 @@ export function settleJournal(db: DB, userId: number, id: number, s: z.infer<typ
   if (!row) throw notFound('Bet not found');
   if (s.result === 'cashout' && s.cashoutKes === undefined) throw badRequest('CASHOUT_AMOUNT', 'Say how much the cash-out paid.');
   const returned = s.result === null ? null : Math.round(returnedFor(s.result, Number(row.stake), Number(row.odds), s.cashoutKes) * 100) / 100;
-  run(db, 'UPDATE mb_journal SET result = ?, returned = ?, settled_at = ? WHERE id = ?', s.result, returned, s.result === null ? null : now, id);
+  run(db, 'UPDATE mb_journal SET result = ?, returned = ?, settled_at = ?, settled_by = ? WHERE id = ?', s.result, returned, s.result === null ? null : now, s.result === null ? null : 'user', id);
 }
 
 export function deleteManualBet(db: DB, userId: number, id: number): void {
@@ -105,6 +105,7 @@ export function moneyView(db: DB, userId: number, now = Date.now()) {
     id: Number(r.id), source: String(r.source) as 'bot' | 'manual', bookId: String(r.book_id), match: String(r.match), league: r.league ? String(r.league) : '',
     kickoff: r.kickoff ? Number(r.kickoff) : null, market: String(r.market ?? ''), pick: String(r.pick), odds: Number(r.odds), stake: Number(r.stake),
     placedAt: Number(r.placed_at), result: (r.result as JournalResult | null) ?? null, returned: r.returned === null ? null : Number(r.returned),
+    settledBy: (r.settled_by as 'auto' | 'user' | null) ?? null, score: r.score ? String(r.score) : null,
   }));
   const settled = rows.filter((r) => r.result !== null).map((r) => ({ ...r, returned: r.returned ?? 0 }));
   const open = rows.filter((r) => r.result === null);

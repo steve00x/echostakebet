@@ -183,7 +183,7 @@ async function goLive() {
 }
 // ---- money: balances, the bet journal and calculators ----
 interface MSum { bets: number; staked: number; returned: number; profit: number; roiPct: number }
-interface JBet { id: number; source: 'bot' | 'manual'; bookId: string; match: string; market: string; pick: string; odds: number; stake: number; placedAt: number; result: string | null; returned: number | null }
+interface JBet { id: number; source: 'bot' | 'manual'; bookId: string; match: string; market: string; pick: string; odds: number; stake: number; placedAt: number; result: string | null; returned: number | null; settledBy: 'auto' | 'user' | null; score: string | null }
 interface Money {
   balances: { bookId: string; balanceKes: number; readAt: number; fresh: boolean }[]; totalBalanceKes: number; openStakeKes: number;
   summary: MSum; bot: MSum; manual: MSum; byBook: (MSum & { name: string })[]; byMonth: (MSum & { name: string })[]; bets: JBet[];
@@ -793,10 +793,10 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
           <div class="card card-pad">
             <div class="pred-head"><b class="small">{{ $t('Bet journal') }}</b>
               <select v-model="journalFilter" class="input jf"><option value="all">{{ $t('All') }}</option><option value="open">{{ $t('Open') }}</option><option value="settled">{{ $t('Settled') }}</option></select></div>
-            <p class="muted small">{{ $t('Bets the bot places are added here by themselves. Mark each one when it has been decided.') }}</p>
+            <p class="muted small">{{ $t('Bets the bot places are added here by themselves, and settled from the final score a few hours after kick-off (full-time match result, over/under, handicap, both teams to score). Mark the others yourself; you can also change an automatic result.') }}</p>
             <p v-if="!journal.length" class="muted small">{{ $t('No bets yet.') }}</p>
             <div v-for="b in journal" :key="b.id" class="jrow">
-              <div><b class="small">{{ b.match }}</b><div class="muted small">{{ day(b.placedAt) }} · {{ bookName(b.bookId) }} · {{ b.market.includes('|') ? marketLabel(b.market) : b.market }} {{ $t(OUTCOME_NAMES[b.pick] ?? b.pick) }} @ {{ b.odds }} · KES {{ b.stake.toLocaleString() }}<template v-if="b.source === 'bot'"> · {{ $t('bot') }}</template></div></div>
+              <div><b class="small">{{ b.match }}</b><div class="muted small">{{ day(b.placedAt) }} · {{ bookName(b.bookId) }} · {{ b.market.includes('|') ? marketLabel(b.market) : b.market }} {{ $t(OUTCOME_NAMES[b.pick] ?? b.pick) }} @ {{ b.odds }} · KES {{ b.stake.toLocaleString() }}<template v-if="b.source === 'bot'"> · {{ $t('bot') }}</template><template v-if="b.score"> · {{ $t('final score {s}', { s: b.score }) }}</template><template v-if="b.settledBy === 'auto'"> · <span class="tag">{{ $t('settled automatically') }}</span></template></div></div>
               <div class="jctl">
                 <span v-if="b.returned !== null" :class="b.returned - b.stake >= 0 ? 'pos' : 'neg'" class="small">{{ b.returned - b.stake >= 0 ? '+' : '' }}{{ Math.round(b.returned - b.stake).toLocaleString() }}</span>
                 <input v-if="b.result === null || b.result === 'cashout'" v-model.number="cashouts[b.id]" class="input num" type="number" min="0" :placeholder="$t('Cash-out KES')" />

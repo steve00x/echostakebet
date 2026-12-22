@@ -68,4 +68,8 @@ CREATE INDEX IF NOT EXISTS mb_token_log_ref ON mb_token_log(ref);
 CREATE TABLE IF NOT EXISTS mb_link_codes (
   code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
 `);
+  // Columns added after mb_journal first shipped.
+  const cols = (db.prepare('PRAGMA table_info(mb_journal)').all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('settled_by')) db.exec('ALTER TABLE mb_journal ADD COLUMN settled_by TEXT');
+  if (!cols.includes('score')) db.exec('ALTER TABLE mb_journal ADD COLUMN score TEXT');
 }

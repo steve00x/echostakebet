@@ -43,9 +43,11 @@ export function isExcluded(fx: { league?: string; home?: string; away?: string }
 }
 
 const STOP = new Set(['fc', 'cf', 'sc', 'afc', 'ac', 'fk', 'sk', 'cd', 'ud', 'sv', 'bk', 'club', 'the', 'de']);
+// Short forms bookmakers use for the same word.
+const ALIAS: Record<string, string> = { utd: 'united', man: 'manchester', wed: 'wednesday', athletico: 'atletico' };
 export function teamTokens(name: string): Set<string> {
   return new Set(name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ')
-    .replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w)));
+    .replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w)).map((w) => ALIAS[w] ?? w));
 }
 function similar(a: Set<string>, b: Set<string>): boolean {
   if (!a.size || !b.size) return false;

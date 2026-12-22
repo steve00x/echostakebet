@@ -26,6 +26,7 @@ import { awardTournamentIfDue } from './services/tournament.ts';
 import { ensurePaybillRegistered } from './services/paybill.ts';
 import { startTelegram } from './services/multibook/telegram.ts';
 import { autoSurebetPass, botEnv } from './services/multibook/service.ts';
+import { settlePass } from './services/multibook/settle.ts';
 import { liveFeedFor } from './services/multibook/livefeed.ts';
 import { Engine, seed } from './services/engine.ts';
 import { verifyAccessToken } from './lib/auth.ts';
@@ -213,6 +214,16 @@ const botTelegram = startTelegram(db, botEnv(), config.publicBaseUrl || `http://
 if (botTelegram) console.log('[bot] Telegram bot started');
 // Bet Bot live odds feed (every bookmaker OddsPapi and the admin JSON feeds carry) and surebet auto-bet.
 const botCfg = botEnv();
+// Bet Bot bets settled from final scores every 10 minutes (only spends Odds API credits while bets wait).
+const settleCfg = { theOddsApiKey: botCfg.feed.theOddsApi.apiKey, sports: botCfg.feed.theOddsApi.sports, creditsPerDay: Number(process.env.BOT_SETTLE_CREDITS_PER_DAY ?? 40) };
+let settling = false;
+const settleBets = async () => {
+  if (settling) return;
+  settling = true;
+  try { await settlePass(db, settleCfg); } catch (e) { console.error('[bot] settling failed', e); } finally { settling = false; }
+};
+backupTimers.push(setInterval(() => void settleBets(), 10 * 60e3));
+setTimeout(() => void settleBets(), 60e3);
 const liveFeed = botCfg.feed.enabled ? liveFeedFor(db, botCfg.feed) : null;
 if (liveFeed) {
   liveFeed.start();

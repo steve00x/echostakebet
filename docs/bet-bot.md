@@ -217,6 +217,15 @@ asks for any of those, the bet fails with a message. Respect each bookmaker's te
   mark each one won, lost, void, half won, half lost or cashed out (with the amount). Shows profit and return
   overall, bot against by hand, per bookmaker and per month. Bets added by hand can be deleted.
 - **Calculators:** odds converter (fractional, American, chance), surebet stakes, and Kelly stake.
+- **Settled by themselves:** every 10 minutes, bot bets that kicked off more than 2.5 hours ago are matched
+  (team names and kick-off) to a final score and graded: full-time match result, draw no bet, money line,
+  over/under and Asian handicap (quarter lines as two half bets) and both teams to score.
+  - Scores come first from the site's own finished real matches (free), then from The Odds API's scores for
+    the bot's leagues (`BOT_TOA_SPORTS`): 2 credits a league, only while bets wait, each league at most every
+    2 hours, the last 3 days, at most `BOT_SETTLE_CREDITS_PER_DAY` credits a day (default 40).
+  - The user gets one notice per pass ("3 Bet Bot bets settled: +KES 510"). Other markets, matches outside
+    those leagues and bets older than 3 days stay for the user to mark. A result the user set is never
+    changed, and users can change an automatic one.
 
 **Admin → Bet Bot → Bet Bot business** (CEO and Directors):
 - Money in from tokens today, 7 and 30 days and all time; a 30-day chart of money in or bets placed.
