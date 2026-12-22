@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/agent.ts",
     "login": "node --env-file-if-exists=.env src/agent.ts login",
-    "reader:test": "node --env-file-if-exists=.env src/agent.ts reader-test"
+    "reader:test": "node --env-file-if-exists=.env src/agent.ts reader-test",
+    "platforms": "node --env-file-if-exists=.env src/agent.ts platforms"
   },
   "optionalDependencies": {
     "playwright": "^1.65.1"

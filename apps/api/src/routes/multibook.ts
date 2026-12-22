@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.ts';
 import { requireUser } from '../lib/http.ts';
 import { parse } from '../lib/validate.ts';
-import { badRequest, conflict, notFound, unauthorized } from '../lib/errors.ts';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../lib/errors.ts';
 import { one, run } from '../db.ts';
 import { getSettings } from '../services/settings.ts';
 import { ensureRoster, listBooks } from '../services/multibook/roster.ts';
@@ -18,7 +18,8 @@ import {
   setUserBook, unlinkTelegram, updateBotSettings, userBooks, userSurebets, betSurebets, type BotEnv,
 } from '../services/multibook/service.ts';
 import { liveFeedFor } from '../services/multibook/livefeed.ts';
-import { READERS } from '../services/multibook/readers.ts';
+import { READER_TEMPLATES, resolveReader } from '../services/multibook/readers.ts';
+import { platformReport, savePrint, scanPlatforms } from '../services/multibook/platforms.ts';
 import { learn, loadProfile, saveProfile } from '../services/multibook/learn.ts';
 import { addManualBet, businessView, deleteManualBet, manualBetSchema, moneyView, settleJournal, settleSchema } from '../services/multibook/money.ts';
 import { adminAdjustTokens, buyTokens, tokenAccounts, tokenInfo } from '../services/multibook/tokens.ts';
@@ -30,7 +31,7 @@ const slug = z.string().regex(/^[a-z0-9][a-z0-9+._-]{0,29}$/);
 const sourceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('oddspapi'), slug }),
   z.object({ type: z.literal('theoddsapi'), key: z.string().regex(/^[a-z0-9_]{1,40}$/) }),
-  z.object({ type: z.literal('reader'), site: z.string().refine((s) => s in READERS, 'unknown reader') }),
+  z.object({ type: z.literal('reader'), site: z.string().max(120).refine((s) => resolveReader(s) !== null, 'unknown reader, or a template without a valid address (e.g. betika-platform:api.example.co.ke)') }),
   z.object({ type: z.literal('agent') }),
   z.object({ type: z.literal('feed'), url: z.string().url().max(300).refine((u) => u.startsWith('https://'), 'Feed URL must use https') }),
 ]);
@@ -169,6 +170,29 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     setAgentCapabilities(db, a.agentId, { odds: caps.odds.filter((b) => known.has(b)), bets: caps.bets.filter((b) => known.has(b)), version: caps.version });
     return { ok: true, work: agentWork(db, a.userId), enabled: getSettings(db).botEnabled, books: userBooks(db, a.userId, env).filter((b) => b.enabled && b.role === 'betting').map((b) => b.id) };
   });
+  // What the agent needs to use a platform template for a bookmaker it has no site file for.
+  app.post('/bot/agent/sites', async (req) => {
+    agent(req);
+    return { books: listBooks(db).filter((b) => b.role === 'betting' && b.available).map((b) => ({ id: b.id, name: b.name, url: b.url, platform: b.platform })) };
+  });
+  // Home-page fingerprints read by an admin's agent in Kenya (sites that refuse servers abroad).
+  app.post('/bot/agent/platforms', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
+    const a = agent(req);
+    if (one(db, 'SELECT role FROM users WHERE id = ?', a.userId)?.role !== 'admin') throw forbidden('ADMIN_ONLY', 'Only an admin\'s agent can share platform fingerprints');
+    const body = parse(z.object({ prints: z.array(z.object({
+      bookId: z.string().max(30), url: z.string().max(200), status: z.enum(['ok', 'blocked', 'error']), note: z.string().max(160).default(''),
+      features: z.array(z.string().max(300)).max(400), info: z.array(z.string().max(80)).max(20).default([]),
+    })).max(80) }), req.body);
+    const known = new Set(listBooks(db).filter((b) => b.role === 'betting').map((b) => b.id));
+    const now = Date.now();
+    let saved = 0;
+    for (const p of body.prints) {
+      if (!known.has(p.bookId)) continue;
+      savePrint(db, { ...p, source: 'agent', readAt: now });
+      saved += 1;
+    }
+    return { ok: true, saved };
+  });
   app.post('/bot/agent/odds', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
     const a = agent(req);
     const body = parse(z.object({ bookId: z.string().max(30), fixtures: canonicalListSchema }), req.body);
@@ -181,7 +205,7 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
   // in front of others.
   app.post('/bot/agent/feed', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
     const a = agent(req);
-    const body = parse(z.object({ bookId: z.string().max(30), site: z.string().max(30), readAt: z.number().int(), fixtures: canonicalListSchema }), req.body);
+    const body = parse(z.object({ bookId: z.string().max(30), site: z.string().max(120), readAt: z.number().int(), fixtures: canonicalListSchema }), req.body);
     if (!listBooks(db).some((b) => b.id === body.bookId && b.role === 'betting')) throw notFound('Unknown bookmaker');
     const now = Date.now();
     const readAt = Math.min(now, Math.max(now - 5 * 60_000, body.readAt));
@@ -240,7 +264,7 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const p = parse(z.object({
       name: z.string().trim().min(1).max(40).optional(), url: z.union([z.literal(''), z.string().url().max(200)]).optional(),
       licenseStatus: z.enum(['listed', 'not_listed', 'unknown']).optional(), available: z.boolean().optional(),
-      sources: z.array(sourceSchema).max(5).optional(),
+      sources: z.array(sourceSchema).max(5).optional(), platform: platformName.nullable().optional(),
     }), req.body);
     if (!listBooks(db).some((b) => b.id === bookId)) throw notFound('Bookmaker not found');
     const sets: string[] = [];
@@ -250,7 +274,36 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     if (p.licenseStatus !== undefined) { sets.push('license_status = ?'); vals.push(p.licenseStatus); }
     if (p.available !== undefined) { sets.push('available = ?'); vals.push(p.available ? 1 : 0); }
     if (p.sources !== undefined) { sets.push('sources = ?'); vals.push(JSON.stringify(p.sources)); }
+    if (p.platform !== undefined) { sets.push('platform = ?'); vals.push(p.platform || ''); }
     if (sets.length) run(db, `UPDATE mb_books SET ${sets.join(', ')} WHERE id = ?`, ...vals, bookId);
     return { book: listBooks(db).find((b) => b.id === bookId) };
   });
+
+  // ---- platforms: bookmakers built on the same betting software (see services/multibook/platforms.ts) ----
+  app.get('/admin/bot/platforms', async () => ({
+    ...platformReport(db), scanning: scanning.has(db),
+    templates: Object.entries(READER_TEMPLATES).map(([id, t]) => ({ id, label: t.label, argument: t.argument, example: `reader:${id}:${t.example}` })),
+  }));
+  app.post('/admin/bot/platforms/scan', limited(4), async (req) => {
+    const only = parse(z.object({ books: z.array(z.string().max(30)).max(60).optional() }).default({}), req.body ?? {}).books;
+    if (scanning.has(db)) return { started: false, scanning: true };
+    scanning.add(db);
+    void scanPlatforms(db, { only }).catch((e) => req.log.warn({ err: e }, 'platform scan failed')).finally(() => scanning.delete(db));
+    return { started: true, scanning: true };
+  });
+  // A bookmaker added by an admin, typically a clone of one already covered (same platform).
+  app.post('/admin/bot/books', async (req) => {
+    const p = parse(z.object({
+      id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,29}$/, 'lowercase letters, digits and dashes'), name: z.string().trim().min(1).max(40),
+      url: z.string().url().max(200).refine((u) => u.startsWith('https://'), 'an https address'), tier: z.number().int().min(1).max(3).default(2),
+      platform: platformName.optional(), sources: z.array(sourceSchema).max(5).optional(),
+    }), req.body);
+    if (listBooks(db).some((b) => b.id === p.id)) throw conflict('BOOK_EXISTS', 'A bookmaker with that id already exists');
+    run(db, "INSERT INTO mb_books (id, name, tier, role, url, sources, platform) VALUES (?, ?, ?, 'betting', ?, ?, ?)",
+      p.id, p.name, p.tier, p.url, JSON.stringify(p.sources ?? [{ type: 'agent' }]), p.platform ?? null);
+    return { book: listBooks(db).find((b) => b.id === p.id) };
+  });
 }
+
+const scanning = new WeakSet<object>();
+const platformName = z.union([z.literal(''), z.string().regex(/^[a-z0-9][a-z0-9-]{1,29}$/, 'a platform name: lowercase letters, digits and dashes')]);

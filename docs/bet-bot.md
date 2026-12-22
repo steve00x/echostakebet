@@ -382,3 +382,36 @@ Backtest tab → **What the backtest learned** (free):
 - The advice is only as good as the past matches collected: with few matches most groups show "Too few
   bets", and nothing changes.
 
+## Platforms: clone bookmakers (Admin → Bet Bot → Platforms)
+
+Many bookmakers rent the same betting software ("white-label" sites) and only change the name, colours and logo.
+Bookmakers on one platform share their page layout, bet slip and odds list, so one template covers them all.
+
+- **Find platforms:** reads each bookmaker's home page once, 3 seconds apart, with the readers' honest name (no
+  browser, nothing pushed past a bot check). Each page becomes a fingerprint of how it's built:
+  - outside hosts its files come from (Google Fonts, analytics and the like left out),
+  - the layout of those files with build hashes removed (`.../core.5361234c58.js` → `.../core.js`),
+  - odds-API addresses with the site's own domain replaced by `{self}`, and a generator tag if any.
+  - Sites sharing at least 3 features and 30% of all their features are grouped, with the shared features
+    shown as the evidence. Checked on the real SportyBet Kenya and Nigeria pages: grouped at 100%.
+- **A group is a suggestion.** Open the sites and check before pressing **Same platform** (or set the Platform
+  column in the bookmaker table).
+- **Sites that refuse servers abroad:** an admin runs `npm run platforms` in the agent on a computer in Kenya.
+  It prints the groups, saves the fingerprints in `apps/agent/platform-samples/` (how each site is built: no
+  odds, no accounts) and, with an admin's agent token, sends them to the website. A result from Kenya isn't
+  overwritten by a later refusal from the server.
+- **Reader templates:** a reader for one site pointed at another on the same platform, as an odds source:
+  - `reader:betika-platform:<odds API host>`, `reader:sportpesa-platform:<website host>`, `reader:sportybet-platform:<country code>`.
+  - Only public host names are accepted (no IP addresses, localhost or internal names).
+  - In the agent (sites that only answer from Kenya): `AGENT_READERS=newbook=betika-platform:api.newbook.co.ke`,
+    so the round is sent under the bookmaker's own id.
+- **Bet-slip templates (agent):** `apps/agent/sites/platforms/<platform>.json` holds the selectors once.
+  - A bookmaker's file can say `"extends": "<platform>"` and keep only its address and what differs. Templates
+    can extend each other (4 deep at most; a loop is refused).
+  - A bookmaker the website puts on a platform needs no file at all: the agent uses the template with the address
+    from the website (`npm run login -- <book>` too).
+  - `{base}` in a template is the bookmaker's own address (`https://www.newbook.co.ke`).
+  - No real selectors ship: `example-platform.json` shows the keys. Fill one in from a real site, then every clone
+    on that platform works, and one fix covers them all.
+- **Add a bookmaker:** id, name, https address, platform and odds sources. Users can choose it straight away.
+

@@ -24,7 +24,7 @@ import { canonicalListSchema, fromCanonical, type CanonicalFixture, isExcluded, 
 import { OddsPapi, QuotaExceededError, oddspapiToCanonical, opReference } from './sources.ts';
 import { TheOddsApi, toaToCanonical, type ToaSport } from './theoddsapi.ts';
 import { findSurebets, type SurebetCandidate } from './surebets.ts';
-import { READERS, ReaderBlocked, type Reader } from './readers.ts';
+import { READERS, ReaderBlocked, resolveReader, type Reader } from './readers.ts';
 
 export interface FeedConfig {
   apiKey: string | null;
@@ -243,7 +243,7 @@ export class LiveFeed {
             lastRoundAt: null, roundS: null, calls: 0, error: null };
           this.readerStates.set(key, st);
         }
-        const r = readers[src.site];
+        const r = this.cfg.readers ? readers[src.site] : resolveReader(src.site);
         if (!r) { st.error = `no reader called "${src.site}"`; continue; }
         if (now < st.blockedUntil || now < st.nextAt) continue;
         if (st.page === 0) { st.page = 1; st.roundStart = now; st.seen = 0; st.roundKeys = new Set(); }

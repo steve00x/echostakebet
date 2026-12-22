@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS mb_token_log (
   ref TEXT, note TEXT, admin_id INTEGER, bets INTEGER, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS mb_token_log_user ON mb_token_log(user_id, id);
 CREATE INDEX IF NOT EXISTS mb_token_log_ref ON mb_token_log(ref);
+CREATE TABLE IF NOT EXISTS mb_platform_prints (
+  book_id TEXT PRIMARY KEY, url TEXT NOT NULL, status TEXT NOT NULL, features TEXT NOT NULL DEFAULT '[]', info TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL, read_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mb_link_codes (
   code TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at INTEGER NOT NULL);
 `);
@@ -75,4 +78,7 @@ CREATE TABLE IF NOT EXISTS mb_link_codes (
   if (!cols.includes('settled_by')) db.exec('ALTER TABLE mb_journal ADD COLUMN settled_by TEXT');
   if (!cols.includes('score')) db.exec('ALTER TABLE mb_journal ADD COLUMN score TEXT');
   if (!cols.includes('final_score')) db.exec('ALTER TABLE mb_journal ADD COLUMN final_score TEXT');
+  // The betting platform a bookmaker runs on, once an admin has confirmed it (see platforms.ts).
+  const bookCols = (db.prepare('PRAGMA table_info(mb_books)').all() as { name: string }[]).map((c) => c.name);
+  if (!bookCols.includes('platform')) db.exec('ALTER TABLE mb_books ADD COLUMN platform TEXT');
 }

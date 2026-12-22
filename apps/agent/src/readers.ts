@@ -7,7 +7,7 @@
 // pretend to be a browser, and stop when a site rate-limits them or shows a bot check.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROBE_ONLY, READERS, READER_USER_AGENT, ReaderBlocked, readRound } from '../../api/src/services/multibook/readers.ts';
+import { PROBE_ONLY, READERS, READER_USER_AGENT, ReaderBlocked, readRound, resolveReader } from '../../api/src/services/multibook/readers.ts';
 import type { CanonicalFixture } from './types.ts';
 
 export interface ReaderLoopOptions {
@@ -24,16 +24,20 @@ export function startReaders(o: ReaderLoopOptions): { stop(): void; done: Promis
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = o.now ?? Date.now;
   let stopped = false;
-  const loop = async (site: string) => {
-    const r = READERS[site];
-    if (!r) { log(`[reader] ${site}: no reader called that (have: ${Object.keys(READERS).join(', ')})`); return; }
+  // "betika" reads Betika; "newbook=betika-platform:api.newbook.co.ke" reads a clone with the Betika template.
+  const loop = async (entry: string) => {
+    const eq = entry.indexOf('=');
+    const bookId = eq > 0 ? entry.slice(0, eq).trim() : entry;
+    const site = eq > 0 ? entry.slice(eq + 1).trim() : entry;
+    const r = resolveReader(site);
+    if (!r) { log(`[reader] ${site}: no reader called that (have: ${Object.keys(READERS).join(', ')}, or a template such as betika-platform:<odds API host>)`); return; }
     for (let round = 0; !stopped && (o.rounds === undefined || round < o.rounds); round++) {
       const start = now();
       let wait = 0;
       try {
         const res = await readRound(r, o.fetchImpl ?? fetch, o.gapMs, sleep);
-        const sent = await o.send(site, site, res.fixtures as CanonicalFixture[], start);
-        log(`[reader] ${site}: ${res.fixtures.length} matches in ${res.pages} pages, ${sent.shared ? 'shared with every user' : 'for your own surebets'}`);
+        const sent = await o.send(bookId, site, res.fixtures as CanonicalFixture[], start);
+        log(`[reader] ${bookId}: ${res.fixtures.length} matches in ${res.pages} pages, ${sent.shared ? 'shared with every user' : 'for your own surebets'}`);
         wait = Math.max(0, start + o.everyMs - now());
       } catch (e) {
         if (e instanceof ReaderBlocked) {
@@ -58,7 +62,7 @@ export async function readerTest(dir: string, only: string[], fetchImpl: typeof 
   const lines: string[] = [];
   const sites = only.length ? only : [...Object.keys(READERS), ...Object.keys(PROBE_ONLY)];
   for (const site of sites) {
-    const r = READERS[site];
+    const r = resolveReader(site) ?? undefined;
     const url = r?.url?.(1) ?? PROBE_ONLY[site];
     if (!url) { lines.push(`?  ${site}: unknown`); continue; }
     try {

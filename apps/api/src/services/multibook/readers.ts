@@ -124,9 +124,9 @@ export function sportybetToCanonical(events: SpEvent[]): CanonicalFixture[] {
   return out;
 }
 
-const sportybet = jsonReader({
-  label: 'SportyBet (public odds list)', maxPages: 20, verified: true, runs: 'server',
-  url: (n) => 'https://www.sportybet.com/api/ke/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A1'
+const sportybetAt = (cc: string, label: string, verified: boolean) => jsonReader({
+  label, maxPages: 20, verified, runs: 'server',
+  url: (n) => `https://www.sportybet.com/api/${cc}/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A1`
     + `&marketId=1%2C18%2C29%2C11%2C16&pageSize=100&pageNum=${n}&option=1`,
   parse(raw) {
     const body = raw as { bizCode?: number; message?: string; data?: { totalNum?: number; tournaments?: { events?: SpEvent[] }[] } };
@@ -136,6 +136,7 @@ const sportybet = jsonReader({
     return { fixtures: sportybetToCanonical(events), count: events.length, total: body.data?.totalNum ?? null };
   },
 });
+const sportybet = sportybetAt('ke', 'SportyBet (public odds list)', true);
 
 // ---- shared helpers for sites read by market name ------------------------------------------------------
 /** Kick-off times: epoch seconds or ms, ISO with a zone, or Kenyan local time "YYYY-MM-DD HH:MM(:SS)". */
@@ -221,15 +222,16 @@ export function betikaToCanonical(list: BkMatch[]): CanonicalFixture[] {
   }
   return out;
 }
-const betika = jsonReader({
-  label: 'Betika (public odds list, from Kenya)', maxPages: 40, verified: false, runs: 'agent',
-  url: (n) => `https://api.betika.com/v1/uo/matches?page=${n}&limit=50&tab=upcoming&sub_type_id=1,186,340&sport_id=14&sort_id=2&period_id=-1&esports=false`,
+const betikaAt = (host: string, label: string) => jsonReader({
+  label, maxPages: 40, verified: false, runs: 'agent',
+  url: (n) => `https://${host}/v1/uo/matches?page=${n}&limit=50&tab=upcoming&sub_type_id=1,186,340&sport_id=14&sort_id=2&period_id=-1&esports=false`,
   parse(raw) {
     const body = raw as { data?: BkMatch[]; meta?: { total?: number | string } };
     const list = Array.isArray(body.data) ? body.data : [];
     return { fixtures: betikaToCanonical(list), count: list.length, total: body.meta?.total !== undefined ? Number(body.meta.total) : null };
   },
 });
+const betika = betikaAt('api.betika.com', 'Betika (public odds list, from Kenya)');
 
 // ---- SportPesa (from Kenya only) ---------------------------------------------------------------------
 // Checked from a server abroad (Dec 2026): page 1 answered (50 matches, match result only; other markets need
@@ -258,16 +260,68 @@ export function sportpesaToCanonical(list: SpGame[]): CanonicalFixture[] {
   }
   return out;
 }
-const sportpesa = jsonReader({
-  label: 'SportPesa (public odds list, from Kenya)', maxPages: 40, verified: false, runs: 'agent',
-  url: (n) => `https://www.ke.sportpesa.com/api/upcoming/games?type=prematch&sportId=1&section=upcoming&markets_layout=multiple&o=startTime&pag_count=50&pag_min=${n}`,
+const sportpesaAt = (host: string, label: string) => jsonReader({
+  label, maxPages: 40, verified: false, runs: 'agent',
+  url: (n) => `https://${host}/api/upcoming/games?type=prematch&sportId=1&section=upcoming&markets_layout=multiple&o=startTime&pag_count=50&pag_min=${n}`,
   parse(raw) {
     const list = (Array.isArray(raw) ? raw : ((raw as { games?: SpGame[]; data?: SpGame[] })?.games ?? (raw as { data?: SpGame[] })?.data ?? [])) as SpGame[];
     return { fixtures: sportpesaToCanonical(list), count: list.length, total: null };
   },
 });
+const sportpesa = sportpesaAt('www.ke.sportpesa.com', 'SportPesa (public odds list, from Kenya)');
 
 export const READERS: Record<string, Reader> = { sportybet, betika, sportpesa };
+
+// ---- platform templates -------------------------------------------------------------------------------
+// Bookmakers that rent the same betting platform list their odds the same way, at their own address. A
+// template is one of the readers above pointed at another site: `reader:<template>:<address>` as an odds
+// source, e.g. reader:betika-platform:api.example.co.ke. Point one only at a site checked to be on that
+// platform (Admin → Bet Bot → Platforms finds candidates); a wrong one reads nothing and says so.
+const HOST = /^(?=.{4,100}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+const PRIVATE_HOST = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|test|example|invalid)$/;
+const hostArg = (arg: string) => (HOST.test(arg) && !PRIVATE_HOST.test(arg) ? arg : null);
+export interface ReaderTemplate {
+  /** Shown to admins. */
+  label: string;
+  /** What goes after the second colon. */
+  argument: string;
+  example: string;
+  make(arg: string): Reader | null;
+}
+export const READER_TEMPLATES: Record<string, ReaderTemplate> = {
+  'betika-platform': {
+    label: 'Sites built like Betika (its odds list format)', argument: 'the odds API host', example: 'api.betika.com',
+    make: (a) => (hostArg(a) ? betikaAt(a, `Betika platform at ${a}`) : null),
+  },
+  'sportpesa-platform': {
+    label: 'Sites built like SportPesa (its odds list format)', argument: 'the website host', example: 'www.ke.sportpesa.com',
+    make: (a) => (hostArg(a) ? sportpesaAt(a, `SportPesa platform at ${a}`) : null),
+  },
+  'sportybet-platform': {
+    label: 'SportyBet in another country', argument: 'the two-letter country code', example: 'ng',
+    make: (a) => (/^[a-z]{2}$/.test(a) ? sportybetAt(a, `SportyBet (${a})`, false) : null),
+  },
+};
+
+const fromTemplate = new Map<string, Reader>();
+/** The reader called `site`: a named reader, or a template with its address (`betika-platform:api.x.co.ke`). */
+export function resolveReader(site: string): Reader | null {
+  if (Object.hasOwn(READERS, site)) return READERS[site]!;
+  const i = site.indexOf(':');
+  if (i < 0) return null;
+  const t = READER_TEMPLATES[site.slice(0, i)];
+  if (!t || !Object.hasOwn(READER_TEMPLATES, site.slice(0, i))) return null;
+  const arg = site.slice(i + 1).trim().toLowerCase();
+  const key = `${site.slice(0, i)}:${arg}`;
+  let r = fromTemplate.get(key);
+  if (!r) {
+    const made = t.make(arg);
+    if (!made) return null;
+    r = made;
+    fromTemplate.set(key, r);
+  }
+  return r;
+}
 
 /** Kenyan bookmakers without a reader yet: `npm run reader:test` checks whether their site answers at all. */
 export const PROBE_ONLY: Record<string, string> = {

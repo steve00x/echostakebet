@@ -16,6 +16,12 @@ in each selector. A file with a missing value or `TODO` is ignored.
 | `confirmation`, `reference` | What appears once the bet is accepted, and its reference number |
 | `balance` (optional) | Where the account balance is shown, e.g. `KES 1,250.00`. Read only: Bet Bot uses it to skip bets the account can't cover |
 
+Bookmakers built on the same betting platform can share one template: put the selectors in
+`platforms/<platform>.json` and give each bookmaker a file with `"extends": "<platform>"`, its `url` and anything
+that differs. If the website says a bookmaker is on a platform (Admin → Bet Bot → Platforms), it needs no file at
+all: the template is used with the bookmaker's address. `{base}` in a template becomes the bookmaker's own address.
+`npm run platforms` reads each bookmaker's home page and says which look built alike.
+
 Rules: the agent never types your password, and stops (with an error in your batch) if the site shows a
 login, a CAPTCHA or a verification step. Sites change their pages: if bets start failing, check the selectors.
 Respect each bookmaker's terms of use.

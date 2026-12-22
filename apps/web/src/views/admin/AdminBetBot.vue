@@ -5,7 +5,7 @@ import { ApiError, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 
 interface Source { type: 'oddspapi' | 'theoddsapi' | 'reader' | 'agent' | 'feed'; slug?: string; key?: string; site?: string; url?: string }
-interface Book { id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string; sources: Source[]; available: boolean }
+interface Book { id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string; sources: Source[]; available: boolean; platform: string | null }
 
 const ui = useUi();
 const books = ref<Book[] | null>(null);
@@ -52,6 +52,46 @@ function saveSources(b: Book) {
   } catch (e) {
     ui.toast((e as Error).message, 'error');
   }
+}
+
+// ---- platforms: bookmakers built on the same betting software ----
+interface Print { bookId: string; url: string; status: 'ok' | 'blocked' | 'error'; note: string; features: string[]; info: string[]; source: 'server' | 'agent'; readAt: number }
+interface Group { sites: string[]; shared: string[]; similarity: number; platform: string | null }
+interface Template { id: string; label: string; argument: string; example: string }
+interface Platforms { prints: Print[]; groups: Group[]; platforms: { name: string; books: string[] }[]; scanning: boolean; templates: Template[] }
+const plat = ref<Platforms | null>(null);
+const groupNames = ref<Record<number, string>>({});
+const nameOf = (id: string) => books.value?.find((b) => b.id === id)?.name ?? id;
+let platTimer: ReturnType<typeof setTimeout> | null = null;
+async function loadPlatforms() {
+  try {
+    plat.value = await get<Platforms>('/admin/bot/platforms');
+    if (platTimer) clearTimeout(platTimer);
+    if (plat.value.scanning) platTimer = setTimeout(() => { void loadPlatforms().then(() => { if (!plat.value?.scanning) void load(); }); }, 4000);
+  } catch { /* shown as not loaded */ }
+}
+async function scanPlatforms() {
+  try { await post('/admin/bot/platforms/scan', {}); ui.toast('Reading home pages, a few seconds apart', 'success'); await loadPlatforms(); } catch (e) { ui.toast(e instanceof ApiError ? e.message : (e as Error).message, 'error'); }
+}
+async function nameGroup(g: Group, i: number) {
+  const name = (groupNames.value[i] ?? g.platform ?? '').trim().toLowerCase();
+  if (!name) return;
+  for (const id of g.sites) {
+    const b = books.value?.find((x) => x.id === id);
+    if (b && b.platform !== name) await save(b, { platform: name });
+  }
+  await loadPlatforms();
+}
+const notRead = computed(() => (plat.value?.prints ?? []).filter((p) => p.status !== 'ok'));
+const newBook = ref({ id: '', name: '', url: 'https://', platform: '', sources: 'agent' });
+async function addBook() {
+  try {
+    const n = newBook.value;
+    const r = await post<{ book: Book }>('/admin/bot/books', { id: n.id.trim(), name: n.name.trim(), url: n.url.trim(), platform: n.platform.trim() || undefined, sources: parseSources(n.sources) });
+    ui.toast(`${r.book.name} added`, 'success');
+    newBook.value = { id: '', name: '', url: 'https://', platform: '', sources: 'agent' };
+    await load(); await loadPlatforms();
+  } catch (e) { ui.toast(e instanceof ApiError ? e.message : (e as Error).message, 'error'); }
 }
 
 // ---- tokens: price per bet and packs (platform settings), and giving or taking tokens per user ----
@@ -138,8 +178,8 @@ async function startCollect() {
 }
 onBeforeUnmount(() => btTimer && clearInterval(btTimer));
 
-onMounted(() => { void loadBiz(); void loadBt(); void loadBilling(); void findAccounts(); void load(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
-onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
+onMounted(() => { void loadBiz(); void loadBt(); void loadBilling(); void findAccounts(); void load(); void loadPlatforms(); void loadFeed(); feedTimer = setInterval(loadFeed, 5000); });
+onBeforeUnmount(() => { if (feedTimer) clearInterval(feedTimer); if (platTimer) clearTimeout(platTimer); });
 </script>
 
 <template>
@@ -275,20 +315,67 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
     <p v-for="u in feed.urlFeeds" :key="u.bookId" class="small">JSON feed {{ u.bookId }}: {{ u.error ? `error: ${u.error}` : `${u.ageS}s old` }}</p>
     <div v-if="feed.lastError" class="alert alert-warn small">Last error: {{ feed.lastError }}</div>
   </section>
+  <section v-if="plat" class="card card-pad tokens plat">
+    <h2>Platforms <button class="btn btn-sm" :disabled="plat.scanning" @click="scanPlatforms">{{ plat.scanning ? 'Reading home pages…' : 'Find platforms' }}</button></h2>
+    <p class="muted small">
+      Many bookmakers rent the same betting software and only change the name and colours. Bookmakers on one platform can share one
+      reader and one bet-slip template. "Find platforms" reads each bookmaker's home page once (a few seconds apart, with the readers' honest name)
+      and groups those built the same way: same outside file hosts, same file layout, same odds-API addresses. A group is a suggestion:
+      open the sites and check before giving them a platform. Sites that refuse servers abroad show up after an admin runs
+      <code>npm run platforms</code> in the agent on a computer in Kenya.
+    </p>
+    <p v-if="!plat.prints.length" class="muted small">Not scanned yet.</p>
+    <template v-else>
+      <h3>Look built alike</h3>
+      <p v-if="!plat.groups.length" class="muted small">No two bookmakers look built the same way yet ({{ plat.prints.filter((p) => p.status === 'ok').length }} read).</p>
+      <div v-for="(g, i) in plat.groups" :key="g.sites.join()" class="group">
+        <div class="acct">
+          <strong>{{ g.sites.map(nameOf).join(', ') }}</strong>
+          <span class="muted small">{{ Math.round(g.similarity * 100) }}% alike</span>
+          <span v-if="g.platform" class="badge badge-success">{{ g.platform }}</span>
+          <input v-model="groupNames[i]" class="input" :placeholder="g.platform ?? 'platform name, e.g. betplatform'" />
+          <button class="btn btn-sm" @click="nameGroup(g, i)">Same platform</button>
+        </div>
+        <details><summary class="muted small">Why: {{ g.shared.length }} shared features</summary><code v-for="f in g.shared" :key="f" class="feat">{{ f }}</code></details>
+      </div>
+      <details v-if="notRead.length">
+        <summary class="muted small">Not read from here: {{ notRead.length }}</summary>
+        <div v-for="p in notRead" :key="p.bookId" class="small">{{ nameOf(p.bookId) }}: {{ p.note }}</div>
+      </details>
+    </template>
+    <template v-if="plat.platforms.length">
+      <h3>Confirmed platforms</h3>
+      <div v-for="p in plat.platforms" :key="p.name" class="small"><strong>{{ p.name }}</strong>: {{ p.books.map(nameOf).join(', ') }}</div>
+    </template>
+    <h3>Reader templates</h3>
+    <p class="muted small">A reader for one site, pointed at another site on the same platform. Add it as an odds source in the table below:</p>
+    <div v-for="tp in plat.templates" :key="tp.id" class="small"><code>{{ tp.example }}</code> {{ tp.label }} (after the second colon: {{ tp.argument }})</div>
+    <h3>Add a bookmaker</h3>
+    <p class="muted small">For example a clone of one already covered. Users can choose it straight away; it needs an odds source to show prices.</p>
+    <div class="find">
+      <input v-model="newBook.id" class="input" placeholder="id, e.g. newbook" />
+      <input v-model="newBook.name" class="input" placeholder="Name" />
+      <input v-model="newBook.url" class="input" placeholder="https://" />
+      <input v-model="newBook.platform" class="input" placeholder="platform (optional)" />
+      <input v-model="newBook.sources" class="input" placeholder="odds sources, e.g. reader:betika-platform:api.newbook.co.ke, agent" />
+      <button class="btn btn-sm btn-primary" :disabled="!newBook.id || !newBook.name" @click="addBook">Add</button>
+    </div>
+  </section>
   <section class="card card-pad">
     <p class="muted small">
       Users choose from these bookmakers on their Bet Bot page. Licence status starts as "unknown": check the current BCLB list and set it.
       Reference bookmakers (Pinnacle, bet365) are read-only benchmarks and can never be bet on.
-      Odds sources are tried in order: <code>oddspapi:&lt;slug&gt;</code> (needs ODDSPAPI_API_KEY), <code>theoddsapi:&lt;key&gt;</code> (live feed only, needs THE_ODDS_API_KEY), <code>reader:&lt;site&gt;</code> (live feed only: the bookmaker's own public odds list; sites: sportybet), <code>agent</code> (the user's own agent), <code>feed:&lt;https url&gt;</code>.
+      Odds sources are tried in order: <code>oddspapi:&lt;slug&gt;</code> (needs ODDSPAPI_API_KEY), <code>theoddsapi:&lt;key&gt;</code> (live feed only, needs THE_ODDS_API_KEY), <code>reader:&lt;site&gt;</code> (live feed only: the bookmaker's own public odds list; sites: sportybet, or a platform template such as <code>reader:betika-platform:&lt;odds API host&gt;</code>), <code>agent</code> (the user's own agent), <code>feed:&lt;https url&gt;</code>.
     </p>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Bookmaker</th><th>Role</th><th>Website</th><th>Licence</th><th>Odds sources</th><th>Offered</th></tr></thead>
+        <thead><tr><th>Bookmaker</th><th>Role</th><th>Website</th><th>Platform</th><th>Licence</th><th>Odds sources</th><th>Offered</th></tr></thead>
         <tbody>
           <tr v-for="b in books ?? []" :key="b.id">
             <td><strong>{{ b.name }}</strong><div class="muted small">{{ b.id }} · tier {{ b.tier }}</div></td>
             <td>{{ b.role === 'reference' ? '📊 reference' : 'betting' }}</td>
             <td><input class="input" :value="b.url" placeholder="https://" @change="save(b, { url: ($event.target as HTMLInputElement).value.trim() })" /></td>
+            <td><input class="input plat-in" :value="b.platform ?? ''" placeholder="unknown" @change="save(b, { platform: ($event.target as HTMLInputElement).value.trim().toLowerCase() || null })" /></td>
             <td>
               <select class="input" :value="b.licenseStatus" @change="save(b, { licenseStatus: ($event.target as HTMLSelectElement).value })">
                 <option value="listed">On the licence list</option>
@@ -333,5 +420,10 @@ onBeforeUnmount(() => feedTimer && clearInterval(feedTimer));
 .stats b { font-size: var(--fs-lg); }
 .stats span { color: var(--muted); font-size: var(--fs-xs); }
 .input { min-width: 140px; }
+.plat h2 { display: flex; justify-content: space-between; align-items: center; }
+.plat .group { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
+.plat .group .input { flex: 1; min-width: 160px; }
+.plat .feat { display: block; font-size: var(--fs-xs); word-break: break-all; color: var(--muted); }
+.plat-in { min-width: 110px; width: 120px; }
 td { vertical-align: middle; }
 </style>

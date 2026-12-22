@@ -3,7 +3,10 @@
 // and never tries to get past logins, CAPTCHAs or bot protection: if the site asks for any of those,
 // the bet fails with a message and the user deals with it.
 //
-// What to click is described per bookmaker in sites/<book>.json (see sites/README.md). No real
+// What to click is described per bookmaker in sites/<book>.json (see sites/README.md). Bookmakers built on
+// the same betting platform share a template, sites/platforms/<platform>.json: a book file can say
+// "extends": "<platform>" and keep only what differs, and a bookmaker the website says is on a platform
+// needs no file at all (the template plus its address). No real
 // selectors ship with this code: they depend on each site's current pages and must be filled in by
 // looking at the site yourself.
 import { existsSync, readFileSync } from 'node:fs';
@@ -33,13 +36,65 @@ export interface SiteConfig {
 
 const REQUIRED: (keyof SiteConfig)[] = ['url', 'loggedIn', 'search', 'searchResult', 'outcome', 'price', 'stakeInput', 'placeButton', 'confirmation'];
 
-export function loadSiteConfig(dir: string, id: string): SiteConfig | null {
-  const file = join(dir, `${id}.json`);
+type RawConfig = Partial<SiteConfig> & { extends?: string };
+const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** A platform template, with the templates it extends in turn (at most 4 deep). */
+export function loadPlatform(dir: string, name: string, seen: string[] = []): RawConfig | null {
+  if (!NAME.test(name)) throw new Error(`"${name}" is not a platform name (lowercase letters, digits and dashes)`);
+  if (seen.includes(name) || seen.length >= 4) throw new Error(`platform templates extend each other in a loop or too deep: ${[...seen, name].join(' → ')}`);
+  const file = join(dir, 'platforms', `${name}.json`);
   if (!existsSync(file)) return null;
-  const cfg = JSON.parse(readFileSync(file, 'utf8')) as Partial<SiteConfig>;
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as RawConfig;
+  if (!raw.extends) return raw;
+  const parent = loadPlatform(dir, raw.extends, [...seen, name]);
+  if (!parent) throw new Error(`sites/platforms/${name}.json extends "${raw.extends}", which has no sites/platforms/${raw.extends}.json`);
+  return { ...parent, ...raw, extends: undefined };
+}
+
+/** {base} in a template is the bookmaker's own address (scheme and host), so one template fits every clone. */
+function withBase(cfg: RawConfig): RawConfig {
+  let base: string;
+  try { base = new URL(cfg.url ?? '').origin; } catch { return cfg; }
+  const out: RawConfig = {};
+  for (const [k, v] of Object.entries(cfg)) (out as Record<string, unknown>)[k] = typeof v === 'string' && k !== 'url' ? v.replaceAll('{base}', base) : v;
+  return out;
+}
+
+/**
+ * The settings for one bookmaker: sites/<id>.json (with the platform template it extends), or, with no
+ * file, the template of the platform the website says it runs on, at its address. null: not usable yet.
+ */
+export function loadSiteConfig(dir: string, id: string, hint: { url?: string; platform?: string | null } = {}): SiteConfig | null {
+  const file = join(dir, `${id}.json`);
+  let cfg: RawConfig;
+  let from: string;
+  try {
+    if (existsSync(file)) {
+      const own = JSON.parse(readFileSync(file, 'utf8')) as RawConfig;
+      from = `sites/${id}.json`;
+      if (own.extends) {
+        const tpl = loadPlatform(dir, own.extends);
+        if (!tpl) { console.warn(`[agent] ${id}: ${from} extends "${own.extends}", but there is no sites/platforms/${own.extends}.json; this bookmaker is not used yet.`); return null; }
+        cfg = { ...tpl, ...own };
+        from += ` + platforms/${own.extends}.json`;
+      } else cfg = own;
+      if (!cfg.url && hint.url) cfg.url = hint.url;
+    } else if (hint.platform && hint.url) {
+      const tpl = loadPlatform(dir, hint.platform);
+      if (!tpl) return null;
+      cfg = { ...tpl, url: hint.url };
+      from = `platforms/${hint.platform}.json (the website says ${id} runs on ${hint.platform})`;
+    } else return null;
+  } catch (e) {
+    console.warn(`[agent] ${id}: ${(e as Error).message}; this bookmaker is not used yet.`);
+    return null;
+  }
+  delete cfg.extends;
+  cfg = withBase(cfg);
   const missing = REQUIRED.filter((k) => !cfg[k] || String(cfg[k]).includes('TODO'));
   if (missing.length) {
-    console.warn(`[agent] ${id}: sites/${id}.json is missing ${missing.join(', ')}; this bookmaker is not used yet.`);
+    console.warn(`[agent] ${id}: ${from} is missing ${missing.join(', ')}; this bookmaker is not used yet.`);
     return null;
   }
   return cfg as SiteConfig;

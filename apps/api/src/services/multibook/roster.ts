@@ -11,7 +11,9 @@ export type BookRole = 'betting' | 'reference';
 export type LicenseStatus = 'listed' | 'not_listed' | 'unknown';
 export type OddsSource = { type: 'oddspapi'; slug: string } | { type: 'theoddsapi'; key: string } | { type: 'reader'; site: string }
   | { type: 'agent' } | { type: 'feed'; url: string };
-export interface Book { id: string; name: string; tier: number; role: BookRole; url: string; licenseStatus: LicenseStatus; sources: OddsSource[]; available: boolean }
+export interface Book { id: string; name: string; tier: number; role: BookRole; url: string; licenseStatus: LicenseStatus; sources: OddsSource[]; available: boolean;
+  /** The betting platform it runs on, once an admin has confirmed it (null: not known). */
+  platform: string | null }
 
 const op = (slug: string): OddsSource => ({ type: 'oddspapi', slug });
 const agent: OddsSource = { type: 'agent' };
@@ -68,6 +70,7 @@ export function listBooks(db: DB): Book[] {
   return all(db, 'SELECT * FROM mb_books ORDER BY tier = 0, tier, name').map((r) => ({
     id: String(r.id), name: String(r.name), tier: Number(r.tier), role: r.role as BookRole, url: String(r.url),
     licenseStatus: r.license_status as LicenseStatus, sources: JSON.parse(String(r.sources)) as OddsSource[], available: !!r.available,
+    platform: r.platform ? String(r.platform) : null,
   }));
 }
 

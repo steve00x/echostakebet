@@ -12,6 +12,7 @@ import type { Adapter, Bet } from './types.ts';
 import { mockAdapter } from './adapters/mock.ts';
 import { loadSiteConfig, login, siteAdapter } from './adapters/site.ts';
 import { readerTest, startReaders } from './readers.ts';
+import { report, rosterSites, savePrints, scanSites } from './platforms.ts';
 import type { CanonicalFixture } from './types.ts';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -88,6 +89,14 @@ export class Agent {
   }
 
   /** One reader round (see readers.ts): shared with every user when the agent belongs to an admin. */
+  /** Each bookmaker's address and confirmed platform, so a platform template can stand in for a missing site file. */
+  async sites(): Promise<{ id: string; name: string; url: string; platform: string | null }[]> {
+    return (await this.call<{ books: { id: string; name: string; url: string; platform: string | null }[] }>('/sites', {})).books;
+  }
+  sendPlatforms(prints: unknown[]) {
+    return this.call<{ ok: boolean; saved: number }>('/platforms', { prints });
+  }
+
   sendRound(bookId: string, site: string, fixtures: CanonicalFixture[], readAt: number) {
     return this.call<{ shared: boolean; matches: number }>('/feed', { bookId, site, readAt, fixtures });
   }
@@ -168,8 +177,11 @@ async function main(): Promise<void> {
 
   if (process.argv[2] === 'login') {
     const id = process.argv[3];
-    const cfg = id ? loadSiteConfig(sites, id) : null;
-    if (!id || !cfg) { console.error('Usage: npm run login -- <book>   (needs a complete sites/<book>.json)'); process.exit(1); }
+    const hint = id && env.ECHOSTAKE_URL && env.ECHOSTAKE_AGENT_TOKEN
+      ? (await new Agent({ url: env.ECHOSTAKE_URL, token: env.ECHOSTAKE_AGENT_TOKEN, adapters: [], maxStakeKes: 0 }).sites().catch(() => [])).find((b) => b.id === id)
+      : undefined;
+    const cfg = id ? loadSiteConfig(sites, id, hint ?? {}) : null;
+    if (!id || !cfg) { console.error('Usage: npm run login -- <book>   (needs a complete sites/<book>.json, or a platform template for a bookmaker the website puts on a platform)'); process.exit(1); }
     await login(id, cfg.url, profiles);
     return;
   }
@@ -180,18 +192,41 @@ async function main(): Promise<void> {
     console.log(`What each site answered is in ${dir} (public odds only).`);
     return;
   }
+  if (process.argv[2] === 'platforms') {
+    const only = process.argv.slice(3);
+    const connected = env.ECHOSTAKE_URL && env.ECHOSTAKE_AGENT_TOKEN
+      ? new Agent({ url: env.ECHOSTAKE_URL, token: env.ECHOSTAKE_AGENT_TOKEN, adapters: [], maxStakeKes: 0 }) : null;
+    const list = connected
+      ? (await connected.sites()).filter((b) => b.url && (!only.length || only.includes(b.id))).map((b) => ({ id: b.id, url: b.url }))
+      : rosterSites(only);
+    console.log(`Reading the home page of ${list.length} bookmakers once, a few seconds apart, from this computer...`);
+    const { prints, groups } = await scanSites(list);
+    console.log('');
+    for (const line of report(groups)) console.log(line);
+    console.log(`\nFingerprints saved in ${savePrints(join(ROOT, 'platform-samples'), prints)} (how each site is built: no odds, no accounts).`);
+    if (connected) {
+      try {
+        const r = await connected.sendPlatforms(prints);
+        console.log(`Sent to the website: ${r.saved} bookmakers. Check the groups in Admin → Bet Bot → Platforms.`);
+      } catch (e) { console.log(`Not sent to the website: ${(e as Error).message}`); }
+    }
+    console.log('A group is a suggestion: open the sites and check they really work the same before giving them one template.');
+    return;
+  }
   if (!env.ECHOSTAKE_URL || !env.ECHOSTAKE_AGENT_TOKEN) {
     console.error('Set ECHOSTAKE_URL and ECHOSTAKE_AGENT_TOKEN in apps/agent/.env (token: website → Bet Bot → Settings → Agents).');
     process.exit(1);
   }
   const adapters: Adapter[] = [];
+  const agent = new Agent({ url: env.ECHOSTAKE_URL, token: env.ECHOSTAKE_AGENT_TOKEN, adapters, maxStakeKes: Number(env.AGENT_MAX_STAKE_KES ?? 500) });
+  // Addresses and platforms from the website: a bookmaker with no site file can use its platform's template.
+  const hints = new Map((await agent.sites().catch(() => [])).map((b) => [b.id, b]));
   for (const id of books) {
     if (env.AGENT_MOCK_ODDS) { adapters.push(mockAdapter(id, env.AGENT_MOCK_ODDS)); continue; }
-    const cfg = loadSiteConfig(sites, id);
+    const cfg = loadSiteConfig(sites, id, hints.get(id) ?? {});
     if (cfg) adapters.push(await siteAdapter(id, cfg, profiles));
   }
   if (env.AGENT_MOCK_ODDS) console.warn('[agent] PRACTICE MODE (AGENT_MOCK_ODDS): odds come from a file and no bet is placed anywhere.');
-  const agent = new Agent({ url: env.ECHOSTAKE_URL, token: env.ECHOSTAKE_AGENT_TOKEN, adapters, maxStakeKes: Number(env.AGENT_MAX_STAKE_KES ?? 500) });
   const hi = await agent.hello();
   console.log(`[agent] connected. Bookmakers: ${adapters.map((a) => a.id).join(', ') || 'none'}. Turned on at the site: ${hi.books.join(', ') || 'none'}.`);
   await agent.checkLogins(false).catch((e) => console.error('[agent] login check:', (e as Error).message));
