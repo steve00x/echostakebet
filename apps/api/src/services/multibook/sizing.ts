@@ -51,10 +51,13 @@ export function sizeScan(result: StrategyResult, s: BotSettings, books: UserBook
   const byId = new Map(books.map((b) => [b.id, b]));
   const skipped: Skipped[] = [];
   const common = (x: Pick | Extract<StrategyResult, { mode: 'arb' }>['arbs'][number]) => ({ home: x.home, away: x.away, league: x.league, startTime: x.startTime,
-    marketKey: x.marketKey, marketType: x.marketType, period: x.period, line: x.line });
+    marketKey: x.marketKey, marketType: x.marketType, period: x.period, line: x.line, ...(x.sport ? { sport: x.sport } : {}) });
   if (result.mode === 'arb') {
     const bets = result.arbs.flatMap((a) => a.legs.map((l) => ({ pickId: `${a.arbId}:${l.outcome}`, groupId: a.arbId, bookId: l.bookId,
-      stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a), why: [`surebet split of ${kes(a.totalStakeKes)}`] })));
+      stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a),
+      // A leg priced from an equivalent market is bet on that market (where the price really is).
+      ...(l.via ? { marketKey: l.via.marketKey, marketType: l.via.marketType, line: l.via.line, outcome: l.via.outcome } : {}),
+      why: [l.via ? `surebet split of ${kes(a.totalStakeKes)}; bet as ${l.via.marketType.toUpperCase()} ${l.via.outcome}` : `surebet split of ${kes(a.totalStakeKes)}`] })));
     return { bets, skipped, bankroll, method: 'surebet' };
   }
   const bets: SizedBet[] = [];

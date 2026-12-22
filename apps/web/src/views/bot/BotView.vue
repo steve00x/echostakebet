@@ -9,7 +9,7 @@ import { ApiError, del, get, post, put } from '@/api/client';
 import { useUi } from '@/stores/ui';
 import { t } from '@/i18n';
 
-type Mode = 'banker' | 'arb' | 'value';
+type Mode = 'banker' | 'arb' | 'value' | 'asian';
 interface Book {
   id: string; name: string; tier: number; role: 'betting' | 'reference'; url: string; licenseStatus: string;
   enabled: boolean; stakeOverrideKes: number | null; canOdds: boolean; agentCanBet: boolean; warning: string | null;
@@ -28,6 +28,7 @@ interface Settings {
     banker: { minImpliedProb: number; minOdds: number; maxOdds: number };
     arb: { minEdgePct: number; totalStakeKes: number; applyTax: boolean };
     value: { referenceMode: 'primary' | 'consensus' | 'fallback'; minEvPct: number; fallbackExtraEvPct: number; applyTax: boolean };
+    asian: { minEvPct: number; modelExtraEvPct: number; tolerancePct: number; maxLine: number; totals: boolean; applyTax: boolean };
   };
   surebets: {
     minEdgePct: number; maxEdgePct: number; scope: 'all' | 'mine'; maxLegAgeS: number; totalStakeKes: number; countTax: boolean; marketTypes: string[];
@@ -35,7 +36,8 @@ interface Settings {
   };
   filters: { sports: string[]; excludePattern: string; minMinutesToKickoff: number; maxHoursToKickoff: number };
 }
-interface SureLeg { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number; ageS: number | null }
+interface Via { marketType: string; outcome: string }
+interface SureLeg { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number; ageS: number | null; via?: Via }
 interface Surebet {
   key: string; home: string; away: string; league: string; startTime: string; marketType: string; period: string; line: number; ways: number; sport?: string;
   edgePct: number; taxedEdgePct: number; totalStakeKes: number; guaranteedReturnKes: number; profitKes: number;
@@ -53,7 +55,7 @@ interface BotData {
 }
 interface Tokens { enabled: boolean; balance: number; perBet: number; packs: { kes: number; tokens: number }[]; history: { delta: number; kind: string; note: string; at: number }[] }
 interface Pick { pickId: string; home: string; away: string; league: string; startTime: string; marketType: string; line: number; outcome: string; bookId: string; odds: number; impliedProb: number; evPct?: number; fairOdds?: number; references?: string[] }
-interface Arb { arbId: string; home: string; away: string; startTime: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number }[] }
+interface Arb { arbId: string; home: string; away: string; startTime: string; marketType: string; line: number; edgePct: number; totalStakeKes: number; guaranteedReturnKes: number; legs: { outcome: string; bookId: string; odds: number; stakeKes: number; via?: Via }[] }
 interface ScanResult { scanId: number; mode: Mode; fixtures: number; result: { mode: Mode; picks?: Pick[]; arbs?: Arb[] }; used: Record<string, string>; errors: string[] }
 interface Batch {
   batchId: number; dryRun: boolean; status: string; requested: number; attempted: number; deferred: number; placed: number; errors: number;
@@ -345,6 +347,9 @@ const market = (x: { marketType: string; line: number; period?: string }) =>
   `${t(MARKET_SHORT[x.marketType] ?? x.marketType.toUpperCase())}${x.line ? ` ${x.marketType === 'ah' && x.line > 0 ? '+' : ''}${x.line}` : ''}`
   + (x.period === 'regular' ? ` ${t('(no overtime)')}` : x.period && x.period !== 'fulltime' ? ` (${x.period})` : '');
 const SPORT_ICONS: Record<string, string> = { basketball: '🏀 ' };
+/** A surebet leg bet on an equivalent market: e.g. "bet as 1X2: Arsenal". */
+const viaName = (x: { home: string; away: string }, v: Via) =>
+  t('bet as {m}: {o}', { m: t(MARKET_SHORT[v.marketType] ?? v.marketType.toUpperCase()), o: ({ '1': x.home, '2': x.away } as Record<string, string>)[v.outcome] ?? v.outcome });
 const sportIcon = (x: { home: string; sport?: string }) => SPORT_ICONS[x.sport ?? ''] ?? '';
 const SPORT_NAMES: Record<string, string> = { football: 'Football', basketball: 'Basketball' };
 
@@ -465,6 +470,7 @@ const outcomeName = (x: Surebet, o: string) => ({ '1': x.home, x: t('Draw'), '2'
 const form = reactive({ defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3, whtPct: 20, excisePct: 0,
   bankerProb: 75, bankerMin: 1.15, bankerMax: 1.33, arbEdge: 1, arbStake: 1000, arbTax: true,
   refMode: 'fallback' as Settings['strategies']['value']['referenceMode'], minEv: 3, fallbackExtra: 2, valueTax: true,
+  ahMinEv: 3, ahModelExtra: 2, ahTolerance: 2, ahMaxLine: 2.5, ahTotals: true, ahTax: true,
   keepAlive: true, keepEvery: 10, loginAlert: true,
   stMethod: 'fixed' as Staking['method'], stFraction: 25, stBankroll: 0, stMaxPct: 5, stMin: 10, stFit: true, sports: ['football', 'basketball'] as string[] });
 watch(data, (d) => {
@@ -475,6 +481,8 @@ watch(data, (d) => {
     bankerProb: Math.round(s.strategies.banker.minImpliedProb * 100), bankerMin: s.strategies.banker.minOdds, bankerMax: s.strategies.banker.maxOdds,
     arbEdge: s.strategies.arb.minEdgePct, arbStake: s.strategies.arb.totalStakeKes, arbTax: s.strategies.arb.applyTax,
     refMode: s.strategies.value.referenceMode, minEv: s.strategies.value.minEvPct, fallbackExtra: s.strategies.value.fallbackExtraEvPct, valueTax: s.strategies.value.applyTax,
+    ahMinEv: s.strategies.asian.minEvPct, ahModelExtra: s.strategies.asian.modelExtraEvPct, ahTolerance: s.strategies.asian.tolerancePct, ahMaxLine: s.strategies.asian.maxLine,
+    ahTotals: s.strategies.asian.totals, ahTax: s.strategies.asian.applyTax,
     keepAlive: s.session.keepAlive, keepEvery: s.session.everyMinutes, loginAlert: s.session.alert,
     stMethod: s.staking.method, stFraction: Math.round(s.staking.kellyFraction * 100), stBankroll: s.staking.bankrollKes, stMaxPct: s.staking.maxStakePct, stMin: s.staking.minStakeKes, stFit: s.staking.fitBalances, sports: [...s.filters.sports] });
 });
@@ -496,6 +504,7 @@ async function saveForm() {
       banker: { minImpliedProb: form.bankerProb / 100, minOdds: form.bankerMin, maxOdds: form.bankerMax },
       arb: { minEdgePct: form.arbEdge, totalStakeKes: form.arbStake, applyTax: form.arbTax },
       value: { referenceMode: form.refMode, minEvPct: form.minEv, fallbackExtraEvPct: form.fallbackExtra, applyTax: form.valueTax },
+      asian: { minEvPct: form.ahMinEv, modelExtraEvPct: form.ahModelExtra, tolerancePct: form.ahTolerance, maxLine: form.ahMaxLine, totals: form.ahTotals, applyTax: form.ahTax },
     },
     session: { keepAlive: form.keepAlive, everyMinutes: form.keepEvery, alert: form.loginAlert },
     staking: { method: form.stMethod, kellyFraction: form.stFraction / 100, bankrollKes: form.stBankroll || 0, maxStakePct: form.stMaxPct, minStakeKes: form.stMin, fitBalances: form.stFit },
@@ -666,7 +675,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
               </div>
               <div class="legs small">
                 <div v-for="l in x.legs" :key="l.outcome" class="leg">
-                  <span class="o">{{ outcomeName(x, l.outcome) }}</span>
+                  <span class="o">{{ outcomeName(x, l.outcome) }}<span v-if="l.via" class="muted"> · {{ viaName(x, l.via) }}</span></span>
                   <b class="num">{{ l.odds }}</b>
                   <span class="bk">{{ x.bookNames[l.bookId] ?? l.bookId }}</span>
                   <span class="num">KES {{ l.stakeKes }}</span>
@@ -739,10 +748,11 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
       <section v-else-if="tab === 'scan'">
         <div class="card card-pad modes">
           <div class="seg" role="radiogroup" :aria-label="$t('Mode')">
-            <button v-for="m in (['value', 'arb', 'banker'] as const)" :key="m" role="radio" :aria-checked="data.settings.mode === m" :class="{ on: data.settings.mode === m }" @click="setMode(m)">{{ m }}</button>
+            <button v-for="m in (['value', 'asian', 'arb', 'banker'] as const)" :key="m" role="radio" :aria-checked="data.settings.mode === m" :class="{ on: data.settings.mode === m }" @click="setMode(m)">{{ m === 'asian' ? $t('asian handicap') : m }}</button>
           </div>
           <p class="muted small">
             <template v-if="data.settings.mode === 'value'">{{ $t('Prices better than the fair price from Pinnacle (bet365 as a back-up).') }}</template>
+            <template v-else-if="data.settings.mode === 'asian'">{{ $t('Handicap and goal lines priced from Pinnacle\'s odds by a goal model, so every line can be judged, quarter lines and pushes included. Football only.') }}</template>
             <template v-else-if="data.settings.mode === 'arb'">{{ $t('Both sides of a two-way market at different bookmakers for a guaranteed return.') }}</template>
             <template v-else>{{ $t('Short prices with a high implied probability. A high hit rate is not the same as profit.') }}</template>
           </p>
@@ -760,12 +770,12 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <div v-if="items.length" class="table-wrap">
               <table class="table">
                 <thead v-if="last.result.arbs"><tr><th>{{ $t('Match') }}</th><th>{{ $t('Market') }}</th><th>{{ $t('Legs') }}</th><th class="r">{{ $t('Edge') }}</th></tr></thead>
-                <thead v-else><tr><th>{{ $t('Match') }}</th><th>{{ $t('Bet') }}</th><th>{{ $t('Bookmaker') }}</th><th class="r">{{ $t('Odds') }}</th><th class="r">{{ last.mode === 'value' ? $t('EV') : $t('Chance') }}</th></tr></thead>
+                <thead v-else><tr><th>{{ $t('Match') }}</th><th>{{ $t('Bet') }}</th><th>{{ $t('Bookmaker') }}</th><th class="r">{{ $t('Odds') }}</th><th class="r">{{ last.mode === 'value' || last.mode === 'asian' ? $t('EV') : $t('Chance') }}</th></tr></thead>
                 <tbody v-if="last.result.arbs">
                   <tr v-for="a in last.result.arbs.slice(0, 50)" :key="a.arbId">
                     <td>{{ sportIcon(a) }}{{ a.home }} v {{ a.away }}<div class="muted small">{{ when(a.startTime) }}</div></td>
                     <td>{{ market(a) }}</td>
-                    <td><div v-for="l in a.legs" :key="l.outcome" class="small">{{ l.outcome }} @ <b class="num">{{ l.odds }}</b> · {{ bookName(l.bookId) }} · KES {{ l.stakeKes }}</div></td>
+                    <td><div v-for="l in a.legs" :key="l.outcome" class="small">{{ l.outcome }}<span v-if="l.via" class="muted"> ({{ viaName(a, l.via) }})</span> @ <b class="num">{{ l.odds }}</b> · {{ bookName(l.bookId) }} · KES {{ l.stakeKes }}</div></td>
                     <td class="r num">{{ a.edgePct }}%</td>
                   </tr>
                 </tbody>
@@ -1100,6 +1110,16 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('Extra EV % with bet365 only') }}<input v-model.number="form.fallbackExtra" class="input" type="number" min="0" max="50" step="0.5" /></label>
             <label v-if="hasTax" class="check"><input v-model="form.valueTax" type="checkbox" /> {{ $t('Count tax') }}</label>
           </div>
+          <h2>{{ $t('Asian handicap') }}</h2>
+          <div class="grid">
+            <label>{{ $t('Minimum EV %') }}<input v-model.number="form.ahMinEv" class="input" type="number" min="0" max="50" step="0.5" /></label>
+            <label>{{ $t('Extra EV % for lines Pinnacle doesn\'t price') }}<input v-model.number="form.ahModelExtra" class="input" type="number" min="0" max="50" step="0.5" /></label>
+            <label>{{ $t('Skip a match if the model misses Pinnacle\'s lines by more than (%)') }}<input v-model.number="form.ahTolerance" class="input" type="number" min="0.5" max="10" step="0.5" /></label>
+            <label>{{ $t('Largest line') }}<input v-model.number="form.ahMaxLine" class="input" type="number" min="0.5" max="5" step="0.25" /></label>
+            <label class="check"><input v-model="form.ahTotals" type="checkbox" /> {{ $t('Goal lines (over/under) too') }}</label>
+            <label v-if="hasTax" class="check"><input v-model="form.ahTax" type="checkbox" /> {{ $t('Count tax') }}</label>
+          </div>
+          <p class="muted small">{{ $t('A whole line (−1) gives the stake back on a one-goal win; a quarter line (−0.75) is half the stake on −0.5 and half on −1. The bot counts both, so the EV shown is what you can expect to make.') }}</p>
           <h2>{{ $t('Arb') }}</h2>
           <div class="grid">
             <label>{{ $t('Minimum edge %') }}<input v-model.number="form.arbEdge" class="input" type="number" min="0" max="50" step="0.5" /></label>

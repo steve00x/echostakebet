@@ -162,6 +162,7 @@ Each bookmaker has:
   - `primary`: Pinnacle only;
   - `consensus`: both must agree.
   Prices more than `maxEvPct` above fair are dropped as likely errors the bookmaker would void.
+- **asian** (asian handicap): handicap and goal lines, football full time. See "Asian handicap engine" below.
 - **arb**: the best price for each side of a two-way market across the user's bookmakers, kept when
   `1 − (1/a + 1/b) ≥ minEdgePct`. With a tax rate set and counted, most arbs disappear.
 - **banker**: short prices with an implied probability of at least `minImpliedProb`. A high hit rate is not
@@ -449,3 +450,42 @@ on by default).
 - **Not for basketball yet:** backtests and predictions (past matches are football only); "eBasketball"
   (simulated games) is always left out.
 
+
+## Asian handicap engine (mode `asian`)
+
+Football, full time (`services/multibook/asian.ts`).
+
+1. **A goal model for each match, fitted to the reference** (Pinnacle, else bet365) with its margin removed:
+   - expected goals come from its goal line closest to 2.5 (not a quarter line);
+   - the split between the teams comes from its 1X2 (home win minus away win);
+   - the goal-difference distribution is then rescaled so home win, draw and away win match its 1X2
+     exactly, because a plain Poisson model gets the draw wrong.
+2. **Exact prices for every line.**
+   - A whole line pushes (the stake comes back).
+   - A quarter line is half the stake on each neighbouring line: −0.75 is half on −0.5 and half on −1.
+   - A bet's fair price is the price at which it returns its stake on average. Its edge is
+     `A·odds + B − 1`, where `A` is the chance of a win (half-wins count half) and `B` is the share of the
+     stake that comes back. So 9% over the fair price on −1 is less than 9% profit, because a one-goal
+     win only returns the stake.
+3. **Each match is checked against the reference's own handicap lines.** If the model misses any of
+   them by more than `tolerancePct` (in chance), that match only uses the reference's own lines.
+4. **Value bets.**
+   - Where the reference prices the line itself, its no-margin price is used directly.
+   - Otherwise the model's price is used, and the bet needs `modelExtraEvPct` more edge.
+   - Without a model, only half lines (.5) are judged, because nothing comes back on them.
+   - Settings: `minEvPct`, `maxEvPct`, `maxLine` (handicaps up to this far from 0, goal lines up to this
+     far from 2.5), `totals` (goal lines too), `applyTax`.
+   - Kelly stakes use the chance of winning when the stake isn't returned, which is the right figure for
+     bets that can push.
+
+**Equivalent markets in surebets** (the Surebets tab and the `arb` mode), football full time:
+
+| This bet | Is the same as |
+|---|---|
+| 1X2 home win | handicap −0.5 home |
+| 1X2 away win | handicap +0.5 away (the `ah|fulltime|0.5` market) |
+| draw no bet | handicap 0 |
+
+So a home win at one bookmaker pairs with "Chelsea +0.5" (draw or away) at another. Each leg keeps its
+real market (`via`): the agent bets the 1X2 leg on the 1X2 market, and the journal settles it there. A
+bookmaker's own handicap price is used instead when it is at least as good. Basketball is left alone.

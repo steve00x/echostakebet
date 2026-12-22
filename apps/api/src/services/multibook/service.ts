@@ -10,6 +10,7 @@ import { ensureRoster, licenseWarning, listBooks, type Book } from './roster.ts'
 import { DEFAULT_EXCLUDE, SPORTS, filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
 import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
 import { capBets, MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
+import { DEFAULT_ASIAN } from './asian.ts';
 import { DEFAULT_STAKING, fitToBalances, sizeScan, walletOf, type Skipped } from './sizing.ts';
 import { loadProfile } from './learn.ts';
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
@@ -69,6 +70,8 @@ export const botSettingsSchema = z.object({
     arb: z.object({ minEdgePct: pct, totalStakeKes: z.number().int().min(20).max(1_000_000), applyTax: z.boolean(), maxLegOdds: z.number().min(1.01).max(100) }),
     value: z.object({ references: z.array(z.string().max(30)).min(1).max(3), referenceMode: z.enum(['primary', 'consensus', 'fallback']),
       minEvPct: pct, fallbackExtraEvPct: pct, maxEvPct: pct, applyTax: z.boolean() }),
+    asian: z.object({ references: z.array(z.string().max(30)).min(1).max(3), minEvPct: pct, maxEvPct: pct, modelExtraEvPct: pct,
+      tolerancePct: z.number().min(0.5).max(10), maxLine: z.number().min(0.5).max(5), totals: z.boolean(), applyTax: z.boolean() }),
   }),
   surebets: z.object({
     minEdgePct: z.number().min(0).max(50), maxEdgePct: z.number().min(0.1).max(100),
@@ -103,6 +106,7 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
     banker: { minImpliedProb: 0.75, minOdds: 1.15, maxOdds: 1.33, marketTypes: ['1x2', 'totals', 'ah'], periods: ['fulltime'], minBooksAgreeing: 1 },
     arb: { minEdgePct: 1, totalStakeKes: 1000, applyTax: true, maxLegOdds: 10 },
     value: { references: ['pinnacle', 'bet365'], referenceMode: 'fallback', minEvPct: 3, fallbackExtraEvPct: 2, maxEvPct: 25, applyTax: true },
+    asian: { ...DEFAULT_ASIAN, references: ['pinnacle', 'bet365'] },
   },
   surebets: {
     minEdgePct: 0.2, maxEdgePct: 15, scope: 'all', maxLegAgeS: 120, totalStakeKes: 1000, countTax: true,
@@ -138,7 +142,7 @@ export function updateBotSettings(db: DB, userId: number, patch: unknown, now = 
   const s = parsed.data;
   if (s.strategies.banker.minOdds > s.strategies.banker.maxOdds) throw badRequest('INVALID_SETTINGS', 'Banker minimum odds must not exceed the maximum');
   const books = new Map(listBooks(db).map((b) => [b.id, b]));
-  if (s.strategies.value.references.some((r) => books.get(r)?.role !== 'reference')) throw badRequest('INVALID_SETTINGS', 'References must be reference bookmakers');
+  if ([...s.strategies.value.references, ...s.strategies.asian.references].some((r) => books.get(r)?.role !== 'reference')) throw badRequest('INVALID_SETTINGS', 'References must be reference bookmakers');
   if (s.surebets.minEdgePct > s.surebets.maxEdgePct) throw badRequest('INVALID_SETTINGS', 'Surebet minimum edge must not exceed the maximum');
   run(db, `INSERT INTO mb_settings (user_id, settings, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at`, userId, JSON.stringify(s), now);
@@ -230,7 +234,8 @@ export async function scan(db: DB, userId: number, env: BotEnv, deps: Pick<OddsD
   const books = userBooks(db, userId, env);
   const betting = books.filter((b) => b.role === 'betting' && b.enabled);
   if (!betting.length) throw badRequest('NO_BOOKS', 'Turn on at least one bookmaker first.');
-  const refs = s.mode === 'value' ? books.filter((b) => s.strategies.value.references.includes(b.id)) : [];
+  const refIds = s.mode === 'value' ? s.strategies.value.references : s.mode === 'asian' ? s.strategies.asian.references : [];
+  const refs = books.filter((b) => refIds.includes(b.id));
   const now = deps.now?.() ?? Date.now();
   const odds = await collectOdds(db, userId, [...betting, ...refs], { ...deps, oddspapiKey: env.oddspapiKey, tournamentIds: env.tournamentIds, cacheMs: env.cacheMs });
   const fixtures = filterFixtures(mergeFixtures(odds.lists), s.filters, now);

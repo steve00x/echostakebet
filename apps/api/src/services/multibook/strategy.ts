@@ -1,8 +1,9 @@
 // Strategies: banker (high implied probability), arb (two-way arbitrage across bookmakers) and
 // value (a bookmaker's price against devigged reference prices: Pinnacle, bet365).
 import type { Fixture, Market } from './normalize.ts';
+import { asianValue, withEquivalents, type AsianCfg, type Via } from './asian.ts';
 
-export const MODES = ['banker', 'arb', 'value'] as const;
+export const MODES = ['banker', 'arb', 'value', 'asian'] as const;
 export type Mode = (typeof MODES)[number];
 export interface Tax { whtRate: number; exciseRate: number }
 
@@ -23,9 +24,9 @@ export interface Arb {
   arbId: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport?: string;
   marketKey: string; marketType: string; period: string; line: number;
   edgePct: number; totalStakeKes: number; guaranteedReturnKes: number;
-  legs: { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number }[];
+  legs: { outcome: string; bookId: string; odds: number; effectiveOdds: number; stakeKes: number; via?: Via }[];
 }
-export type StrategyResult = { mode: 'banker' | 'value'; picks: Pick[] } | { mode: 'arb'; arbs: Arb[] };
+export type StrategyResult = { mode: 'banker' | 'value' | 'asian'; picks: Pick[] } | { mode: 'arb'; arbs: Arb[] };
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -54,14 +55,14 @@ function marketOf(fx: Fixture, books: string[], key: string): Market | undefined
 
 /** Best active price for one outcome among the given bookmakers. */
 function best(fx: Fixture, books: string[], mk: string, outcome: string, tax?: Tax) {
-  let top: { bookId: string; odds: number; eff: number } | null = null;
+  let top: { bookId: string; odds: number; eff: number; via?: Via } | null = null;
   let count = 0;
   for (const b of books) {
     const o = fx.books[b]?.markets[mk]?.outcomes[outcome];
     if (!o?.active) continue;
     count += 1;
     const eff = tax ? effectiveOdds(o.odds, tax) : o.odds;
-    if (!top || eff > top.eff) top = { bookId: b, odds: o.odds, eff };
+    if (!top || eff > top.eff) top = { bookId: b, odds: o.odds, eff, ...(o.via ? { via: o.via } : {}) };
   }
   return top && { ...top, count };
 }
@@ -91,10 +92,12 @@ export function banker(fixtures: Fixture[], cfg: BankerCfg, books: string[]): Pi
 
 export function arb(fixtures: Fixture[], cfg: ArbCfg, books: string[], tax: Tax): Arb[] {
   const arbs: Arb[] = [];
-  for (const fx of fixtures) {
+  // Equivalent markets too: a 1X2 home win can cover handicap −0.5 (bet on the 1X2 market).
+  for (const fx of withEquivalents(fixtures)) {
     for (const mk of marketKeys(fx, books)) {
       const m = marketOf(fx, books, mk)!;
-      const sides = Object.keys(m.outcomes);
+      // Two-way markets by type, so one side priced at one bookmaker and the other elsewhere still pair.
+      const sides = m.type === 'ah' ? ['home', 'away'] : m.type === 'totals' ? ['over', 'under'] : Object.keys(m.outcomes);
       if (sides.length !== 2) continue;
       const legs = sides.map((s) => ({ outcome: s, top: best(fx, books, mk, s, cfg.applyTax ? tax : undefined) }));
       if (legs.some((l) => !l.top || l.top.odds > cfg.maxLegOdds)) continue;
@@ -106,7 +109,7 @@ export function arb(fixtures: Fixture[], cfg: ArbCfg, books: string[], tax: Tax)
       arbs.push({
         arbId: `${fx.key}:${mk}:arb`, ...base(fx, m), edgePct: r2(edge * 100), totalStakeKes: stakes.reduce((a, b) => a + b, 0),
         guaranteedReturnKes: Math.floor(guaranteed),
-        legs: legs.map((l, i) => ({ outcome: l.outcome, bookId: l.top!.bookId, odds: l.top!.odds, effectiveOdds: r2(l.top!.eff), stakeKes: stakes[i]! })),
+        legs: legs.map((l, i) => ({ outcome: l.outcome, bookId: l.top!.bookId, odds: l.top!.odds, effectiveOdds: r2(l.top!.eff), stakeKes: stakes[i]!, ...(l.top!.via ? { via: l.top!.via } : {}) })),
       });
     }
   }
@@ -153,11 +156,12 @@ export function value(fixtures: Fixture[], cfg: ValueCfg, books: string[], tax: 
   return picks.sort((a, b) => (b.evPct ?? 0) - (a.evPct ?? 0));
 }
 
-export interface StrategySettings { tax: Tax; strategies: { banker: BankerCfg; arb: ArbCfg; value: ValueCfg } }
+export interface StrategySettings { tax: Tax; strategies: { banker: BankerCfg; arb: ArbCfg; value: ValueCfg; asian: AsianCfg } }
 
 export function runStrategy(mode: Mode, fixtures: Fixture[], s: StrategySettings, books: string[]): StrategyResult {
   if (mode === 'banker') return { mode, picks: banker(fixtures, s.strategies.banker, books) };
   if (mode === 'arb') return { mode, arbs: arb(fixtures, s.strategies.arb, books, s.tax) };
+  if (mode === 'asian') return { mode, picks: asianValue(fixtures, s.strategies.asian, [...books, ...s.strategies.asian.references], s.tax) };
   return { mode, picks: value(fixtures, s.strategies.value, [...books, ...s.strategies.value.references], s.tax) };
 }
 
@@ -172,8 +176,10 @@ export function toBets(result: StrategyResult, stakeFor: (bookId: string) => num
   const common = (x: Pick | Arb) => ({ home: x.home, away: x.away, league: x.league, startTime: x.startTime,
     marketKey: x.marketKey, marketType: x.marketType, period: x.period, line: x.line, ...(x.sport ? { sport: x.sport } : {}) });
   if (result.mode === 'arb') {
+    // A leg priced from an equivalent market is bet on that market (where the price really is).
     return result.arbs.flatMap((a) => a.legs.map((l) => ({ pickId: `${a.arbId}:${l.outcome}`, groupId: a.arbId, bookId: l.bookId,
-      stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a) })));
+      stakeKes: l.stakeKes, minOdds: l.odds, outcome: l.outcome, odds: l.odds, ...common(a),
+      ...(l.via ? { marketKey: l.via.marketKey, marketType: l.via.marketType, line: l.via.line, outcome: l.via.outcome } : {}) })));
   }
   return result.picks.map((p) => ({ pickId: p.pickId, groupId: p.pickId, bookId: p.bookId, stakeKes: stakeFor(p.bookId),
     minOdds: p.odds, outcome: p.outcome, odds: p.odds, ...common(p) }));

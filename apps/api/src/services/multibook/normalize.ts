@@ -6,7 +6,11 @@
 //                 outcomes: [{ key: '1'|'x'|'2'|'over'|'under'|'yes'|'no'|'home'|'away', odds: number, active?: boolean }] }] }
 import { z } from 'zod';
 
-export interface Outcome { key: string; odds: number; active: boolean }
+export interface Outcome {
+  key: string; odds: number; active: boolean;
+  /** Set when this price stands in for an equivalent market (asian.ts): where it really is at the bookmaker. */
+  via?: { marketKey: string; marketType: string; line: number; outcome: string };
+}
 export interface Market { key: string; type: string; period: string; line: number; outcomes: Record<string, Outcome> }
 /** at: when these prices were read (ms), if known. */
 export interface BookOdds { markets: Record<string, Market>; at?: number }

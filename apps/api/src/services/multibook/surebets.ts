@@ -2,6 +2,7 @@
 // implied probability, so stakes split by 1/odds return the same whatever the result.
 // Only markets whose outcomes cover every result are used: a partial set would be a false surebet.
 import { sportOf, type Fixture } from './normalize.ts';
+import { withEquivalents, type Via } from './asian.ts';
 import { effectiveOdds, type Arb, type Tax } from './strategy.ts';
 
 /** Market types whose listed outcomes cover every result, and the outcome keys of that full set. */
@@ -16,7 +17,11 @@ export const COMPLETE_SETS: Record<string, string[]> = {
 };
 export const SUREBET_TYPES = Object.keys(COMPLETE_SETS);
 
-export interface SurebetLeg { outcome: string; bookId: string; odds: number; at: number | null }
+export interface SurebetLeg {
+  outcome: string; bookId: string; odds: number; at: number | null;
+  /** The leg is bet on this equivalent market instead (e.g. 1X2 home win for handicap −0.5 home). */
+  via?: Via;
+}
 export interface SurebetCandidate {
   /** One surebet per match and market: `${fixtureKey}#${marketKey}`. */
   key: string; fixtureKey: string; league: string; home: string; away: string; startTime: string; sport: string;
@@ -33,6 +38,8 @@ export interface FindOptions {
   maxEdgePct?: number;
   /** Prices read longer ago than this are ignored. */
   maxAgeMs?: number;
+  /** Also pair equivalent markets (football: 1X2 / draw no bet with handicaps). Default on. */
+  equivalents?: boolean;
   now?: number;
 }
 
@@ -43,7 +50,7 @@ export function findSurebets(fixtures: Fixture[], o: FindOptions = {}): SurebetC
   const minEdge = o.minEdgePct ?? 0;
   const maxEdge = o.maxEdgePct ?? 100;
   const now = o.now ?? Date.now();
-  for (const fx of fixtures) {
+  for (const fx of o.equivalents === false ? fixtures : withEquivalents(fixtures)) {
     const books = (o.books ?? Object.keys(fx.books)).filter((b) => {
       const bo = fx.books[b];
       return bo && !o.exclude?.has(b) && (o.maxAgeMs === undefined || bo.at === undefined || now - bo.at <= o.maxAgeMs);
@@ -61,7 +68,7 @@ export function findSurebets(fixtures: Fixture[], o: FindOptions = {}): SurebetC
           let top: SurebetLeg | null = null;
           for (const bk of books) {
             const p = fx.books[bk]!.markets[mk]?.outcomes[outcome];
-            if (p?.active && p.odds >= 1.01 && (!top || p.odds > top.odds)) top = { outcome, bookId: bk, odds: p.odds, at: fx.books[bk]!.at ?? null };
+            if (p?.active && p.odds >= 1.01 && (!top || p.odds > top.odds)) top = { outcome, bookId: bk, odds: p.odds, at: fx.books[bk]!.at ?? null, ...(p.via ? { via: p.via } : {}) };
           }
           if (!top) break;
           legs.push(top);
@@ -105,6 +112,6 @@ export function surebetToArb(p: PricedSurebet, countTax: boolean): Arb {
     arbId: p.key, fixtureKey: p.fixtureKey, league: p.league, home: p.home, away: p.away, startTime: p.startTime, sport: p.sport,
     marketKey: p.marketKey, marketType: p.marketType, period: p.period, line: p.line,
     edgePct: countTax ? p.taxedEdgePct : p.edgePct, totalStakeKes: p.totalStakeKes, guaranteedReturnKes: p.guaranteedReturnKes,
-    legs: p.legs.map((l) => ({ outcome: l.outcome, bookId: l.bookId, odds: l.odds, effectiveOdds: l.effectiveOdds, stakeKes: l.stakeKes })),
+    legs: p.legs.map((l) => ({ outcome: l.outcome, bookId: l.bookId, odds: l.odds, effectiveOdds: l.effectiveOdds, stakeKes: l.stakeKes, ...(l.via ? { via: l.via } : {}) })),
   };
 }
