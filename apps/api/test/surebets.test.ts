@@ -201,7 +201,8 @@ describe('surebets on Telegram', () => {
     expect(sent.at(-1)!.extra).toBeUndefined();
     for (const b of ['betika', '1xbet', 'newbook']) await bot.onCallback({ id: 'q', data: `book:${b}`, message: { chat: { id: 9 }, message_id: 1 } });
     await bot.onMessage({ chat: { id: 9 }, text: '/surebets' });
-    expect(sent.at(-1)!.text).toMatch(/✅ 5\.\d+% .* Home f1 v Away f1/);
+    expect(sent.at(-1)!.text).toMatch(/✅ 5\.\d+% Home f1 v Away f1/);
+    expect(sent.at(-1)!.text).not.toMatch(/after tax/); // no tax unless the user sets a rate
     await bot.onCallback({ id: 'q', data: sent.at(-1)!.extra.reply_markup.inline_keyboard[0][0].callback_data, message: { chat: { id: 9 }, message_id: 2 } });
     expect(sent.at(-1)!.text).toMatch(/^🧪 DRY RUN batch #\d+: 3 of 3 bets/);
     await bot.onMessage({ chat: { id: 9 }, text: '/autobet on' });

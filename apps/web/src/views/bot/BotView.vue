@@ -210,6 +210,8 @@ async function loadSure() {
     sureBusy = false;
   }
 }
+// Tax is 0 unless the user sets it: then nothing about tax is shown.
+const hasTax = computed(() => !!data.value && (data.value.settings.tax.whtRate > 0 || data.value.settings.tax.exciseRate > 0));
 const shownSure = computed(() => (sure.value?.surebets ?? []).filter((x) => !onlyBettable.value || x.canBet));
 const pickedTotal = computed(() => (sure.value?.surebets ?? []).filter((x) => picked.value.has(x.key)).reduce((t, x) => t + x.totalStakeKes, 0));
 function togglePick(x: Surebet) {
@@ -416,7 +418,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('to %') }}<input v-model.number="sureForm.maxEdge" class="input" type="number" min="0.1" max="100" step="0.5" @change="saveSure()" /></label>
             <label>{{ $t('Total stake (KES)') }}<input v-model.number="sureForm.stake" class="input" type="number" min="20" step="50" @change="saveSure()" /></label>
             <label>{{ $t('Prices at most (s) old') }}<input v-model.number="sureForm.maxAge" class="input" type="number" min="5" max="3600" @change="saveSure()" /></label>
-            <label class="check"><input v-model="sureForm.countTax" type="checkbox" @change="saveSure()" /> {{ $t('Split stakes after tax') }}</label>
+            <label v-if="hasTax" class="check"><input v-model="sureForm.countTax" type="checkbox" @change="saveSure()" /> {{ $t('Split stakes after tax') }}</label>
             <label class="check"><input v-model="onlyBettable" type="checkbox" /> {{ $t('Only ones I can bet') }}</label>
           </div>
 
@@ -431,7 +433,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
               <label>{{ $t('At most per hour') }}<input v-model.number="sureForm.autoPerHour" class="input" type="number" min="1" max="120" @change="saveSure()" /></label>
               <label>{{ $t('At most KES per day') }}<input v-model.number="sureForm.autoPerDay" class="input" type="number" min="0" step="500" @change="saveSure()" /></label>
             </div>
-            <p class="muted small">{{ sureForm.countTax ? $t('The edge is counted after tax.') : $t('The edge is counted before tax: 20% tax on winnings can turn it into a loss.') }} {{ data.settings.dryRun ? $t('Dry run is on: nothing is sent.') : '' }}</p>
+            <p class="muted small"><template v-if="hasTax">{{ sureForm.countTax ? $t('The edge is counted after your tax.') : $t('The edge is counted before your tax, which can turn it into a loss.') }}</template> {{ data.settings.dryRun ? $t('Dry run is on: nothing is sent.') : '' }}</p>
           </div>
 
           <div class="row listhead">
@@ -463,7 +465,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
               </div>
               <div class="edge">
                 <b class="num">{{ x.edgePct }}%</b>
-                <span class="muted small">{{ $t('after tax {p}%', { p: x.taxedEdgePct }) }}</span>
+                <span v-if="hasTax" class="muted small">{{ $t('after tax {p}%', { p: x.taxedEdgePct }) }}</span>
                 <span class="small" :class="x.profitKes >= 0 ? 'pos' : 'neg'">{{ x.profitKes >= 0 ? '+' : '' }}KES {{ x.profitKes }}</span>
               </div>
               <div v-if="x.problems.length" class="problems muted small">{{ x.problems.join(' · ') }}</div>
@@ -523,8 +525,8 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <button v-for="m in (['value', 'arb', 'banker'] as const)" :key="m" role="radio" :aria-checked="data.settings.mode === m" :class="{ on: data.settings.mode === m }" @click="setMode(m)">{{ m }}</button>
           </div>
           <p class="muted small">
-            <template v-if="data.settings.mode === 'value'">{{ $t('Prices better than the fair price from Pinnacle (bet365 as a back-up), after tax.') }}</template>
-            <template v-else-if="data.settings.mode === 'arb'">{{ $t('Both sides of a two-way market at different bookmakers for a guaranteed return. Tax removes most of them.') }}</template>
+            <template v-if="data.settings.mode === 'value'">{{ $t('Prices better than the fair price from Pinnacle (bet365 as a back-up).') }}</template>
+            <template v-else-if="data.settings.mode === 'arb'">{{ $t('Both sides of a two-way market at different bookmakers for a guaranteed return.') }}</template>
             <template v-else>{{ $t('Short prices with a high implied probability. A high hit rate is not the same as profit.') }}</template>
           </p>
           <button class="btn btn-primary" :disabled="scanning || !enabledCount" @click="runScan">{{ scanning ? $t('Scanning…') : $t('Scan now') }}</button>
@@ -606,8 +608,8 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
             <label>{{ $t('Default stake (KES)') }}<input v-model.number="form.defaultStakeKes" class="input" type="number" min="10" /></label>
             <label>{{ $t('Most bets per batch') }}<input v-model.number="form.maxBetsPerBatch" class="input" type="number" min="1" max="50" /></label>
             <label>{{ $t('Stop after errors in a row') }}<input v-model.number="form.maxConsecutiveErrors" class="input" type="number" min="1" max="10" /></label>
-            <label>{{ $t('Withholding tax %') }}<input v-model.number="form.whtPct" class="input" type="number" min="0" max="50" /></label>
-            <label>{{ $t('Excise on stake %') }}<input v-model.number="form.excisePct" class="input" type="number" min="0" max="50" step="0.5" /></label>
+            <label>{{ $t('Tax on winnings % (0 = none)') }}<input v-model.number="form.whtPct" class="input" type="number" min="0" max="50" /></label>
+            <label>{{ $t('Tax on stake % (0 = none)') }}<input v-model.number="form.excisePct" class="input" type="number" min="0" max="50" step="0.5" /></label>
           </div>
           <h2>{{ $t('Value') }}</h2>
           <div class="grid">
@@ -619,13 +621,13 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); if (sureTimer) clearInt
               </select></label>
             <label>{{ $t('Minimum EV %') }}<input v-model.number="form.minEv" class="input" type="number" min="0" max="50" step="0.5" /></label>
             <label>{{ $t('Extra EV % with bet365 only') }}<input v-model.number="form.fallbackExtra" class="input" type="number" min="0" max="50" step="0.5" /></label>
-            <label class="check"><input v-model="form.valueTax" type="checkbox" /> {{ $t('Count tax') }}</label>
+            <label v-if="hasTax" class="check"><input v-model="form.valueTax" type="checkbox" /> {{ $t('Count tax') }}</label>
           </div>
           <h2>{{ $t('Arb') }}</h2>
           <div class="grid">
             <label>{{ $t('Minimum edge %') }}<input v-model.number="form.arbEdge" class="input" type="number" min="0" max="50" step="0.5" /></label>
             <label>{{ $t('Total stake per arb (KES)') }}<input v-model.number="form.arbStake" class="input" type="number" min="20" /></label>
-            <label class="check"><input v-model="form.arbTax" type="checkbox" /> {{ $t('Count tax') }}</label>
+            <label v-if="hasTax" class="check"><input v-model="form.arbTax" type="checkbox" /> {{ $t('Count tax') }}</label>
           </div>
           <h2>{{ $t('Banker') }}</h2>
           <div class="grid">

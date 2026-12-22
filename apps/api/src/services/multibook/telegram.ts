@@ -110,7 +110,7 @@ export class BotTelegram {
         const list = userSurebets(this.db, userId, this.env, liveFeedFor(this.db));
         const f = list.feed;
         const head = `${list.total} surebets (${list.canBet} you can bet) · ${f.bookmakers} bookmakers · ${f.fixtures} matches · prices ~${f.avgAgeS ?? '–'}s old`;
-        const top = list.surebets.slice(0, 8).map((x) => `${x.canBet ? '✅' : '▫️'} ${x.edgePct}% (after tax ${x.taxedEdgePct}%) ${x.home} v ${x.away} · ${x.marketType}${x.line ? ` ${x.line}` : ''}\n   `
+        const top = list.surebets.slice(0, 8).map((x) => `${x.canBet ? '✅' : '▫️'} ${x.edgePct}%${s.tax.whtRate || s.tax.exciseRate ? ` (after tax ${x.taxedEdgePct}%)` : ''} ${x.home} v ${x.away} · ${x.marketType}${x.line ? ` ${x.line}` : ''}\n   `
           + x.legs.map((l) => `${l.outcome} @ ${l.odds} ${x.bookNames[l.bookId] ?? l.bookId} KES ${l.stakeKes}`).join(' | '));
         const bettable = list.surebets.filter((x) => x.canBet).slice(0, Math.max(1, Math.floor(s.maxBetsPerBatch / 2)));
         this.lastSure.set(userId, bettable.map((x) => x.key));
@@ -124,7 +124,7 @@ export class BotTelegram {
         if (on === null) { await this.send(chatId, `Auto-bet is ${s.surebets.auto.enabled ? 'ON' : 'OFF'}. Send /autobet on or /autobet off.`); return; }
         const n = updateBotSettings(this.db, userId, { surebets: { auto: { enabled: on } } });
         const a = n.surebets.auto;
-        await this.send(chatId, on ? `Auto-bet ON: surebets from ${a.minEdgePct}%${n.surebets.countTax ? ' after tax' : ''}, at most ${a.maxPerHour}/hour and KES ${a.maxStakePerDayKes}/day.${n.dryRun ? ' Dry run: nothing is sent.' : ''}` : 'Auto-bet OFF.');
+        await this.send(chatId, on ? `Auto-bet ON: surebets from ${a.minEdgePct}%${n.surebets.countTax && (n.tax.whtRate || n.tax.exciseRate) ? ' after tax' : ''}, at most ${a.maxPerHour}/hour and KES ${a.maxStakePerDayKes}/day.${n.dryRun ? ' Dry run: nothing is sent.' : ''}` : 'Auto-bet OFF.');
         return;
       }
       case '/books': await this.send(chatId, 'Tap to turn a bookmaker on or off.', { reply_markup: this.booksKeyboard(userId) }); return;

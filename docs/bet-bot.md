@@ -56,7 +56,7 @@ sets of outcomes count, and there must be at least two different bookmakers. Pin
 **What each user sees:** every surebet, refreshed every 3 seconds, with:
 
 - the stake on each leg for their total stake;
-- the edge before and after Kenyan tax;
+- the edge (and, if the user set a tax rate, the edge after that tax);
 - how old each price is;
 - whether they can bet it. Every leg must be at a bookmaker they turned on and their agent can bet at (in dry run,
   turned on is enough). Otherwise the list says what is missing.
@@ -69,7 +69,7 @@ bookmaker will void), and the oldest price allowed (`maxLegAgeS`, 120 s).
 - **Bet selected**: pick surebets and confirm. They go to the agent as one batch at the current best prices. Both legs
   of a surebet stay together, and the usual batch limits and circuit breaker apply.
 - **Auto-bet** (off by default): bets each new surebet on its own when every leg can be bet and the edge is at least
-  its minimum (after tax if "split stakes after tax" is on). Limits:
+  its minimum (after the user's tax, if they set one). Limits:
   - one batch at a time;
   - each match and market at most once;
   - at most `maxPerHour` an hour and `maxStakePerDayKes` a day;
@@ -80,8 +80,10 @@ bookmaker will void), and the oldest price allowed (`maxLegAgeS`, 120 s).
 
 **The catch:** prices move, and a leg can fail or be refused after the other is placed. The agent checks each price
 before placing (never below the price shown), a failed leg cancels the rest of that surebet, and a half-placed one is
-flagged in red. Bookmakers also limit or close accounts that take many surebets. And with 20% WHT on winnings, most
-surebets lose money after tax at Kenyan bookmakers: look at the after-tax edge.
+flagged in red. Bookmakers also limit or close accounts that take many surebets.
+
+**Tax:** off by default (0%): a payout is stake × odds. If a bookmaker deducts tax from winnings or stakes, set the
+rates in Bet Bot → Settings; the edge after tax, and stakes split after tax, then appear everywhere.
 
 ## Switches (Admin → Settings)
 
@@ -112,13 +114,13 @@ Each bookmaker has:
 ## Strategies (per user, Bet Bot → Settings)
 
 - **value** (default): a bookmaker's price beats the fair price from Pinnacle after removing its margin,
-  after Kenyan tax. Reference modes:
+  after the user's tax rates, if any. Reference modes:
   - `fallback`: Pinnacle, else bet365, with an extra EV margin when only bet365 prices it;
   - `primary`: Pinnacle only;
   - `consensus`: both must agree.
   Prices more than `maxEvPct` above fair are dropped as likely errors the bookmaker would void.
 - **arb**: the best price for each side of a two-way market across the user's bookmakers, kept when
-  `1 − (1/a + 1/b) ≥ minEdgePct`. With tax counted (default), most arbs disappear at 20% WHT.
+  `1 − (1/a + 1/b) ≥ minEdgePct`. With a tax rate set and counted, most arbs disappear.
 - **banker**: short prices with an implied probability of at least `minImpliedProb`. A high hit rate is not
   the same as profit.
 

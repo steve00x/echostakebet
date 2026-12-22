@@ -69,7 +69,8 @@ export type BotSettings = z.infer<typeof botSettingsSchema>;
 
 export const DEFAULT_BOT_SETTINGS: BotSettings = {
   mode: 'value', dryRun: true, defaultStakeKes: 50, maxBetsPerBatch: 10, maxConsecutiveErrors: 3,
-  tax: { whtRate: 0.2, exciseRate: 0 },
+  // No tax by default: a payout is stake × odds. Users who pay tax on winnings or stakes set it here.
+  tax: { whtRate: 0, exciseRate: 0 },
   filters: { excludePattern: '\\b(srl|simulated|virtual|cyber|esports)\\b', minMinutesToKickoff: 10, maxHoursToKickoff: 24 },
   strategies: {
     banker: { minImpliedProb: 0.75, minOdds: 1.15, maxOdds: 1.33, marketTypes: ['1x2', 'totals', 'ah'], periods: ['fulltime'], minBooksAgreeing: 1 },
