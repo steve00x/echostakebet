@@ -6,7 +6,11 @@
 //                 outcomes: [{ key: '1'|'x'|'2'|'over'|'under'|'yes'|'no'|'home'|'away', odds: number, active?: boolean }] }] }
 import { z } from 'zod';
 
-export interface Outcome { key: string; odds: number; active: boolean }
+export interface Outcome {
+  key: string; odds: number; active: boolean;
+  /** Set when this price stands in for an equivalent market (asian.ts): where it really is at the bookmaker. */
+  via?: { marketKey: string; marketType: string; line: number; outcome: string };
+}
 export interface Market { key: string; type: string; period: string; line: number; outcomes: Record<string, Outcome> }
 /** at: when these prices were read (ms), if known. */
 export interface BookOdds { markets: Record<string, Market>; at?: number }
@@ -19,7 +23,7 @@ export interface Fixture {
 
 /** Sports the bot handles. In basketball, 'fulltime' markets include overtime (money line, handicap, totals)
  *  and 'regular' ones don't (1X2, which can be a draw, and plain totals): never mixed, so never a false surebet. */
-export const SPORTS = ['football', 'basketball'] as const;
+export const SPORTS = ['football', 'basketball', 'tennis'] as const;
 export const sportOf = (x: { sport?: string }) => x.sport ?? 'football';
 
 export const DEFAULT_EXCLUDE = '\\b(srl|simulated|virtual|cyber|esports|ebasketball)\\b';

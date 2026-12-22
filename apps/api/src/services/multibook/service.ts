@@ -10,6 +10,7 @@ import { ensureRoster, licenseWarning, listBooks, type Book } from './roster.ts'
 import { DEFAULT_EXCLUDE, SPORTS, filterFixtures, fromCanonical, mergeFixtures, type CanonicalFixture, type Fixture } from './normalize.ts';
 import { AGENT_ODDS_MAX_AGE_MS, collectOdds, type OddsDeps } from './sources.ts';
 import { capBets, MODES, runStrategy, toBets, type BetOrder, type StrategyResult } from './strategy.ts';
+import { DEFAULT_ASIAN } from './asian.ts';
 import { DEFAULT_STAKING, fitToBalances, sizeScan, walletOf, type Skipped } from './sizing.ts';
 import { loadProfile } from './learn.ts';
 import { findSurebets, priceSurebet, SUREBET_TYPES, surebetToArb, type PricedSurebet, type SurebetCandidate } from './surebets.ts';
@@ -18,10 +19,11 @@ import { holdForBatch, pays, settleBatch, tokenBalance } from './tokens.ts';
 import { balancesOf, saveBalances, shortOfMoney, BALANCE_FRESH_MS } from './money.ts';
 import { batchSummary, cancelBatch, claimNext, createBatch, formatSummary, report, type ReportInput } from './execution.ts';
 
-// The Odds API leagues read by default: the top 10 soccer competitions and every basketball league.
+// The Odds API leagues read by default: the top 10 soccer competitions, every basketball league and every tennis
+// tournament on (tennis keys are per tournament, so only those being played cost credits).
 export const TOA_DEFAULT_SPORTS = ['soccer_epl', 'soccer_spain_la_liga', 'soccer_italy_serie_a', 'soccer_germany_bundesliga',
   'soccer_france_ligue_one', 'soccer_uefa_champs_league', 'soccer_uefa_europa_league', 'soccer_efl_champ',
-  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'basketball_*'].join(',');
+  'soccer_netherlands_eredivisie', 'soccer_portugal_primeira_liga', 'basketball_*', 'tennis_*'].join(',');
 
 export const botEnv = (env = process.env) => ({
   oddspapiKey: env.ODDSPAPI_API_KEY || null,
@@ -69,6 +71,9 @@ export const botSettingsSchema = z.object({
     arb: z.object({ minEdgePct: pct, totalStakeKes: z.number().int().min(20).max(1_000_000), applyTax: z.boolean(), maxLegOdds: z.number().min(1.01).max(100) }),
     value: z.object({ references: z.array(z.string().max(30)).min(1).max(3), referenceMode: z.enum(['primary', 'consensus', 'fallback']),
       minEvPct: pct, fallbackExtraEvPct: pct, maxEvPct: pct, applyTax: z.boolean() }),
+    asian: z.object({ references: z.array(z.string().max(30)).min(1).max(3), minEvPct: pct, maxEvPct: pct, modelExtraEvPct: pct,
+      tolerancePct: z.number().min(0.5).max(10), maxLine: z.number().min(0.5).max(5), totals: z.boolean(), applyTax: z.boolean(),
+      lines: z.enum(['all', 'protection']), heavyFavouriteOdds: z.number().min(1.05).max(2) }),
   }),
   surebets: z.object({
     minEdgePct: z.number().min(0).max(50), maxEdgePct: z.number().min(0.1).max(100),
@@ -103,6 +108,7 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
     banker: { minImpliedProb: 0.75, minOdds: 1.15, maxOdds: 1.33, marketTypes: ['1x2', 'totals', 'ah'], periods: ['fulltime'], minBooksAgreeing: 1 },
     arb: { minEdgePct: 1, totalStakeKes: 1000, applyTax: true, maxLegOdds: 10 },
     value: { references: ['pinnacle', 'bet365'], referenceMode: 'fallback', minEvPct: 3, fallbackExtraEvPct: 2, maxEvPct: 25, applyTax: true },
+    asian: { ...DEFAULT_ASIAN, references: ['pinnacle', 'bet365'] },
   },
   surebets: {
     minEdgePct: 0.2, maxEdgePct: 15, scope: 'all', maxLegAgeS: 120, totalStakeKes: 1000, countTax: true,
@@ -125,6 +131,8 @@ export function getBotSettings(db: DB, userId: number): BotSettings {
   // Settings saved before money-line markets existed listed every market type of the time: add the new one.
   const mt = (merged as BotSettings).surebets?.marketTypes;
   if (Array.isArray(mt) && !mt.includes('ml') && ['1x2', 'totals', 'ah', 'btts', 'dnb'].every((x) => mt.includes(x))) mt.push('ml');
+  // And before tennis's set handicap.
+  if (Array.isArray(mt) && !mt.includes('sh') && ['1x2', 'totals', 'ah', 'btts', 'dnb', 'ml'].every((x) => mt.includes(x))) mt.push('sh');
   // The default exclusion from before basketball: add eBasketball (simulated games) to it.
   const f = (merged as BotSettings).filters;
   if (f?.excludePattern === '\\b(srl|simulated|virtual|cyber|esports)\\b') f.excludePattern = DEFAULT_EXCLUDE;
@@ -138,7 +146,7 @@ export function updateBotSettings(db: DB, userId: number, patch: unknown, now = 
   const s = parsed.data;
   if (s.strategies.banker.minOdds > s.strategies.banker.maxOdds) throw badRequest('INVALID_SETTINGS', 'Banker minimum odds must not exceed the maximum');
   const books = new Map(listBooks(db).map((b) => [b.id, b]));
-  if (s.strategies.value.references.some((r) => books.get(r)?.role !== 'reference')) throw badRequest('INVALID_SETTINGS', 'References must be reference bookmakers');
+  if ([...s.strategies.value.references, ...s.strategies.asian.references].some((r) => books.get(r)?.role !== 'reference')) throw badRequest('INVALID_SETTINGS', 'References must be reference bookmakers');
   if (s.surebets.minEdgePct > s.surebets.maxEdgePct) throw badRequest('INVALID_SETTINGS', 'Surebet minimum edge must not exceed the maximum');
   run(db, `INSERT INTO mb_settings (user_id, settings, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at`, userId, JSON.stringify(s), now);
@@ -230,7 +238,8 @@ export async function scan(db: DB, userId: number, env: BotEnv, deps: Pick<OddsD
   const books = userBooks(db, userId, env);
   const betting = books.filter((b) => b.role === 'betting' && b.enabled);
   if (!betting.length) throw badRequest('NO_BOOKS', 'Turn on at least one bookmaker first.');
-  const refs = s.mode === 'value' ? books.filter((b) => s.strategies.value.references.includes(b.id)) : [];
+  const refIds = s.mode === 'value' ? s.strategies.value.references : s.mode === 'asian' ? s.strategies.asian.references : [];
+  const refs = books.filter((b) => refIds.includes(b.id));
   const now = deps.now?.() ?? Date.now();
   const odds = await collectOdds(db, userId, [...betting, ...refs], { ...deps, oddspapiKey: env.oddspapiKey, tournamentIds: env.tournamentIds, cacheMs: env.cacheMs });
   const fixtures = filterFixtures(mergeFixtures(odds.lists), s.filters, now);

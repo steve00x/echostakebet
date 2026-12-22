@@ -81,7 +81,12 @@ interface SpEvent {
 // Basketball (sr:sport:2), checked from here (Dec 2026): 219 winner incl. overtime (outcomes 4 home, 5 away),
 // 223 handicap incl. overtime (hcp = the home side's line, outcomes "Home (+2.5)" / "Away (-2.5)"),
 // 225 over/under incl. overtime, and 1 (1X2) and 18 (over/under), which are regular time only.
-export function sportybetToCanonical(events: SpEvent[], sport: 'football' | 'basketball' = 'football'): CanonicalFixture[] {
+// Tennis (sr:sport:5): Sportradar's market numbers, which SportyBet uses for football and basketball too:
+// 186 winner (outcomes 4 home, 5 away), 187 game handicap and 188 set handicap (hcp = the home player's line,
+// outcomes "Home (+2.5)" / "Away (-2.5)"), 189 total games (12 over, 13 under). Checked from here (Dec 2026):
+// 92 matches, ITF to United Cup; team events (country v country) are listed beside their singles.
+export function sportybetToCanonical(events: SpEvent[], sport: 'football' | 'basketball' | 'tennis' = 'football'): CanonicalFixture[] {
+  if (sport === 'tennis') return sportybetTennis(events);
   const bb = sport === 'basketball';
   const out: CanonicalFixture[] = [];
   for (const e of events) {
@@ -126,6 +131,11 @@ export function sportybetToCanonical(events: SpEvent[], sport: 'football' | 'bas
       } else if (m.id === '11') {
         const h = oc.find((o) => /^home/i.test(o.desc ?? '')); const a = oc.find((o) => /^away/i.test(o.desc ?? ''));
         if (h && a) markets.push({ type: 'dnb', outcomes: [{ key: '1', odds: h.price, active: h.on }, { key: '2', odds: a.price, active: a.on }] });
+      } else if (m.id === '10') {
+        // Double chance: Sportradar's outcomes 9 (1X), 10 (12) and 11 (X2). A label that says otherwise drops it.
+        const want: [string, string, RegExp][] = [['9', '1x', /^(1x|1\/x|home or draw|home\/draw)$/i], ['10', '12', /^(12|1\/2|home or away|home\/away)$/i], ['11', 'x2', /^(x2|x\/2|draw or away|draw\/away)$/i]];
+        const got = want.map(([id, key, re]) => { const x = by(id); return x && (!x.desc || re.test(x.desc.trim())) ? { key, odds: x.price, active: x.on } : null; });
+        if (got.every(Boolean)) markets.push({ type: 'dc', outcomes: got as { key: string; odds: number; active: boolean }[] });
       }
     }
     if (!markets.length) continue;
@@ -138,10 +148,61 @@ export function sportybetToCanonical(events: SpEvent[], sport: 'football' | 'bas
   return out;
 }
 
-const sportybetAt = (cc: string, label: string, verified: boolean, sport: 'football' | 'basketball' = 'football') => jsonReader({
+/** Home and away of a handicap market: by description, else by Sportradar's outcome ids. */
+function sides<T extends { id: string; desc?: string }>(oc: T[]): [T, T] | null {
+  const h = oc.find((o) => /^home/i.test(o.desc ?? '')) ?? oc.find((o) => o.id === '1714');
+  const a = oc.find((o) => /^away/i.test(o.desc ?? '')) ?? oc.find((o) => o.id === '1715');
+  return h && a ? [h, a] : null;
+}
+
+function sportybetTennis(events: SpEvent[]): CanonicalFixture[] {
+  const out: CanonicalFixture[] = [];
+  for (const e of events) {
+    if (!e?.eventId || !e.homeTeamName || !e.awayTeamName || !Number.isFinite(e.estimateStartTime)) continue;
+    const markets: CanonicalFixture['markets'] = [];
+    for (const m of e.markets ?? []) {
+      const oc = (m.outcomes ?? []).map((o) => ({ ...o, price: num(o.odds), on: o.isActive !== 0 }));
+      if (oc.length !== 2 || oc.some((o) => !okOdds(o.price))) continue;
+      const spec = (k: string) => {
+        const v = (m.specifier ?? '').split('|').map((p) => p.split('=')).find(([key]) => key === k)?.[1];
+        return v === undefined ? NaN : Number.parseFloat(v);
+      };
+      const out2 = (type: string, keys: [string, string], pair: [typeof oc[number], typeof oc[number]], line?: number) =>
+        markets.push({ type, ...(line === undefined ? {} : { line }), outcomes: [{ key: keys[0], odds: pair[0].price, active: pair[0].on }, { key: keys[1], odds: pair[1].price, active: pair[1].on }] });
+      if (m.id === '186') {
+        const h = oc.find((o) => o.id === '4'); const a = oc.find((o) => o.id === '5');
+        if (h && a) out2('ml', ['1', '2'], [h, a]);
+      } else if (m.id === '187' || m.id === '188') {
+        const p = sides(oc); const hcp = spec('hcp');
+        // The home player's line, from its description when it shows one ("Home (+2.5)"), else hcp.
+        const shown = /\(([+-]?\d+(?:\.\d+)?)\)/.exec(p?.[0].desc ?? '')?.[1];
+        const line = shown !== undefined ? Number(shown) : hcp;
+        // Lines that can't be games or sets: a list read by mistake.
+        if (p && Number.isFinite(line) && Math.abs(line) <= (m.id === '188' ? 2.5 : 15)) out2(m.id === '187' ? 'ah' : 'sh', ['home', 'away'], p, line);
+      } else if (m.id === '189') {
+        const total = spec('total');
+        const o = oc.find((x) => x.id === '12'); const u = oc.find((x) => x.id === '13');
+        if (o && u && total >= 12 && total <= 70) out2('totals', ['over', 'under'], [o, u], total);
+      }
+    }
+    if (!markets.length) continue;
+    const cat = e.sport?.category;
+    out.push({
+      sport: 'tennis', fixtureId: e.eventId, league: [...new Set([cat?.name, cat?.tournament?.name].filter(Boolean))].join(' ').slice(0, 120),
+      home: e.homeTeamName.slice(0, 100), away: e.awayTeamName.slice(0, 100), startTime: new Date(e.estimateStartTime).toISOString(), markets,
+    });
+  }
+  return out;
+}
+
+const SPORTY_LIST: Record<string, { id: number; markets: string }> = {
+  football: { id: 1, markets: '1%2C18%2C29%2C11%2C16%2C10' }, basketball: { id: 2, markets: '1%2C18%2C219%2C223%2C225' },
+  tennis: { id: 5, markets: '186%2C187%2C188%2C189' },
+};
+const sportybetAt = (cc: string, label: string, verified: boolean, sport: 'football' | 'basketball' | 'tennis' = 'football') => jsonReader({
   label, maxPages: 20, verified, runs: 'server',
-  url: (n) => `https://www.sportybet.com/api/${cc}/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A${sport === 'basketball' ? 2 : 1}`
-    + `&marketId=${sport === 'basketball' ? '1%2C18%2C219%2C223%2C225' : '1%2C18%2C29%2C11%2C16'}&pageSize=100&pageNum=${n}&option=1`,
+  url: (n) => `https://www.sportybet.com/api/${cc}/factsCenter/pcUpcomingEvents?sportId=sr%3Asport%3A${SPORTY_LIST[sport]!.id}`
+    + `&marketId=${SPORTY_LIST[sport]!.markets}&pageSize=100&pageNum=${n}&option=1`,
   parse(raw) {
     const body = raw as { bizCode?: number; message?: string; data?: { totalNum?: number; tournaments?: { events?: SpEvent[] }[] } };
     if (body.bizCode === 19411) throw new ReaderBlocked('rate-limited by SportyBet', 5 * 60_000);
@@ -152,6 +213,7 @@ const sportybetAt = (cc: string, label: string, verified: boolean, sport: 'footb
 });
 const sportybet = sportybetAt('ke', 'SportyBet (public odds list)', true);
 const sportybetBasketball = sportybetAt('ke', 'SportyBet basketball (public odds list)', true, 'basketball');
+const sportybetTennisReader = sportybetAt('ke', 'SportyBet tennis (public odds list)', true, 'tennis');
 
 // ---- shared helpers for sites read by market name ------------------------------------------------------
 /** Kick-off times: epoch seconds or ms, ISO with a zone, or Kenyan local time "YYYY-MM-DD HH:MM(:SS)". */
@@ -185,6 +247,10 @@ export function namedMarket(name: string, picks: Pick[], line?: number, sport: '
   if (/draw no bet|^dnb/.test(n) && !/half/.test(n)) {
     const h = k(/^(1|home)$/); const a = k(/^(2|away)$/);
     return h && a ? [{ type: 'dnb', outcomes: [{ key: '1', odds: h.odds }, { key: '2', odds: a.odds }] }] : [];
+  }
+  if (/double chance|^dc$/.test(n) && !/half|and|&|\+/.test(n)) {
+    const a = k(/^(1x|1\/x|1 or x|home or draw|home\/draw)$/); const b = k(/^(12|1\/2|1 or 2|home or away|home\/away)$/); const c = k(/^(x2|x\/2|x or 2|draw or away|draw\/away)$/);
+    return a && b && c ? [{ type: 'dc', outcomes: [{ key: '1x', odds: a.odds }, { key: '12', odds: b.odds }, { key: 'x2', odds: c.odds }] }] : [];
   }
   if (/over ?\/ ?under|^total|total goals/.test(n) && !/half|team|corner|card|asian/.test(n)) {
     // Selections like "over 2.5" / "under 2.5", or "over"/"under" with the market's line.
@@ -332,7 +398,7 @@ const sportpesaBasketball = sportpesaAt('www.ke.sportpesa.com', 'SportPesa baske
 
 export const READERS: Record<string, Reader> = {
   sportybet, betika, sportpesa,
-  'sportybet-basketball': sportybetBasketball, 'betika-basketball': betikaBasketball, 'sportpesa-basketball': sportpesaBasketball,
+  'sportybet-basketball': sportybetBasketball, 'sportybet-tennis': sportybetTennisReader, 'betika-basketball': betikaBasketball, 'sportpesa-basketball': sportpesaBasketball,
 };
 
 // ---- platform templates -------------------------------------------------------------------------------

@@ -138,12 +138,45 @@ describe('basketball results', () => {
     const t = await makeApp();
     const u = await registerUser(t, '0788000004');
     const api = (method: string, url: string, payload?: unknown) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${u.token}` }, payload: payload as object });
-    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball'], excludePattern: expect.stringContaining('ebasketball') });
+    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball', 'tennis'], excludePattern: expect.stringContaining('ebasketball') });
     expect((await api('PUT', '/bot/settings', { filters: { sports: ['basketball'] } })).json().settings.filters.sports).toEqual(['basketball']);
     expect((await api('PUT', '/bot/settings', { filters: { sports: [] } })).statusCode).toBe(400);
-    expect((await api('PUT', '/bot/settings', { filters: { sports: ['tennis'] } })).statusCode).toBe(400);
+    expect((await api('PUT', '/bot/settings', { filters: { sports: ['cricket'] } })).statusCode).toBe(400);
     // Settings saved before basketball keep working and get the new defaults.
     run(t.db, 'UPDATE mb_settings SET settings = json_remove(json_set(settings, \'$.filters.excludePattern\', ?), \'$.filters.sports\') WHERE user_id = ?', '\\b(srl|simulated|virtual|cyber|esports)\\b', u.userId);
-    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball'], excludePattern: expect.stringContaining('ebasketball') });
+    expect((await api('GET', '/bot')).json().settings.filters).toMatchObject({ sports: ['football', 'basketball', 'tennis'], excludePattern: expect.stringContaining('ebasketball') });
+  });
+});
+
+describe('basketball bets placed by the bot', () => {
+  it('keep their sport all the way to the journal, so they settle on a basketball score', async () => {
+    const { Agent } = await import('../../agent/src/agent.ts');
+    const { mockAdapter } = await import('../../agent/src/adapters/mock.ts');
+    const { giveBotTokens } = await import('./helpers.ts');
+    const t = await makeApp();
+    const u = await registerUser(t, '0788300001');
+    giveBotTokens(t.db, u.userId);
+    const api = (method: string, url: string, payload?: unknown) => t.app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${u.token}` }, payload: payload as object });
+    const { token } = (await api('POST', '/bot/agents', { name: 'pc' })).json();
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const r = await t.app.inject({ method: init?.method as 'POST', url: new URL(String(url)).pathname, headers: init?.headers as Record<string, string>, payload: init?.body as string });
+      return new Response(r.body, { status: r.statusCode, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const at = kick();
+    const book = (id: string, h: number, a: number) => ({
+      ...mockAdapter(id),
+      readOdds: async () => [{ home: 'Lakers', away: 'Celtics', league: 'NBA', startTime: at, sport: 'basketball', markets: [{ type: 'ml', outcomes: [{ key: 'home', odds: h }, { key: 'away', odds: a }] }] }],
+      placeBet: async (b: { betId: number }) => ({ reference: `R${b.betId}` }),
+    });
+    const agent = new Agent({ url: 'http://site.test', token, adapters: [book('betika', 2.2, 1.6), book('sportpesa', 1.7, 2.1)], maxStakeKes: 1000, fetchImpl, log: () => {} });
+    await agent.hello();
+    await agent.pushOdds();
+    for (const b of ['betika', 'sportpesa']) await api('PUT', `/bot/books/${b}`, { enabled: true });
+    await api('PUT', '/bot/settings', { mode: 'arb', dryRun: false, strategies: { arb: { applyTax: false, totalStakeKes: 1000 } }, staking: { fitBalances: false } });
+    const scan = (await api('POST', '/bot/scan')).json();
+    expect(scan.result.arbs.length).toBe(1);
+    await api('POST', `/bot/scans/${scan.scanId}/golive`, { confirm: true });
+    while (await agent.step()) { /* place */ }
+    expect(all(t.db, 'SELECT book_id, sport FROM mb_journal ORDER BY book_id')).toEqual([{ book_id: 'betika', sport: 'basketball' }, { book_id: 'sportpesa', sport: 'basketball' }]);
   });
 });

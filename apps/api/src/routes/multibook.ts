@@ -18,6 +18,7 @@ import {
   setUserBook, unlinkTelegram, updateBotSettings, userBooks, userSurebets, betSurebets, type BotEnv,
 } from '../services/multibook/service.ts';
 import { liveFeedFor } from '../services/multibook/livefeed.ts';
+import { asianLines } from '../services/multibook/asian.ts';
 import { READER_TEMPLATES, resolveReader } from '../services/multibook/readers.ts';
 import { platformReport, savePrint, scanPlatforms } from '../services/multibook/platforms.ts';
 import { learn, loadProfile, saveProfile } from '../services/multibook/learn.ts';
@@ -75,6 +76,16 @@ export function multibookRoutes(app: FastifyInstance, ctx: AppContext, env: BotE
     const q = parse(z.object({ reference: z.enum(['pinnacle', 'bet365']).default('pinnacle'), minEv: z.coerce.number().min(0).max(50).default(3) }), req.query);
     const books = userBooks(db, userId, env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
     return predictions(db, liveFeedFor(db).view().fixtures, { reference: q.reference, books, minEvPct: q.minEv });
+  });
+  // Asian handicap lines for each upcoming football match: what each protection line pays, its edge, and the
+  // line that suits the match (free, like predictions).
+  app.get('/bot/asian/lines', async (req) => {
+    const userId = await requireUser(req);
+    const s = getBotSettings(db, userId);
+    const books = userBooks(db, userId, env).filter((b) => b.role === 'betting' && b.enabled).map((b) => b.id);
+    const fixtures = liveFeedFor(db).view().fixtures;
+    return { matches: asianLines(fixtures, s.strategies.asian, [...books, ...s.strategies.asian.references], s.tax).slice(0, 100),
+      heavyFavouriteOdds: s.strategies.asian.heavyFavouriteOdds, books };
   });
   // ---- money: balances and the bet journal ----
   app.get('/bot/money', async (req) => ({ money: moneyView(db, await requireUser(req)) }));

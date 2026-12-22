@@ -162,6 +162,7 @@ Each bookmaker has:
   - `primary`: Pinnacle only;
   - `consensus`: both must agree.
   Prices more than `maxEvPct` above fair are dropped as likely errors the bookmaker would void.
+- **asian** (asian handicap): handicap and goal lines, football full time. See "Asian handicap engine" below.
 - **arb**: the best price for each side of a two-way market across the user's bookmakers, kept when
   `1 − (1/a + 1/b) ≥ minEdgePct`. With a tax rate set and counted, most arbs disappear.
 - **banker**: short prices with an implied probability of at least `minImpliedProb`. A high hit rate is not
@@ -449,3 +450,95 @@ on by default).
 - **Not for basketball yet:** backtests and predictions (past matches are football only); "eBasketball"
   (simulated games) is always left out.
 
+
+## Asian handicap engine (mode `asian`)
+
+Football, full time (`services/multibook/asian.ts`).
+
+1. **A goal model for each match, fitted to the reference** (Pinnacle, else bet365) with its margin removed:
+   - expected goals come from its goal line closest to 2.5 (not a quarter line);
+   - the split between the teams comes from its 1X2 (home win minus away win);
+   - the goal-difference distribution is then rescaled so home win, draw and away win match its 1X2
+     exactly, because a plain Poisson model gets the draw wrong.
+2. **Exact prices for every line.**
+   - A whole line pushes (the stake comes back).
+   - A quarter line is half the stake on each neighbouring line: −0.75 is half on −0.5 and half on −1.
+   - A bet's fair price is the price at which it returns its stake on average. Its edge is
+     `A·odds + B − 1`, where `A` is the chance of a win (half-wins count half) and `B` is the share of the
+     stake that comes back. So 9% over the fair price on −1 is less than 9% profit, because a one-goal
+     win only returns the stake.
+3. **Each match is checked against the reference's own handicap lines.** If the model misses any of
+   them by more than `tolerancePct` (in chance), that match only uses the reference's own lines.
+4. **Value bets.**
+   - Where the reference prices the line itself, its no-margin price is used directly.
+   - Otherwise the model's price is used, and the bet needs `modelExtraEvPct` more edge.
+   - Without a model, only half lines (.5) are judged, because nothing comes back on them.
+   - Settings: `minEvPct`, `maxEvPct`, `maxLine` (handicaps up to this far from 0, goal lines up to this
+     far from 2.5), `totals` (goal lines too), `applyTax`.
+   - Kelly stakes use the chance of winning when the stake isn't returned, which is the right figure for
+     bets that can push.
+
+**Protection lines** (`lines: 'protection'`): only lines that insure against a draw or a narrow result.
+
+| Line (the backed team's) | What it does | When |
+|---|---|---|
+| 0 | draw no bet: stake back on a draw | evenly matched, or a favourite that isn't heavy |
+| +0.25 | half-win on a draw | either side |
+| +0.5 | double chance: wins on a win or a draw | the underdog |
+| −1 | stake back on a 1-goal win, pays on 2+ | a favourite priced `heavyFavouriteOdds` (1.35) or shorter at the reference |
+
+The bot compares each line with the same bet in other markets and takes the higher price: draw no bet for
+AH 0, double chance (1X / X2) for +0.5, the 1X2 win for −0.5. The bet is placed on the market the price came
+from, with "bet as Double chance: Arsenal or draw" in its reasons.
+
+**Bet Bot → Asian lines** (`GET /bot/asian/lines`, free, like predictions). For each upcoming football match
+with a model, both teams get every line from −1 to +0.5 that a bookmaker prices. Each line shows:
+- the best price at the user's bookmakers, and which market it comes from;
+- its fair price and edge;
+- what a stake returns if the team wins by 2+, wins by 1, draws, loses by 1, or loses by 2+.
+
+The line that suits the match is suggested by the rules above, taking the one with the best edge. When even
+that line has no edge, the page says so ("wait or skip").
+
+Double chance is read from SportyBet (market 10: outcomes 9 = 1X, 10 = 12, 11 = X2). If an outcome's label
+doesn't match, the market is dropped. It is also read by name ("Double chance") for sites read that way, and
+graded in settling. Because SportyBet was rate-limiting this server, the double chance numbers were not yet
+checked against its live list.
+
+**Equivalent markets in surebets** (the Surebets tab and the `arb` mode), football full time:
+
+| This bet | Is the same as |
+|---|---|
+| 1X2 home win | handicap −0.5 home |
+| 1X2 away win | handicap +0.5 away (the `ah|fulltime|0.5` market) |
+| draw no bet | handicap 0 |
+| double chance 1X | handicap +0.5 home |
+| double chance X2 | handicap +0.5 away (the `ah|fulltime|-0.5` market) |
+
+So a home win at one bookmaker pairs with "Chelsea +0.5" (draw or away) at another. Each leg keeps its
+real market (`via`): the agent bets the 1X2 leg on the 1X2 market, and the journal settles it there. A
+bookmaker's own handicap price is used instead when it is at least as good. Basketball is left alone.
+
+## Tennis
+
+- **Odds.**
+  - SportyBet's public list (`sportybet-tennis`, sr:sport:5): 186 winner (`ml`), 187 game handicap (`ah`,
+    in games), 188 set handicap (`sh`, in sets) and 189 total games (`totals`). For handicaps the line is
+    the home player's, as in "Home (−3.5)". Checked from a server abroad (Dec 2026): 92 matches, from ITF
+    to the United Cup.
+  - The Odds API: every active tennis tournament (`tennis_*`, part of the default leagues). Its winner
+    market (`h2h`) is read as `ml`, so Pinnacle's tennis prices are the reference for value bets.
+  - Betika and SportPesa tennis are not added yet: their tennis lists haven't been checked.
+- **Surebets** pair the winner, the game handicap and the set handicap across bookmakers. Matches are
+  never joined with another sport.
+- **Results** come from SportyBet's results list only. The Odds API's tennis scores don't say how a match
+  ended.
+  - Sets settle the winner and set handicaps. Games settle game handicaps and total games; a match
+    tie-break in place of the last set counts as one game.
+  - Only matches played to the end settle by themselves:
+    - every set finished (6–4, 7–5, 7–6, or a match tie-break as the last set);
+    - the winner reached 2 sets, or 3 in men's Grand Slam singles.
+  - Retirements, walkovers, team ties (United Cup, Davis Cup: country v country) and anything that doesn't
+    add up stay open for manual settling, because bookmakers' rules for them differ.
+- Users choose tennis under Settings → Sports. New users get all three sports. Users who had saved a
+  choice of sports keep it, so they turn tennis on themselves.
